@@ -442,4 +442,118 @@ final class ModelTests: AppTestCase {
         XCTAssertEqual(Movie.durationText(minutes: 45), "45 min")
         XCTAssertNil(Movie.durationText(minutes: 0))
     }
+
+    func testLibraryFilterProfileAdaptsToLibraryType() {
+        let music = LibraryFilterProfile.resolve(collectionType: "music", name: "Musique")
+        XCTAssertEqual(music, .music)
+        XCTAssertFalse(music.showsStatusFilter)
+        XCTAssertEqual(music.sortOptions, [.titleAsc, .titleDesc, .dateAdded])
+        XCTAssertEqual(music.label(for: .titleAsc), "Name (A → Z)")
+
+        let books = LibraryFilterProfile.resolve(collectionType: "books", name: "Audiobooks")
+        XCTAssertEqual(books, .audiobooks)
+        XCTAssertTrue(books.showsStatusFilter)
+        XCTAssertEqual(books.label(for: .unwatched), "Unlistened")
+        XCTAssertEqual(books.label(for: .watched), "Listened")
+        XCTAssertFalse(books.sortOptions.contains(.ratingDesc))
+
+        let video = LibraryFilterProfile.resolve(collectionType: "movies", name: "Films")
+        XCTAssertEqual(video, .video)
+        XCTAssertEqual(video.label(for: .unwatched), "Unwatched")
+        XCTAssertEqual(video.sortOptions, MovieSortOption.allCases)
+    }
+
+    func testAudiobookChapterParserExtractsTimestampsAndDurations() {
+        let json = """
+        {
+            "RunTimeTicks": 18000000000,
+            "Chapters": [
+                { "StartPositionTicks": 0, "Name": "Prologue" },
+                { "StartPositionTicks": 6000000000, "Name": "" },
+                { "StartPositionTicks": 12000000000, "Name": "Epilogue" }
+            ]
+        }
+        """
+        let chapters = AudiobookChapter.parse(from: Data(json.utf8))
+        XCTAssertEqual(chapters.count, 3)
+        XCTAssertEqual(chapters[0].name, "Prologue")
+        XCTAssertEqual(chapters[0].startSeconds, 0, accuracy: 0.01)
+        XCTAssertEqual(chapters[0].durationSeconds ?? 0, 600, accuracy: 0.01)
+        XCTAssertEqual(chapters[1].name, "Chapter 2")
+        XCTAssertEqual(chapters[1].startSeconds, 600, accuracy: 0.01)
+        XCTAssertEqual(chapters[2].name, "Epilogue")
+        XCTAssertEqual(chapters[2].durationSeconds ?? 0, 600, accuracy: 0.01)
+    }
+
+    func testFallbackArtworkParserPicksFirstAlbumWithPrimaryTag() {
+        let json = """
+        {
+            "Items": [
+                { "Id": "alb-empty", "ImageTags": {} },
+                { "Id": "alb-ok", "ImageTags": { "Primary": "tag123" }, "ImageBlurHashes": { "Primary": { "tag123": "L6PZfSi_" } } }
+            ]
+        }
+        """
+        let fallback = FallbackArtworkParser.firstPrimary(from: Data(json.utf8))
+        XCTAssertEqual(fallback?.itemId, "alb-ok")
+        XCTAssertEqual(fallback?.tag, "tag123")
+        XCTAssertEqual(fallback?.blurHash, "L6PZfSi_")
+    }
+
+    @MainActor
+    func testRegisterFallbackArtworkPrefersAlbumWithPrimaryImage() {
+        let model = AppModel()
+        var noImg = makeItem(type: "MusicAlbum")
+        noImg.id = "alb-0"
+        noImg.imageTags = []
+
+        var withImg = makeItem(type: "MusicAlbum")
+        withImg.id = "alb-1"
+        withImg.imageTags = [ImageTag(kind: "Primary", tag: "cover-tag")]
+
+        model.registerFallbackArtwork(for: "artist-1", from: [noImg, withImg])
+        XCTAssertEqual(model.fallbackArtwork["artist-1"]?.itemId, "alb-1")
+        XCTAssertEqual(model.fallbackArtwork["artist-1"]?.tag, "cover-tag")
+    }
+
+    func testAudiobookChaptersFromMPVComputeDurations() {
+        let mpv = [
+            ChapterItem(index: 0, title: "An Unexpected Party", timeSeconds: 0),
+            ChapterItem(index: 1, title: "", timeSeconds: 1800),
+            ChapterItem(index: 2, title: "A Short Rest", timeSeconds: 3600)
+        ]
+        let parsed = AudiobookChapter.fromMPVChapters(mpv, totalDurationSeconds: 5100)
+        XCTAssertEqual(parsed.count, 3)
+        XCTAssertEqual(parsed[0].name, "An Unexpected Party")
+        XCTAssertEqual(parsed[0].durationSeconds ?? 0, 1800, accuracy: 0.01)
+        XCTAssertEqual(parsed[1].name, "Chapter 2")
+        XCTAssertEqual(parsed[1].durationSeconds ?? 0, 1800, accuracy: 0.01)
+        XCTAssertEqual(parsed[2].durationSeconds ?? 0, 1500, accuracy: 0.01)
+    }
+
+    func testAudiobookShelfTreatsSingleFileBookFolderAsStandaloneBook() {
+        var author = makeItem(type: "Folder")
+        author.id = "author-tolkien"
+        author.name = "J.R.R. Tolkien"
+
+        var bookFolder = makeItem(type: "Folder")
+        bookFolder.id = "folder-hobbit"
+        bookFolder.name = "The Hobbit"
+
+        var m4b = makeItem(type: "AudioBook")
+        m4b.id = "file-hobbit"
+        m4b.name = "The Hobbit"
+        m4b.imageTags = [ImageTag(kind: "Primary", tag: "hobbit-tag")]
+
+        let shelf = AudiobookShelfBuilder.build(
+            folder: author,
+            children: [bookFolder],
+            subChildrenById: ["folder-hobbit": [m4b]],
+            forceBooksContext: true
+        )
+        XCTAssertNotNil(shelf)
+        XCTAssertTrue(shelf?.collections.isEmpty == true)
+        XCTAssertEqual(shelf?.books.count, 1)
+        XCTAssertEqual(shelf?.books.first?.parts.map(\.id), ["file-hobbit"])
+    }
 }

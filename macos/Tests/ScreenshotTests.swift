@@ -383,6 +383,134 @@ final class ScreenshotTests: XCTestCase {
             size: CGSize(width: 720, height: 340), name: "check-settings-appearance", to: dir, scheme: .light
         )
 
+        // Proposal 1 visual verification: AlbumInlineRow (Music) in Dark mode.
+        var demoAlbum = demoMovie(401, type: "MusicAlbum", name: "Boleros Psicodélicos II")
+        demoAlbum.productionYear = 2024
+        if let url = model.imageURL(demoAlbum, .primary, height: 500) {
+            ImageCache.shared.store(
+                image: demoImage(4, size: CGSize(width: 500, height: 500), title: "Boleros II"),
+                forKey: ImageCache.shared.cacheKey(for: url)
+            )
+        }
+        let albumTracks = [
+            demoMovie(402, type: "Audio", name: "Bolero Psicodélico"),
+            demoMovie(403, type: "Audio", name: "Mentiras Con Cariño"),
+            demoMovie(404, type: "Audio", name: "El Muchacho De Los Ojos Tristes"),
+            demoMovie(405, type: "Audio", name: "Hielo Seco"),
+            demoMovie(406, type: "Audio", name: "Ojos Claros")
+        ]
+        try render(
+            AlbumInlineRow(album: demoAlbum, tracks: albumTracks)
+                .padding(32)
+                .background(Theme.Colors.background)
+                .environment(model),
+            size: CGSize(width: 960, height: 320), name: "check-music-album-row", to: dir
+        )
+
+        // Floating MusicMiniBar verification in Dark and Light modes.
+        model.musicQueue = albumTracks
+        model.previousMusicTrack = albumTracks[0]
+        model.nextMusicTrack = albumTracks[2]
+        model.musicPlayback = Playback(
+            movie: albumTracks[1], url: "http://demo.example.com/Audio/403/stream",
+            httpHeader: "", startSeconds: 0, subtitles: [], initialTracks: nil
+        )
+        model.musicController.duration = 228
+        model.musicController.currentTime = 84
+        model.musicController.isPaused = false
+        if let url = model.imageURL(albumTracks[1], .primary, height: 160) {
+            ImageCache.shared.store(
+                image: demoImage(4, size: CGSize(width: 160, height: 160), title: ""),
+                forKey: ImageCache.shared.cacheKey(for: url)
+            )
+        }
+        try render(
+            ZStack(alignment: .bottom) {
+                Theme.Colors.background
+                MusicMiniBar()
+            }.environment(model),
+            size: CGSize(width: 960, height: 140), name: "check-music-minibar-dark", to: dir, scheme: .dark
+        )
+        try render(
+            ZStack(alignment: .bottom) {
+                Theme.Colors.background
+                MusicMiniBar()
+            }.environment(model),
+            size: CGSize(width: 960, height: 140), name: "check-music-minibar-light", to: dir, scheme: .light
+        )
+        model.stopMusic()
+
+        // FilterToolbar with expanded inline search on tight width (verifies zero pill wrapping) + custom library profiles.
+        let filterStack = VStack(spacing: 12) {
+            FilterToolbar(
+                title: "Films",
+                filterProfile: .video,
+                totalCount: 128,
+                filteredCount: 42,
+                sortOption: .constant(.titleAsc),
+                watchFilter: .constant(.unwatched),
+                selectedGenre: .constant(nil),
+                genres: [("Drama", 12), ("Sci-Fi", 8)],
+                hasActiveFilters: true,
+                onResetFilters: {},
+                search: .constant("Dune"),
+                searchPrompt: "Filter…"
+            )
+            FilterToolbar(
+                title: "Audiobooks",
+                filterProfile: .audiobooks,
+                totalCount: 16,
+                filteredCount: 16,
+                sortOption: .constant(.titleAsc),
+                watchFilter: .constant(.all),
+                selectedGenre: .constant(nil),
+                genres: [],
+                hasActiveFilters: false,
+                onResetFilters: {},
+                search: .constant("Camus"),
+                searchPrompt: "Filter…"
+            )
+            FilterToolbar(
+                title: "Musique",
+                filterProfile: .music,
+                totalCount: 46,
+                filteredCount: 46,
+                sortOption: .constant(.titleAsc),
+                watchFilter: .constant(.all),
+                selectedGenre: .constant(nil),
+                genres: [("Jazz", 10), ("Soul", 8)],
+                hasActiveFilters: false,
+                onResetFilters: {},
+                search: .constant("Arc"),
+                searchPrompt: "Filter…"
+            )
+        }
+        .background(Theme.Colors.background)
+        try render(filterStack, size: CGSize(width: 820, height: 340), name: "check-filterbars-expanded", to: dir, scheme: .dark)
+
+        // Single-file audiobook embedded chapters list render.
+        var m4bBook = movies[0]
+        m4bBook.id = "book-m4b"
+        m4bBook.name = "La peste"
+        m4bBook.itemType = "AudioBook"
+        m4bBook.userData = UserData(playbackPositionTicks: 24_000_000_000, played: false, playedPercentage: 30)
+        let sampleChapters = [
+            AudiobookChapter(index: 0, name: "Chapitre 1", startSeconds: 0, durationSeconds: 471),
+            AudiobookChapter(index: 1, name: "Chapitre 2", startSeconds: 471, durationSeconds: 1703),
+            AudiobookChapter(index: 2, name: "Chapitre 3", startSeconds: 2174, durationSeconds: 763),
+            AudiobookChapter(index: 3, name: "Chapitre 4", startSeconds: 2937, durationSeconds: 719)
+        ]
+        try render(
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Chapters (4)").font(Theme.Typography.section).foregroundStyle(Theme.Colors.textPrimary)
+                AudiobookChapterList(book: m4bBook, chapters: sampleChapters, maxHeight: nil)
+            }
+            .padding(20)
+            .background(Theme.Colors.background)
+            .environment(model),
+            size: CGSize(width: 640, height: 240), name: "check-audiobook-chapters", to: dir, scheme: .dark
+        )
+
         // Settings > Profiles with a server with two addresses.
         AppPaths.supportDirectoryOverride = FileManager.default.temporaryDirectory.appendingPathComponent("jn-shot-\(UUID().uuidString)")
         defer { AppPaths.supportDirectoryOverride = nil }

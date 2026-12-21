@@ -87,6 +87,7 @@ struct SeriesDetailView: View {
                 Spacer().frame(height: 60)
             }
             .padding(.horizontal, Theme.Spacing.screenMargin)
+            .musicMiniBarBottomClearance()
         }
         .background {
             DetailBackdrop(item: currentSeries)

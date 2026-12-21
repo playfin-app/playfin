@@ -119,6 +119,16 @@ struct ContentView: View {
         }
         .transition(.opacity)
         .animation(Theme.Motion.standard, value: model.screen)
+        // Persistent invisible music audio engine (zero gap between mini bar and expanded view).
+        .background(MusicEngineHost())
+        // Full music player overlay expanded from the bottom mini bar.
+        .overlay {
+            if model.isMusicPlayerExpanded, let music = model.musicPlayback {
+                ExpandedMusicPlayerView(playback: music)
+                    .transition(.opacity)
+            }
+        }
+        .animation(Theme.Motion.page, value: model.isMusicPlayerExpanded)
         // The player has its own window (see `PlayerWindowController`): nothing here changes during playback.
         .background(HostWindowReader { playerWindow.hostWindow = $0 })
         // Each new item (next episode, another video started meanwhile) goes through `show`: the window title follows.

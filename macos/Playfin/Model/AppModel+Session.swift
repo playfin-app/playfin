@@ -398,7 +398,13 @@ extension AppModel {
         isChoosingFeatured = true
         gridCache = [:]
         known = [:]
+        fallbackArtwork = [:]
+        fallbackArtworkRequested = []
+        audiobookChaptersCache = [:]
+        chapterTasks.values.forEach { $0.cancel() }
+        chapterTasks = [:]
         playback = nil
+        stopMusic()
         pendingSubtitles = []
         selectedSection = .home
         selectedGenreFilter = nil

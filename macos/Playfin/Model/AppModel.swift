@@ -115,8 +115,19 @@ final class AppModel {
     var upNext: Movie?
     /// Episode before the one playing (button and P key of the player).
     var previousEpisode: Movie?
-    /// Ordered audio queue for the current music album, playlist, or multi-part audiobook.
+    /// Ordered audio queue for multi-part audiobooks in the main player window.
     var playbackQueue: [Movie] = []
+    /// Active music track (`Audio`): plays inline with the bottom mini bar without leaving the current page.
+    var musicPlayback: Playback?
+    /// True when the bottom music mini bar is expanded into the full music player view.
+    var isMusicPlayerExpanded = false
+    /// Shared controller for the persistent music engine (observed by both mini bar and expanded view).
+    let musicController = PlayerController()
+    /// Ordered tracks for the active music playback (album, artist discography, or shuffled queue).
+    var musicQueue: [Movie] = []
+    /// Track following / preceding the active song in `musicQueue`.
+    var nextMusicTrack: Movie?
+    var previousMusicTrack: Movie?
     /// Remembers the ordered playable audio siblings loaded for each folder/album item.
     @ObservationIgnored var audioSiblingsByItemId: [String: [Movie]] = [:]
     var loginError: String?
@@ -183,6 +194,19 @@ final class AppModel {
 
     /// File descriptions already read (one request per item and per session).
     @ObservationIgnored var mediaInfoCache: [String: MediaInfo] = [:]
+
+    /// Fallback album/child artwork for artists or folders that have no primary image of their own.
+    struct FallbackArtwork: Equatable {
+        let itemId: String
+        let tag: String?
+        let blurHash: String?
+    }
+    var fallbackArtwork: [String: FallbackArtwork] = [:]
+    @ObservationIgnored var fallbackArtworkRequested: Set<String> = []
+
+    /// Embedded chapters fetched from Jellyfin or probed via `libmpv` for single-file audiobooks (`.m4b`, `.mp3`, etc.).
+    var audiobookChaptersCache: [String: [AudiobookChapter]] = [:]
+    @ObservationIgnored var chapterTasks: [String: Task<[AudiobookChapter], Never>] = [:]
 
     /// Version of the Rust core (UniFFI).
     var rustCoreVersion: String {

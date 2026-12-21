@@ -46,6 +46,7 @@ struct DownloadsView: View {
                     }
                     .padding(.horizontal, Theme.Spacing.screenMargin)
                     .padding(.vertical, Theme.Spacing.md)
+                    .musicMiniBarBottomClearance()
                 }
             }
         }

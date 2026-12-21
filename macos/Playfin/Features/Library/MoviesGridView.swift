@@ -249,6 +249,8 @@ struct MoviesGridView: View {
                                 .padding(.horizontal, Theme.Spacing.screenMargin)
                                 .padding(.vertical, 16)
                             }
+
+                            MusicMiniBarBottomSpacer()
                         }
                     }
                 }
@@ -311,9 +313,83 @@ struct LetterSectionHeader: View {
     }
 }
 
+/// Tailors library filter pills, status labels, and sort options to the library's media kind.
+enum LibraryFilterProfile: Equatable {
+    case video
+    case audiobooks
+    case music
+
+    static func resolve(collectionType: String?, name: String? = nil, items: [Movie] = []) -> Self {
+        switch collectionType?.lowercased() {
+        case "music", "musicvideos":
+            return .music
+        case "audiobooks", "books":
+            return .audiobooks
+        case "movies", "tvshows":
+            return .video
+        default:
+            break
+        }
+        if let name {
+            if name.localizedCaseInsensitiveContains("music") || name.localizedCaseInsensitiveContains("musique") {
+                return .music
+            }
+            if name.localizedCaseInsensitiveContains("audiobook") || name.localizedCaseInsensitiveContains("livre") {
+                return .audiobooks
+            }
+        }
+        if !items.isEmpty {
+            if items.allSatisfy({ $0.isMusicArtist || $0.isMusicAlbum || $0.isMusicTrack }) { return .music }
+            if items.allSatisfy(\.isAudioBook) { return .audiobooks }
+        }
+        return .video
+    }
+
+    var showsStatusFilter: Bool { self != .music }
+
+    var statusSectionTitle: String {
+        self == .audiobooks ? "Listening status" : "Watch status"
+    }
+
+    var sizeSectionTitle: String {
+        self == .video ? "Poster size" : "Cover size"
+    }
+
+    var sortOptions: [MovieSortOption] {
+        switch self {
+        case .music:
+            return [.titleAsc, .titleDesc, .dateAdded]
+        case .audiobooks:
+            return [.titleAsc, .titleDesc, .dateAdded, .yearDesc, .yearAsc, .durationDesc]
+        case .video:
+            return MovieSortOption.allCases
+        }
+    }
+
+    func label(for filter: WatchFilter) -> String {
+        guard self == .audiobooks else { return filter.rawValue }
+        switch filter {
+        case .all: return "All"
+        case .unwatched: return "Unlistened"
+        case .inProgress: return "In progress"
+        case .watched: return "Listened"
+        }
+    }
+
+    func label(for option: MovieSortOption) -> String {
+        guard self == .music else { return option.rawValue }
+        switch option {
+        case .titleAsc: return "Name (A → Z)"
+        case .titleDesc: return "Name (Z → A)"
+        default: return option.rawValue
+        }
+    }
+}
+
 /// Minimal Cinema Pure library header: bold title + count on the left, clean monochrome glass filter/sort pills on the right.
 struct FilterToolbar: View {
     var title: String = "Library"
+    var filterProfile: LibraryFilterProfile = .video
     let totalCount: Int
     let filteredCount: Int
     @Binding var sortOption: MovieSortOption
@@ -329,6 +405,18 @@ struct FilterToolbar: View {
 
     private var cardSize: CardSize { CardSize(rawValue: cardSizeRaw) ?? .medium }
 
+    private var genreOrStatusMenuTitle: String {
+        if let selectedGenre { return selectedGenre }
+        if filterProfile.showsStatusFilter && (watchFilter == .inProgress || watchFilter == .watched) {
+            return filterProfile.label(for: watchFilter)
+        }
+        return genres.isEmpty ? "Status" : "Genre"
+    }
+
+    private var isGenreOrStatusHighlighted: Bool {
+        selectedGenre != nil || (filterProfile.showsStatusFilter && (watchFilter == .inProgress || watchFilter == .watched))
+    }
+
     var body: some View {
         HStack(spacing: 12) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -336,86 +424,92 @@ struct FilterToolbar: View {
                     .font(.system(size: 26, weight: .bold))
                     .foregroundStyle(Theme.Colors.textPrimary)
                     .lineLimit(1)
+                    .truncationMode(.tail)
                 if totalCount > 0 {
                     Text(hasActiveFilters ? "\(filteredCount) / \(totalCount)" : "\(totalCount)")
                         .font(.system(size: 21, weight: .regular))
                         .foregroundStyle(Theme.Colors.textTertiary)
                         .monospacedDigit()
                         .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
             }
+            .frame(minWidth: 100, alignment: .leading)
 
-            Spacer(minLength: 16)
+            Spacer(minLength: 12)
 
             HStack(spacing: 8) {
-                quickPill("All", isSelected: watchFilter == .all && selectedGenre == nil) {
-                    watchFilter = .all
-                    selectedGenre = nil
-                }
-
-                quickPill("Unwatched", isSelected: watchFilter == .unwatched) {
-                    watchFilter = watchFilter == .unwatched ? .all : .unwatched
-                }
-
-                Menu {
-                    Section("Watch status") {
-                        ForEach(WatchFilter.allCases) { filter in
-                            Button {
-                                watchFilter = filter
-                            } label: {
-                                HStack {
-                                    Text(filter.rawValue)
-                                    if watchFilter == filter { Image(systemName: "checkmark") }
-                                }
-                            }
-                        }
+                if filterProfile.showsStatusFilter {
+                    quickPill(filterProfile.label(for: .all), isSelected: watchFilter == .all && selectedGenre == nil) {
+                        watchFilter = .all
+                        selectedGenre = nil
                     }
-                    if !genres.isEmpty {
-                        Section("Genre") {
-                            Button {
-                                selectedGenre = nil
-                            } label: {
-                                HStack {
-                                    Text("All genres")
-                                    if selectedGenre == nil { Image(systemName: "checkmark") }
-                                }
-                            }
-                            ForEach(genres, id: \.genre) { g in
-                                Button {
-                                    selectedGenre = g.genre
-                                } label: {
-                                    HStack {
-                                        Text("\(g.genre) (\(g.count))")
-                                        if selectedGenre == g.genre { Image(systemName: "checkmark") }
+
+                    quickPill(filterProfile.label(for: .unwatched), isSelected: watchFilter == .unwatched) {
+                        watchFilter = watchFilter == .unwatched ? .all : .unwatched
+                    }
+                }
+
+                if filterProfile.showsStatusFilter || !genres.isEmpty {
+                    Menu {
+                        if filterProfile.showsStatusFilter {
+                            Section(filterProfile.statusSectionTitle) {
+                                ForEach(WatchFilter.allCases) { filter in
+                                    Button {
+                                        watchFilter = filter
+                                    } label: {
+                                        HStack {
+                                            Text(filterProfile.label(for: filter))
+                                            if watchFilter == filter { Image(systemName: "checkmark") }
+                                        }
                                     }
                                 }
                             }
                         }
+                        if !genres.isEmpty {
+                            Section("Genre") {
+                                Button {
+                                    selectedGenre = nil
+                                } label: {
+                                    HStack {
+                                        Text("All genres")
+                                        if selectedGenre == nil { Image(systemName: "checkmark") }
+                                    }
+                                }
+                                ForEach(genres, id: \.genre) { g in
+                                    Button {
+                                        selectedGenre = g.genre
+                                    } label: {
+                                        HStack {
+                                            Text("\(g.genre) (\(g.count))")
+                                            if selectedGenre == g.genre { Image(systemName: "checkmark") }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } label: {
+                        glassMenuLabel(genreOrStatusMenuTitle, isHighlighted: isGenreOrStatusHighlighted)
                     }
-                } label: {
-                    glassMenuLabel(
-                        selectedGenre ?? (watchFilter == .inProgress || watchFilter == .watched ? watchFilter.rawValue : "Genre"),
-                        isHighlighted: selectedGenre != nil || watchFilter == .inProgress || watchFilter == .watched
-                    )
+                    .menuStyle(.button)
+                    .buttonStyle(.plain)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
                 }
-                .menuStyle(.button)
-                .buttonStyle(.plain)
-                .menuIndicator(.hidden)
-                .fixedSize()
 
                 Menu {
-                    ForEach(MovieSortOption.allCases) { option in
+                    ForEach(filterProfile.sortOptions) { option in
                         Button {
                             sortOption = option
                         } label: {
                             HStack {
-                                Text(option.rawValue)
+                                Text(filterProfile.label(for: option))
                                 if sortOption == option { Image(systemName: "checkmark") }
                             }
                         }
                     }
                     Divider()
-                    Section("Poster size") {
+                    Section(filterProfile.sizeSectionTitle) {
                         ForEach(CardSize.allCases) { size in
                             Button {
                                 cardSizeRaw = size.rawValue
@@ -471,6 +565,7 @@ struct FilterToolbar: View {
                     .accessibilityLabel("Reset filters")
                 }
             }
+            .layoutPriority(1)
         }
         .padding(.horizontal, Theme.Spacing.screenMargin)
         .padding(.top, Theme.Spacing.floatingNavTopInset)
@@ -484,6 +579,8 @@ struct FilterToolbar: View {
             Text(title)
                 .font(.system(size: 12.5, weight: isSelected ? .semibold : .medium))
                 .foregroundStyle(isSelected ? Theme.Colors.textPrimary : Theme.Colors.textSecondary)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 6.5)
                 .background(
@@ -498,15 +595,18 @@ struct FilterToolbar: View {
                 )
         }
         .buttonStyle(PressableButtonStyle())
+        .fixedSize()
     }
 
     private func glassMenuLabel(_ title: String, isHighlighted: Bool) -> some View {
         HStack(spacing: 5) {
             Text(title)
                 .font(.system(size: 12.5, weight: isHighlighted ? .semibold : .medium))
+                .lineLimit(1)
             Image(systemName: "chevron.down")
                 .font(.system(size: 9.5, weight: .semibold))
         }
+        .fixedSize(horizontal: true, vertical: false)
         .foregroundStyle(isHighlighted ? Theme.Colors.textPrimary : Theme.Colors.textSecondary)
         .padding(.horizontal, 14)
         .padding(.vertical, 6.5)

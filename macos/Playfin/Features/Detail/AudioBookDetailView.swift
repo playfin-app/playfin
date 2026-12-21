@@ -292,14 +292,58 @@ struct FolderDetailView: View {
                 collectionFilterBar(shelf)
             }
 
-            let visibleBooks = shelf.books(forCollectionId: selectedCollectionId)
-            VStack(alignment: .leading, spacing: 16) {
-                ForEach(visibleBooks) { entry in
-                    AudiobookInlineCard(
-                        entry: entry,
-                        showCollectionLabel: selectedCollectionId == nil && !shelf.collections.isEmpty
-                    )
+            if !shelf.books.isEmpty {
+                VStack(alignment: .leading, spacing: 14) {
+                    if !shelf.ebooks.isEmpty {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text("Audiobooks")
+                                .font(Theme.Typography.section)
+                                .foregroundStyle(Theme.Colors.textPrimary)
+                            Text("\(shelf.books.count)")
+                                .font(.system(size: 13))
+                                .foregroundStyle(Theme.Colors.textTertiary)
+                                .monospacedDigit()
+                        }
+                    }
+
+                    let visibleBooks = shelf.books(forCollectionId: selectedCollectionId)
+                    VStack(alignment: .leading, spacing: 16) {
+                        ForEach(visibleBooks) { entry in
+                            AudiobookInlineCard(
+                                entry: entry,
+                                showCollectionLabel: selectedCollectionId == nil && !shelf.collections.isEmpty
+                            )
+                        }
+                    }
                 }
+            }
+
+            if !shelf.ebooks.isEmpty {
+                VStack(alignment: .leading, spacing: 14) {
+                    Divider().overlay(Theme.Colors.hairline)
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text("Books")
+                            .font(Theme.Typography.section)
+                            .foregroundStyle(Theme.Colors.textPrimary)
+                        Text("\(shelf.ebooks.count)")
+                            .font(.system(size: 13))
+                            .foregroundStyle(Theme.Colors.textTertiary)
+                            .monospacedDigit()
+                    }
+                    let ratio = Movie.commonCardAspectRatio(of: shelf.ebooks)
+                    LazyVGrid(
+                        columns: [GridItem(.adaptive(minimum: Theme.Layout.posterWidth, maximum: Theme.Layout.posterWidth), spacing: 20)],
+                        alignment: .leading, spacing: 24
+                    ) {
+                        ForEach(shelf.ebooks, id: \.id) { item in
+                            RouteLink(value: Route.movie(item.id)) {
+                                PosterCard(movie: item, aspectRatio: ratio)
+                            }
+                            .buttonStyle(CardButtonStyle())
+                        }
+                    }
+                }
+                .padding(.top, 8)
             }
         }
     }
@@ -397,8 +441,7 @@ struct FolderDetailView: View {
             let built = AudiobookShelfBuilder.build(
                 folder: current,
                 children: loaded,
-                subChildrenById: subById,
-                forceBooksContext: inBooksLibrary
+                subChildrenById: subById
             )
             audiobookShelf = built
         } else {
@@ -947,6 +990,8 @@ struct AudiobookShelf: Equatable {
 
     let collections: [AudiobookCollection]
     let books: [AudiobookShelfItem]
+    /// Non-audio eBooks (`Book`) or pure eBook subfolders sitting alongside audiobooks under the same author.
+    let ebooks: [Movie]
     /// Non-nil when the opened folder is itself a single multi-part audiobook (contains only chapter files).
     let directBookParts: [Movie]?
 
@@ -955,7 +1000,12 @@ struct AudiobookShelf: Equatable {
         if !collections.isEmpty {
             parts.append(collections.count == 1 ? "1 collection" : "\(collections.count) collections")
         }
-        parts.append(books.count == 1 ? "1 audiobook" : "\(books.count) audiobooks")
+        if !books.isEmpty {
+            parts.append(books.count == 1 ? "1 audiobook" : "\(books.count) audiobooks")
+        }
+        if !ebooks.isEmpty {
+            parts.append(ebooks.count == 1 ? "1 book" : "\(ebooks.count) books")
+        }
         return parts.joined(separator: " · ")
     }
 
@@ -969,39 +1019,59 @@ struct AudiobookShelf: Equatable {
 }
 
 enum AudiobookShelfBuilder {
-    /// Classifies a folder's hierarchy into either a direct multi-part audiobook, an author/collections shelf,
-    /// or `nil` when the folder contains non-audio content (e.g. a Movie BoxSet or PhotoAlbum).
+    /// Classifies a folder's hierarchy into either a direct multi-part audiobook, an author/collections shelf
+    /// (cleanly separating audiobooks from any eBooks under the same author), or `nil` when the folder
+    /// contains zero audio items (e.g. a pure eBooks library, Movie BoxSet, or PhotoAlbum).
     static func build(
         folder: Movie,
         children: [Movie],
-        subChildrenById: [String: [Movie]],
-        forceBooksContext: Bool = false
+        subChildrenById: [String: [Movie]]
     ) -> AudiobookShelf? {
         guard !children.isEmpty else { return nil }
 
         let allDescendants = children + subChildrenById.values.flatMap { $0 }
-        let containsAudio = allDescendants.contains(where: \.isAudio)
-        guard containsAudio || forceBooksContext else { return nil }
+        guard allDescendants.contains(where: \.isAudio) else { return nil }
 
-        // 1. Direct multi-part audiobook folder (all direct children are chapter files of this book).
+        // 1. No subfolders: either a direct multi-part audiobook, standalone audiobooks, or mixed files.
         if !children.contains(where: \.isContainer) {
-            let grouped = AudiobookGrouping.books(inside: folder, children: children)
-            if grouped.count == 1 && grouped[0].id == folder.id {
-                return AudiobookShelf(collections: [], books: [], directBookParts: children)
+            let audioChildren = children.filter(\.isAudio)
+            let ebookChildren = children.filter { !$0.isAudio }
+            let grouped = AudiobookGrouping.books(inside: folder, children: audioChildren)
+            if ebookChildren.isEmpty, grouped.count == 1, grouped[0].id == folder.id {
+                return AudiobookShelf(collections: [], books: [], ebooks: [], directBookParts: audioChildren)
             }
-            let items = children.map { AudiobookShelfItem(book: $0, parts: [$0], collectionId: nil, collectionName: nil) }
-            return AudiobookShelf(collections: [], books: items, directBookParts: nil)
+            let audioItems = audioChildren.map {
+                AudiobookShelfItem(book: $0, parts: [$0], collectionId: nil, collectionName: nil)
+            }
+            return AudiobookShelf(collections: [], books: audioItems, ebooks: ebookChildren, directBookParts: nil)
         }
 
-        // 2. Author or mixed folder: separate collections (folders of books) from individual books.
+        // 2. Author or mixed folder: separate audiobook collections/books from non-audio eBooks/folders.
         var collections: [AudiobookCollection] = []
         var items: [AudiobookShelfItem] = []
+        var ebooks: [Movie] = []
+
+        func containsAudio(in container: Movie) -> Bool {
+            let sub = subChildrenById[container.id] ?? []
+            if sub.contains(where: \.isAudio) { return true }
+            return sub.filter(\.isContainer).contains { (subChildrenById[$0.id] ?? []).contains(where: \.isAudio) }
+        }
 
         for child in children {
             if !child.isContainer {
-                items.append(AudiobookShelfItem(book: child, parts: [child], collectionId: nil, collectionName: nil))
+                if child.isAudio {
+                    items.append(AudiobookShelfItem(book: child, parts: [child], collectionId: nil, collectionName: nil))
+                } else {
+                    ebooks.append(child)
+                }
                 continue
             }
+
+            if !containsAudio(in: child) {
+                ebooks.append(child)
+                continue
+            }
+
             let sub = subChildrenById[child.id] ?? []
             // A book folder wrapping a single audio file (e.g. `The Hobbit / The Hobbit.m4b`) is one standalone book,
             // not a 1-book collection pill.
@@ -1016,6 +1086,7 @@ enum AudiobookShelfBuilder {
                 ))
                 continue
             }
+
             let grouped = AudiobookGrouping.books(inside: child, children: sub)
             if grouped.count == 1 && grouped[0].id == child.id {
                 // `child` is a single multi-part audiobook folder (e.g. `Les Robots` containing MP3 chapters).
@@ -1027,27 +1098,41 @@ enum AudiobookShelfBuilder {
                     collectionName: nil
                 ))
             } else {
-                // `child` is a Collection/Series folder containing multiple books (folders or `.m4b` files).
-                collections.append(AudiobookCollection(id: child.id, name: child.name))
-                for book in grouped {
-                    let bookParts: [Movie]
-                    if book.isContainer {
-                        let nested = (subChildrenById[book.id] ?? []).filter(\.isAudio)
-                        bookParts = nested.isEmpty ? [book] : nested
+                // `child` is a Collection/Series folder: split any audio books from eBooks cleanly.
+                var collectionAudioItems: [AudiobookShelfItem] = []
+                for entry in grouped {
+                    if entry.isContainer {
+                        let nestedAudio = (subChildrenById[entry.id] ?? []).filter(\.isAudio)
+                        if !nestedAudio.isEmpty {
+                            let display = nestedAudio.count == 1 && nestedAudio[0].imageTag(.primary) != nil ? nestedAudio[0] : entry
+                            collectionAudioItems.append(AudiobookShelfItem(
+                                book: display,
+                                parts: nestedAudio,
+                                collectionId: child.id,
+                                collectionName: child.name
+                            ))
+                        } else {
+                            ebooks.append(entry)
+                        }
+                    } else if entry.isAudio {
+                        collectionAudioItems.append(AudiobookShelfItem(
+                            book: entry,
+                            parts: [entry],
+                            collectionId: child.id,
+                            collectionName: child.name
+                        ))
                     } else {
-                        bookParts = [book]
+                        ebooks.append(entry)
                     }
-                    items.append(AudiobookShelfItem(
-                        book: book,
-                        parts: bookParts,
-                        collectionId: child.id,
-                        collectionName: child.name
-                    ))
+                }
+                if !collectionAudioItems.isEmpty {
+                    collections.append(AudiobookCollection(id: child.id, name: child.name))
+                    items.append(contentsOf: collectionAudioItems)
                 }
             }
         }
 
-        return AudiobookShelf(collections: collections, books: items, directBookParts: nil)
+        return AudiobookShelf(collections: collections, books: items, ebooks: ebooks, directBookParts: nil)
     }
 
     /// Combined listening progress across all parts of a multi-file audiobook (0.0...1.0).

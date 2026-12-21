@@ -233,9 +233,14 @@ extension Movie {
     }
 
     /// An item that can be played directly (movie, episode, audiobook, audio file…), as opposed
-    /// to a series or a container (folder, season, album, author) that must be opened to find what to play.
+    /// to a series, readable eBook, or container (folder, season, album, author).
     var isDirectlyPlayable: Bool {
-        !isSeries && !isContainer
+        !isSeries && !isContainer && !isBook
+    }
+
+    /// Readable eBook / comic item (`Book`: `.epub`, `.pdf`, `.cbz`…), distinct from `AudioBook`.
+    var isBook: Bool {
+        typeIs(["Book"])
     }
 
     /// Audiobook or audio file that can be played directly.

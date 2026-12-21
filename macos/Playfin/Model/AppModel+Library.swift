@@ -398,6 +398,10 @@ enum AudiobookGrouping {
         if children.contains(where: \.isContainer) {
             return children
         }
+        // Non-audio items (eBooks or mixed eBooks + audiobooks): never collapse them as multi-part audio chapters.
+        if !children.allSatisfy(\.isAudio) {
+            return children
+        }
         // Author folder with a single audiobook file (e.g. `Albert Camus / La peste.m4b`): return the book itself.
         if children.count == 1 {
             return children

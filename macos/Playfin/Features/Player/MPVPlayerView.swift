@@ -441,6 +441,13 @@ final class MPVNSView: NSView {
             selectedSubtitleId: subs.first(where: \.isSelected)?.id ?? controller.selectedSubtitleId,
             videoCodec: snapshot.videoCodec,
             audioCodec: snapshot.audioCodec,
+            audioCodecName: snapshot.audioCodecName,
+            audioSampleRate: snapshot.audioSampleRate,
+            audioChannelCount: snapshot.audioChannelCount,
+            audioChannels: snapshot.audioChannels,
+            audioFormat: snapshot.audioFormat,
+            audioBitrate: snapshot.audioBitrate,
+            audioOutput: snapshot.audioOutput,
             videoResolution: snapshot.resolution,
             cacheDuration: snapshot.cacheDuration,
             hwdecCurrent: snapshot.hwdec
@@ -934,6 +941,13 @@ struct MPVSnapshot: Sendable {
     var cacheDuration = 0.0
     var videoCodec = ""
     var audioCodec = ""
+    var audioCodecName = ""
+    var audioSampleRate = 0
+    var audioChannelCount = 0
+    var audioChannels = ""
+    var audioFormat = ""
+    var audioBitrate = 0.0
+    var audioOutput = ""
     var resolution = ""
     var hwdec = ""
     /// `nil` when not read (unchanged since the last read).
@@ -946,6 +960,11 @@ struct MPVSnapshot: Sendable {
             var value = 0.0
             mpv_get_property(mpv, name, MPV_FORMAT_DOUBLE, &value)
             return value
+        }
+        func int64(_ name: String) -> Int {
+            var value: Int64 = 0
+            mpv_get_property(mpv, name, MPV_FORMAT_INT64, &value)
+            return Int(value)
         }
         func flag(_ name: String) -> Bool {
             var value: Int32 = 0
@@ -970,6 +989,13 @@ struct MPVSnapshot: Sendable {
         s.cacheDuration = double("demuxer-cache-duration")
         s.videoCodec = string("video-codec").uppercased()
         s.audioCodec = string("audio-codec").uppercased()
+        s.audioCodecName = string("audio-codec-name").uppercased()
+        s.audioSampleRate = int64("audio-params/samplerate")
+        s.audioChannelCount = int64("audio-params/channel-count")
+        s.audioChannels = string("audio-params/hr-channels")
+        s.audioFormat = string("audio-params/format")
+        s.audioBitrate = double("audio-bitrate")
+        s.audioOutput = string("current-ao")
         var width: Int64 = 0
         var height: Int64 = 0
         mpv_get_property(mpv, "dwidth", MPV_FORMAT_INT64, &width)

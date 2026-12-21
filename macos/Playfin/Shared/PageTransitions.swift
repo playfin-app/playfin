@@ -154,23 +154,24 @@ private final class PassThroughView: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
-/// Round Back button at the top left of an opened page (there is no toolbar, see `LibraryView`).
+/// Frosted Liquid Glass round Back button at the top left of an opened detail page.
 struct PageBackButton: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.isWindowFullScreen) private var isFullScreen
 
     var body: some View {
         Button { model.requestGoBack() } label: {
             Image(systemName: "chevron.left")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 36, height: 36)
-                .background(Circle().fill(.black.opacity(0.45)))
-                .overlay(Circle().strokeBorder(.white.opacity(0.2), lineWidth: 1))
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(Theme.Colors.textPrimary)
+                .frame(width: 34, height: 34)
+                .background(CinemaGlassCircle(borderOpacity: 0.22))
                 .contentShape(Circle())
         }
         .buttonStyle(PressableButtonStyle())
-        .padding(.leading, 16)
-        .padding(.top, 12)
+        // Aligned beside the macOS traffic lights when windowed; clean corner inset in full screen.
+        .padding(.leading, isFullScreen ? 20 : 86)
+        .padding(.top, isFullScreen ? 16 : 12)
         .help("Back")
         .accessibilityLabel("Back")
     }

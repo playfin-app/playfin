@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Round avatar: profile picture if the server has one, otherwise the initials.
+/// Round avatar: profile picture if the server has one, otherwise crisp monochrome initials on glass.
 struct ProfileAvatar: View {
     let profile: ServerProfile?
     var imageURL: URL?
@@ -8,7 +8,7 @@ struct ProfileAvatar: View {
 
     var body: some View {
         ZStack {
-            Circle().fill(.tint.opacity(0.85))
+            CinemaGlassCircle(borderOpacity: 0.2, shadowRadius: 0)
             if let imageURL {
                 AsyncArtwork(url: imageURL, contentMode: .fill) { initials }
                     .clipShape(Circle())
@@ -21,8 +21,8 @@ struct ProfileAvatar: View {
 
     private var initials: some View {
         Text(profile?.initials ?? "?")
-            .font(.system(size: size * 0.42, weight: .bold))
-            .foregroundStyle(.white)
+            .font(.system(size: size * 0.4, weight: .semibold))
+            .foregroundStyle(Theme.Colors.textPrimary)
     }
 }
 

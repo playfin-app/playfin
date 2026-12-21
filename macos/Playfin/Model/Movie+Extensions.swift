@@ -243,6 +243,26 @@ extension Movie {
         typeIs(["AudioBook", "Audio"])
     }
 
+    /// Audiobook item (often a single `.m4b` with chapters, or a folder of tracks).
+    var isAudioBook: Bool {
+        typeIs(["AudioBook"])
+    }
+
+    /// Music track (`Audio` item in a music library).
+    var isMusicTrack: Bool {
+        typeIs(["Audio"])
+    }
+
+    /// Music album or playlist whose children should stay in track order.
+    var isMusicAlbum: Bool {
+        typeIs(["MusicAlbum", "Playlist"])
+    }
+
+    /// Music artist portrait container.
+    var isMusicArtist: Bool {
+        typeIs(["MusicArtist"])
+    }
+
     /// An item that groups other items (author, album, folder, collection): it is opened to see its content.
     var isContainer: Bool {
         typeIs(["Folder", "CollectionFolder", "MusicAlbum", "MusicArtist", "BoxSet", "PhotoAlbum", "Playlist", "Season"])

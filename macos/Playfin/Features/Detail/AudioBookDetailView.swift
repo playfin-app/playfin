@@ -5,6 +5,7 @@ private let detailBackground = Theme.Colors.background
 /// Detail page of an audiobook: large square cover, information, resume and playback.
 struct AudioBookDetailView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.colorScheme) private var colorScheme
     let item: Movie
 
     private var current: Movie { model.movie(id: item.id) ?? item }
@@ -23,7 +24,7 @@ struct AudioBookDetailView: View {
                 }
             }
             .padding(.horizontal, Theme.Spacing.screenMargin)
-            .padding(.top, 40)
+            .padding(.top, 68)
             .padding(.bottom, 60)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -38,14 +39,13 @@ struct AudioBookDetailView: View {
         VStack(alignment: .leading, spacing: 18) {
             Text(current.name)
                 .font(.system(size: 36, weight: .bold))
-                .foregroundStyle(.white)
-                .shadow(color: .black.opacity(0.6), radius: 6, x: 0, y: 2)
+                .foregroundStyle(Theme.Colors.textPrimary)
                 .lineLimit(3)
 
             if let people = current.starringText {
                 Text(people)
                     .font(.title3)
-                    .foregroundStyle(.white.opacity(0.8))
+                    .foregroundStyle(Theme.Colors.textSecondary)
             }
 
             metaLine
@@ -73,8 +73,8 @@ struct AudioBookDetailView: View {
                     targetBlurHashSize: CGSize(width: 32, height: 32),
                     contentMode: .fill
                 ) {
-                    Color.white.opacity(0.08).overlay(
-                        Image(systemName: "headphones").font(.system(size: 60)).foregroundStyle(.white.opacity(0.4))
+                    Theme.Colors.surface.overlay(
+                        Image(systemName: "headphones").font(.system(size: 60)).foregroundStyle(Theme.Colors.textTertiary)
                     )
                 }
             }
@@ -91,8 +91,8 @@ struct AudioBookDetailView: View {
                 Image(nsImage: image)
                     .resizable()
                     .scaledToFill()
-                    .opacity(0.5)
-                    .overlay(detailBackground.opacity(0.55))
+                    .opacity(colorScheme == .light ? 0.35 : 0.5)
+                    .overlay(detailBackground.opacity(colorScheme == .light ? 0.78 : 0.55))
             }
         }
         .clipped()
@@ -101,22 +101,22 @@ struct AudioBookDetailView: View {
 
     private var metaLine: some View {
         HStack(spacing: 8) {
-            Text("Audiobook")
+            Text(current.isMusicTrack ? "Music" : "Audiobook")
             if let year = current.productionYear {
-                Text("·").foregroundStyle(.white.opacity(0.5))
+                Text("·").foregroundStyle(Theme.Colors.textTertiary)
                 Text(String(year))
             }
             if let duration = current.formattedDuration {
-                Text("·").foregroundStyle(.white.opacity(0.5))
+                Text("·").foregroundStyle(Theme.Colors.textTertiary)
                 Text(duration)
             }
             ForEach(current.genres.prefix(2), id: \.self) { genre in
-                Text("·").foregroundStyle(.white.opacity(0.5))
+                Text("·").foregroundStyle(Theme.Colors.textTertiary)
                 Text(genre)
             }
         }
         .font(.subheadline)
-        .foregroundStyle(.white.opacity(0.85))
+        .foregroundStyle(Theme.Colors.textSecondary)
     }
 
     @ViewBuilder
@@ -126,7 +126,7 @@ struct AudioBookDetailView: View {
                 ProgressBar(fraction: fraction).frame(width: 320)
                 Text("Resume at \(Self.clock(current.resumeSeconds)) · \(Int(fraction * 100))% listened")
                     .font(.caption)
-                    .foregroundStyle(.white.opacity(0.7))
+                    .foregroundStyle(Theme.Colors.textSecondary)
             }
         }
     }
@@ -183,14 +183,14 @@ struct FolderDetailView: View {
             VStack(alignment: .leading, spacing: 22) {
                 Text(current.name)
                     .font(.system(size: 36, weight: .bold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Theme.Colors.textPrimary)
                     .lineLimit(2)
 
                 if let overview = current.overview, !overview.isEmpty {
                     Text(overview)
                         .font(.system(size: 15))
                         .lineSpacing(4)
-                        .foregroundStyle(.white.opacity(0.85))
+                        .foregroundStyle(Theme.Colors.textSecondary)
                         .lineLimit(5)
                         .frame(maxWidth: 720, alignment: .leading)
                 }
@@ -203,19 +203,20 @@ struct FolderDetailView: View {
                             isOffline: model.isServerUnreachable,
                             offline: "Offline: the content of this folder has not been saved on this Mac.",
                             online: "This folder is empty."))
-                            .foregroundStyle(.white.opacity(0.6))
+                            .foregroundStyle(Theme.Colors.textSecondary)
                         Button("Try again") { Task { await reloadChildren() } }
                     }
                     .padding(.top, 20)
                 } else {
                     Text(children.count > 1 ? "\(children.count) items" : "1 item")
                         .font(.subheadline)
-                        .foregroundStyle(.white.opacity(0.65))
+                        .foregroundStyle(Theme.Colors.textSecondary)
 
+                    let ratio = Movie.commonCardAspectRatio(of: children)
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 190), spacing: 20, alignment: .top)], spacing: 24) {
                         ForEach(children, id: \.id) { child in
                             RouteLink(value: Route.movie(child.id)) {
-                                PosterCard(movie: child)
+                                PosterCard(movie: child, aspectRatio: ratio)
                             }
                             .buttonStyle(CardButtonStyle())
                         }
@@ -223,7 +224,7 @@ struct FolderDetailView: View {
                 }
             }
             .padding(.horizontal, Theme.Spacing.screenMargin)
-            .padding(.top, 40)
+            .padding(.top, 68)
             .padding(.bottom, 60)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -233,7 +234,8 @@ struct FolderDetailView: View {
 
     private func reloadChildren() async {
         isLoading = true
-        children = await model.children(of: folder.id)
+        let sort = current.isMusicAlbum ? "ParentIndexNumber,IndexNumber,SortName" : "SortName"
+        children = await model.children(of: folder.id, sortBy: sort)
         isLoading = false
     }
 }

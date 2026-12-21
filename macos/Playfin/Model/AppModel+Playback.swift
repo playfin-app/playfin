@@ -46,29 +46,50 @@ extension AppModel {
         }
     }
 
-    /// Natural end of a playback: if it is an episode and the setting is on, starts the next one.
+    /// Natural end of a playback: advances music/audio queues automatically, and episodes when auto-play is on.
     func playbackFinished() {
-        guard settings.values.autoPlayNext, playback?.movie.itemType == "Episode" else { return }
+        guard let current = playback?.movie else { return }
+        if current.isAudio {
+            playUpNext()
+            return
+        }
+        guard settings.values.autoPlayNext, current.itemType == "Episode" else { return }
         playUpNext()
     }
 
-    /// Starts the next episode ("Play now" button of the card, button and N key of the player, or end of the episode).
+    /// Starts the next episode or audio track ("Play now" card, Next button, N key, or end of item).
     func playUpNext() {
         guard let next = upNext else { return }
-        startPlayback(next, fromStart: false)
+        startPlayback(next, fromStart: next.isMusicTrack)
     }
 
-    /// Starts the previous episode (button and P key of the player), where it was left.
+    /// Starts the previous episode or audio track (Previous button and P key of the player).
     func playPreviousEpisode() {
         guard let previous = previousEpisode else { return }
-        startPlayback(previous, fromStart: false)
+        startPlayback(previous, fromStart: previous.isMusicTrack)
     }
 
-    /// Looks for the next and previous episodes as soon as playback starts: the card and the buttons can show
-    /// without waiting. Offline, among the downloaded episodes of the series.
+    /// Jumps directly to an audio track selected from the player's Queue popover.
+    func playQueueItem(_ item: Movie) {
+        startPlayback(item, fromStart: item.isMusicTrack)
+    }
+
+    /// Looks for the next and previous items as soon as playback starts: episodes of the series for video,
+    /// or sibling tracks of the album/folder for music and multi-part audiobooks.
     private func prepareUpNext(after movie: Movie) {
         upNext = nil
         previousEpisode = nil
+        if movie.isAudio {
+            if let siblings = audioSiblingsByItemId[movie.id], siblings.contains(where: { $0.id == movie.id }) {
+                playbackQueue = siblings
+            } else if !playbackQueue.contains(where: { $0.id == movie.id }) {
+                playbackQueue = [movie]
+            }
+            upNext = PlaybackChooser.episode(after: movie.id, in: playbackQueue)
+            previousEpisode = PlaybackChooser.episode(before: movie.id, in: playbackQueue)
+            return
+        }
+        playbackQueue = []
         guard movie.itemType == "Episode", let seriesId = movie.seriesId, !seriesId.isEmpty else { return }
         let offline = downloads.downloadedItems()
             .filter { $0.seriesId == seriesId }
@@ -95,8 +116,9 @@ extension AppModel {
         if item.isSeries {
             candidates = (try? await client.seriesEpisodes(seriesId: item.id)) ?? []
         } else {
-            // A season plays in episode order, a folder or an author by name.
-            candidates = await children(of: item.id, sortBy: item.isSeason ? "ParentIndexNumber,IndexNumber,SortName" : "SortName")
+            // Seasons and music albums/playlists play in track order; other folders by name.
+            let sort = (item.isSeason || item.isMusicAlbum) ? "ParentIndexNumber,IndexNumber,SortName" : "SortName"
+            candidates = await children(of: item.id, sortBy: sort)
         }
         guard let next = PlaybackChooser.next(from: candidates) else { return nil }
         return await resolvePlayable(next, depth: depth + 1)

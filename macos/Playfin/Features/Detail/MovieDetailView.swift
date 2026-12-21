@@ -21,42 +21,34 @@ struct MovieDetailView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                // The title starts around a quarter of the height, like Plex: the image breathes above it.
-                Color.clear.frame(height: 1).containerRelativeFrame(.vertical) { height, _ in max(40, height * 0.22) }
+            VStack(alignment: .leading, spacing: 18) {
+                // The title sits low enough so the full-bleed backdrop breathes cleanly above it.
+                Color.clear.frame(height: 1).containerRelativeFrame(.vertical) { height, _ in max(90, height * 0.28) }
 
                 if let seriesId { seriesLink(seriesId) }
 
                 MovieLogoOrTitle(movie: currentMovie)
                     .frame(maxWidth: 580, alignment: .leading)
 
-                // Movie · Genres · Rating · [format], then the ratings, as on Plex.
-                VStack(alignment: .leading, spacing: 10) {
-                    metadataRow
-                    DetailRatingsRow(movie: currentMovie)
+                // Single serene metadata line: Year · Duration · Rating · Resolution · ★ Score.
+                unifiedMetadataRow
+
+                // Clean concise synopsis (3 lines, expandable if long).
+                if let overview = currentMovie.overview, !overview.isEmpty {
+                    ExpandableOverview(text: overview, lineLimit: 3, maxWidth: 600)
                 }
 
-                // Synopsis (4 lines, "Read more" if longer), then date · duration · direct play.
-                VStack(alignment: .leading, spacing: 14) {
-                    if let overview = currentMovie.overview, !overview.isEmpty {
-                        ExpandableOverview(text: overview)
-                    }
-                    DetailInfoLine(
-                        parts: [currentMovie.formattedReleaseDate, currentMovie.formattedDuration ?? ""].filter { !$0.isEmpty },
-                        fileItemId: currentMovie.id
-                    )
-                }
-
-                // Buttons on the left; Directed by / Starring at the right edge, level with them.
+                // Actions on the left; Directed by / Starring cleanly right-aligned at the same baseline.
                 HStack(alignment: .bottom, spacing: 24) {
                     buttons
                     Spacer(minLength: 24)
                     DetailCredits(item: currentMovie)
                 }
-                .padding(.top, 4)
+                .padding(.top, 6)
 
-                DetailAboutSection(item: currentMovie, fileItemId: currentMovie.id)
                 CastCrewSection(movie: currentMovie)
+                    .padding(.top, 12)
+                DetailAboutSection(item: currentMovie, fileItemId: currentMovie.id)
             }
             .padding(.horizontal, Theme.Spacing.screenMargin)
             .padding(.top, 24)
@@ -76,21 +68,31 @@ struct MovieDetailView: View {
         }
     }
 
-    private var metadataRow: some View {
+    private var unifiedMetadataRow: some View {
         HStack(spacing: 8) {
-            let parts = [currentMovie.itemType == "Episode" ? "Episode" : "Movie"]
-                + currentMovie.genres.prefix(2)
-                + [currentMovie.officialRating].compactMap { $0 }.filter { !$0.isEmpty }
+            let parts = [
+                currentMovie.productionYear.map(String.init),
+                currentMovie.formattedDuration,
+                currentMovie.officialRating.flatMap { $0.isEmpty ? nil : $0 },
+                currentMovie.resolutionBadge
+            ].compactMap { $0 }
+
             ForEach(Array(parts.enumerated()), id: \.offset) { index, part in
-                if index > 0 { Text("·").foregroundStyle(.white.opacity(0.5)) }
-                Text(part).foregroundStyle(.white.opacity(0.85))
+                if index > 0 { Text("·").foregroundStyle(Theme.Colors.textTertiary) }
+                Text(part).foregroundStyle(Theme.Colors.textSecondary)
             }
-            // Actual resolution (4K UHD, 1080p FHD, 720p HD)
-            if let badge = currentMovie.resolutionBadge {
-                FormatBadge(text: badge)
+            if let score = currentMovie.communityRating, score > 0 {
+                if !parts.isEmpty { Text("·").foregroundStyle(Theme.Colors.textTertiary) }
+                HStack(spacing: 3) {
+                    Image(systemName: "star.fill")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                    Text(String(format: "%.1f", score))
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                }
             }
         }
-        .font(.callout)
+        .font(.system(size: 14, weight: .medium))
         .lineLimit(1)
     }
 
@@ -135,16 +137,16 @@ struct MovieDetailView: View {
                 Image(systemName: "rectangle.stack")
                 Text(currentMovie.seriesName ?? "View the series")
                 if let season = currentMovie.seasonName ?? currentMovie.parentIndexNumber.map({ "Season \($0)" }) {
-                    Text("·").foregroundStyle(.white.opacity(0.5))
+                    Text("·").foregroundStyle(Theme.Colors.textTertiary)
                     Text(season)
                 }
                 Image(systemName: "chevron.right").font(.caption.bold())
             }
             .font(.callout.weight(.semibold))
-            .foregroundStyle(.white)
+            .foregroundStyle(Theme.Colors.textPrimary)
             .padding(.horizontal, 14)
             .padding(.vertical, 7)
-            .background(Capsule().fill(Color.white.opacity(0.15)))
+            .background(CinemaGlassCapsule(borderOpacity: 0.18, shadowRadius: 8))
         }
         .buttonStyle(PressableButtonStyle())
         .help("Open the series page")
@@ -162,6 +164,7 @@ struct MovieDetailView: View {
 /// or gracefully falls back to the title in bold white text with a drop shadow.
 struct MovieLogoOrTitle: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.colorScheme) private var colorScheme
     let movie: Movie
     /// For an episode, the logo is that of its series.
     var logoOwnerIsSeries = false
@@ -206,8 +209,8 @@ struct MovieLogoOrTitle: View {
     private var titleFallback: some View {
         Text(logoOwnerIsSeries ? movie.displayTitle : movie.name)
             .font(titleFont)
-            .foregroundStyle(.white)
-            .shadow(color: .black.opacity(0.7), radius: 8, x: 0, y: 3)
+            .foregroundStyle(Theme.Colors.textPrimary)
+            .shadow(color: colorScheme == .dark ? .black.opacity(0.7) : .clear, radius: 8, x: 0, y: 3)
             .lineLimit(2)
             .minimumScaleFactor(0.7)
     }

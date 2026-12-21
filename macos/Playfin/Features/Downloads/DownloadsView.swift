@@ -12,7 +12,22 @@ struct DownloadsView: View {
     private var completed: [DownloadInfo] { downloads.items.filter { $0.state == .completed } }
 
     var body: some View {
-        Group {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text("Downloads")
+                    .font(.system(size: 28, weight: .bold))
+                    .foregroundStyle(Theme.Colors.textPrimary)
+                if downloads.usedBytes > 0 {
+                    Text(ByteCountFormatter.string(fromByteCount: Int64(downloads.usedBytes), countStyle: .file))
+                        .font(.system(size: 15))
+                        .foregroundStyle(Theme.Colors.textTertiary)
+                }
+                Spacer()
+            }
+            .padding(.horizontal, Theme.Spacing.screenMargin)
+            .padding(.top, Theme.Spacing.floatingNavTopInset)
+            .padding(.bottom, 16)
+
             if downloads.items.isEmpty {
                 ErrorStateView(
                     title: "No downloads",
@@ -29,7 +44,8 @@ struct DownloadsView: View {
                         if !failed.isEmpty { section("Failed", items: failed) }
                         if !completed.isEmpty { completedSection }
                     }
-                    .padding(Theme.Spacing.lg)
+                    .padding(.horizontal, Theme.Spacing.screenMargin)
+                    .padding(.vertical, Theme.Spacing.md)
                 }
             }
         }
@@ -39,14 +55,21 @@ struct DownloadsView: View {
 
     private func section(_ title: String, items: [DownloadInfo], reorderable: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(title).font(.title2.bold())
+            Text(title).font(Theme.Typography.section)
             VStack(spacing: 0) {
                 ForEach(Array(items.enumerated()), id: \.element.itemId) { index, info in
                     DownloadRow(info: info, canMoveUp: reorderable && index > 0, canMoveDown: reorderable && index < items.count - 1)
-                    if index < items.count - 1 { Divider().padding(.leading, 64) }
+                    if index < items.count - 1 { Divider().overlay(Theme.Colors.hairline).padding(.leading, 64) }
                 }
             }
-            .background(RoundedRectangle(cornerRadius: Theme.Radius.panel).fill(Theme.Colors.surface))
+            .background(
+                RoundedRectangle(cornerRadius: Theme.Radius.panel, style: .continuous)
+                    .fill(Theme.Colors.surface)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: Theme.Radius.panel, style: .continuous)
+                            .strokeBorder(Theme.Colors.hairline, lineWidth: 0.8)
+                    )
+            )
         }
     }
 

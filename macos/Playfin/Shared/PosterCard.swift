@@ -1,77 +1,92 @@
 import SwiftUI
 
-/// A movie poster with watch state, progress bar and quick play on hover.
+/// Minimal Cinema Pure movie poster: generous rounded corners, clean monochrome caption,
+/// glass rim highlight and discreet bottom-right play button on hover.
 struct PosterCard: View {
     @Environment(AppModel.self) private var model
     let movie: Movie
     /// Height requested from the server (chosen by the grid or row depending on the display size).
-    var imageHeight: UInt32 = 450
+    var imageHeight: UInt32 = 600
     /// Shape imposed by the grid or row (same height for all its cards); otherwise the item's own.
     var aspectRatio: Double? = nil
     @State private var isHovered = false
 
+    private var cardRatio: Double {
+        aspectRatio ?? movie.cardAspectRatio
+    }
+
+    private var blurHashSize: CGSize {
+        cardRatio >= 0.9 ? CGSize(width: 32, height: 32) : CGSize(width: 32, height: 48)
+    }
+
+    /// Square audio/music/audiobook cards align to the top so portrait covers (book titles) and
+    /// artist photos (heads/faces) are never sliced at the top edge.
+    private var artworkAlignment: Alignment {
+        (cardRatio >= 0.9 || movie.isAudio || movie.isMusicArtist) ? .top : .center
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
             ZStack {
                 Color.clear
-                    .aspectRatio(aspectRatio ?? movie.cardAspectRatio, contentMode: .fit)
+                    .aspectRatio(cardRatio, contentMode: .fit)
                     .overlay {
                         AsyncArtwork(
                             url: model.imageURL(movie, .primary, height: imageHeight),
                             blurHash: movie.primaryBlurHash,
-                            targetBlurHashSize: CGSize(width: 32, height: 48),
+                            targetBlurHashSize: blurHashSize,
                             contentMode: .fill
                         )
+                        .artworkAlignment(artworkAlignment)
                     }
-                    .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card))
-
-                // Quick play on hover (PlxNative / Plex style)
-                if isHovered {
-                    Color.black.opacity(0.35)
-                        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card))
-                    PlayOverlayButton(item: movie)
-                }
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
+                            .strokeBorder(
+                                isHovered ? Theme.Colors.accent.opacity(0.72) : Theme.Colors.hairline,
+                                lineWidth: isHovered ? 1.5 : 0.6
+                            )
+                    )
             }
             // Offline: whatever is not downloaded is dimmed, the rest stays sharp.
-            .opacity(model.isServerUnreachable && !model.downloads.downloadedIds.contains(movie.id) ? 0.55 : 1.0)
-            .overlay(alignment: .topLeading) { DownloadedBadge(itemId: movie.id).padding(6) }
+            .opacity(model.isServerUnreachable && !model.downloads.downloadedIds.contains(movie.id) ? 0.5 : 1.0)
+            .overlay(alignment: .topLeading) { DownloadedBadge(itemId: movie.id).padding(8) }
             .overlay(alignment: .topTrailing) {
                 if movie.userData?.played == true {
-                    // No shadow (a blurred shadow per visible poster is expensive in a large grid)
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.title3)
-                        .foregroundStyle(.white, Theme.Colors.watched)
-                        .background(Circle().fill(.black.opacity(0.35)).padding(2))
-                        .padding(6)
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 22, height: 22)
+                        .background(
+                            Circle()
+                                .fill(Color.black.opacity(0.62))
+                                .overlay(Circle().strokeBorder(Color.white.opacity(0.24), lineWidth: 0.8))
+                        )
+                        .padding(8)
+                        .accessibilityLabel("Watched")
+                }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if isHovered {
+                    PlayOverlayButton(item: movie, size: 34)
+                        .padding(10)
+                        .transition(.opacity.combined(with: .scale(scale: 0.9)))
                 }
             }
             .overlay(alignment: .bottom) {
                 if let fraction = movie.playbackFraction {
-                    ProgressBar(fraction: fraction).padding(6)
+                    ProgressBar(fraction: fraction)
+                        .padding(.horizontal, 10)
+                        .padding(.bottom, 8)
                 }
             }
-            .scaleEffect(isHovered ? 1.04 : 1)
+            .scaleEffect(isHovered ? 1.03 : 1)
             .animation(Theme.Motion.hover, value: isHovered)
 
             Text(movie.displayTitle)
-                .font(.headline)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Theme.Colors.textPrimary)
                 .lineLimit(1)
-
-            HStack(spacing: 6) {
-                if let year = movie.productionYear {
-                    Text(String(year))
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-                if let rating = movie.communityRating, rating > 0 {
-                    Text(String(format: "★ %.1f", rating))
-                        .font(.subheadline)
-                        .foregroundStyle(Theme.Colors.rating)
-                }
-                // Constant height even without a year or rating
-                Text(" ").font(.subheadline)
-                Spacer()
-            }
         }
         .contentShape(Rectangle())
         .onHover { isHovered = $0 }
@@ -121,15 +136,15 @@ struct WatchedMenuItems: View {
     }
 }
 
+/// Razor-thin pure white Cinema Pure progress indicator.
 struct ProgressBar: View {
     let fraction: Double
 
     var body: some View {
-        // No GeometryReader: a scale effect is enough (less layout work per card).
-        Capsule().fill(.black.opacity(0.6))
+        Capsule().fill(Color.white.opacity(0.24))
             .overlay(alignment: .leading) {
                 Capsule().fill(Theme.Colors.accent).scaleEffect(x: max(0, min(1, fraction)), anchor: .leading)
             }
-            .frame(height: 4)
+            .frame(height: 2.5)
     }
 }

@@ -30,6 +30,7 @@ final class PlayerWindowController: NSObject, NSWindowDelegate {
         hosting.sizingOptions = []
 
         let window = PlayerWindow(contentViewController: hosting)
+        window.appearance = NSAppearance(named: .darkAqua)
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
@@ -172,11 +173,13 @@ struct PlayerWindowContent: View {
                 segments: model.playbackSegments,
                 initialVolume: model.settings.values.playerVolume,
                 onVolumeChange: { model.settings.values.playerVolume = $0 },
-                upNext: model.settings.values.autoPlayNext ? model.upNext : nil,
+                upNext: (model.settings.values.autoPlayNext && playback.movie.itemType == "Episode") ? model.upNext : nil,
                 onPlayUpNext: { model.playUpNext() },
                 nextEpisode: model.upNext,
                 previousEpisode: model.previousEpisode,
                 onPlayPrevious: { model.playPreviousEpisode() },
+                playbackQueue: model.playbackQueue,
+                onSelectQueueItem: { model.playQueueItem($0) },
                 preferredAudioLanguages: TrackGrouping.preferredLanguages(
                     setting: model.settings.values.audioLanguage, system: PlayerOptions.systemLanguageCodes()),
                 preferredSubtitleLanguages: TrackGrouping.preferredLanguages(

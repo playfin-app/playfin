@@ -15,6 +15,7 @@
 		06B3392D21E4D7758DF0A80F /* ModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61F2AF50847E1622D8A61DB3 /* ModelTests.swift */; };
 		0722E185C1AE5AE7ED40FCF3 /* Diagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1BC8197C6D38368C0AAAF3B3 /* Diagnostics.swift */; };
 		0B42F6DD50A07CA45DB58792 /* Playback4KTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EDBD141FA9341791CB548EF8 /* Playback4KTests.swift */; };
+		0F1A54F518CD125FBB093240 /* FloatingNavBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F3B72BB75D0E6942AFF106E /* FloatingNavBar.swift */; };
 		12E472DA880830DC62B5C0D0 /* LoginView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CE5E9468CE897A0B33AFC4B /* LoginView.swift */; };
 		1890BD10AEB3643D4262C5B5 /* PlayfinCore.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 36C192210EEE355DC4600EB9 /* PlayfinCore.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		1B9F23BF8E0DF97AFC91B25A /* AsyncArtwork.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88143C22CF105E73C3031A68 /* AsyncArtwork.swift */; };
@@ -79,7 +80,6 @@
 		C5641E45E7503A0EFCA8573A /* playfin_core.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C7ECDF7B888E5074C73954E /* playfin_core.swift */; };
 		C5666F937C0A9AFEA8F72DF5 /* LibraryGridView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82529771F8F5F1211A3A015C /* LibraryGridView.swift */; };
 		CB7A0A9A9FE449FE95215844 /* PlayerSettingsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6AE6097305B7E6E17B4140C1 /* PlayerSettingsTests.swift */; };
-		CB7CDCB1009C7228EF76F7ED /* SidebarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6CCFFFF8F497146FF0E3725F /* SidebarView.swift */; };
 		D1FCA971E896EC809D33998E /* ProfileStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69C979CA70350D1CB0DC0BBD /* ProfileStore.swift */; };
 		E53F8FE13425B2D97DF414CA /* ScreenshotTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAFF8B091E41AF4DD9D530DA /* ScreenshotTests.swift */; };
 		E75BB63AD6F7EF35B00A19F6 /* SessionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A72BE815237B2884DD298016 /* SessionTests.swift */; };
@@ -139,6 +139,7 @@
 		289B65088FF0A7BA9EAA2536 /* AboutView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AboutView.swift; sourceTree = "<group>"; };
 		2A843F63DB25B8AF106BC562 /* LibraryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryTests.swift; sourceTree = "<group>"; };
 		2C996033E84A2A5923106205 /* ProfileSwitcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileSwitcher.swift; sourceTree = "<group>"; };
+		2F3B72BB75D0E6942AFF106E /* FloatingNavBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FloatingNavBar.swift; sourceTree = "<group>"; };
 		308CADADA8B88DC980C1E09A /* DeviceIdentity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceIdentity.swift; sourceTree = "<group>"; };
 		34084DC6D8CF31BB91208139 /* AppModel+Playback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppModel+Playback.swift"; sourceTree = "<group>"; };
 		36C192210EEE355DC4600EB9 /* PlayfinCore.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = PlayfinCore.xcframework; sourceTree = "<group>"; };
@@ -164,7 +165,6 @@
 		6AE6097305B7E6E17B4140C1 /* PlayerSettingsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerSettingsTests.swift; sourceTree = "<group>"; };
 		6BFCC8E5D577D2F030A0F5C7 /* PlayerController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerController.swift; sourceTree = "<group>"; };
 		6C5FD17D33EE3DDC2B50C7A1 /* ShortcutsHelpView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShortcutsHelpView.swift; sourceTree = "<group>"; };
-		6CCFFFF8F497146FF0E3725F /* SidebarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarView.swift; sourceTree = "<group>"; };
 		6E9049CE8AA37A9B08AC0F71 /* ProfilesSettingsTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfilesSettingsTab.swift; sourceTree = "<group>"; };
 		76EDD94E02CE0782B6B04D2E /* DetailComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DetailComponents.swift; sourceTree = "<group>"; };
 		7812B95405D997FD6C76DBAF /* Movie+Extensions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Movie+Extensions.swift"; sourceTree = "<group>"; };
@@ -334,9 +334,9 @@
 		7606F9FF6A105B4702C8C0D9 /* Navigation */ = {
 			isa = PBXGroup;
 			children = (
+				2F3B72BB75D0E6942AFF106E /* FloatingNavBar.swift */,
 				3BB4FAF1BB95C280E1F9016D /* OfflineBanner.swift */,
 				2C996033E84A2A5923106205 /* ProfileSwitcher.swift */,
-				6CCFFFF8F497146FF0E3725F /* SidebarView.swift */,
 			);
 			path = Navigation;
 			sourceTree = "<group>";
@@ -613,6 +613,7 @@
 				F93CFF9F1D075F6B9755F62F /* DownloadsModel.swift in Sources */,
 				A3D14757A0658DBD80230572 /* DownloadsView.swift in Sources */,
 				1F950CBF221B36B6D79F4B16 /* FavoritesView.swift in Sources */,
+				0F1A54F518CD125FBB093240 /* FloatingNavBar.swift in Sources */,
 				98C74694AF1749E9B386618E /* GoBackMonitor.swift in Sources */,
 				28B75A4B4A274170E1EC4518 /* HomeView.swift in Sources */,
 				206858D62D938F2B45913F87 /* ImageCache.swift in Sources */,
@@ -649,7 +650,6 @@
 				83FBD2610D81590B590790E8 /* SettingsModel.swift in Sources */,
 				6CE2520D9B1FFCD0D33FC580 /* SettingsView.swift in Sources */,
 				2D2C548E21AA729E4D959497 /* ShortcutsHelpView.swift in Sources */,
-				CB7CDCB1009C7228EF76F7ED /* SidebarView.swift in Sources */,
 				8378D117C0C742932E17EE64 /* StateViews.swift in Sources */,
 				1D0E2E2FAADA12AB935AE49E /* Theme.swift in Sources */,
 				C5641E45E7503A0EFCA8573A /* playfin_core.swift in Sources */,

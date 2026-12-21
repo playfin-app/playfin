@@ -19,10 +19,13 @@ struct NativePlayerView: View {
     /// "Next episode" card (only when the automatic playback is on: it counts down).
     var upNext: Movie?
     var onPlayUpNext: () -> Void = {}
-    /// Episodes around the current one (buttons and N / P keys), whatever the automatic playback setting.
+    /// Episodes or tracks around the current one (buttons and N / P keys), whatever the automatic playback setting.
     var nextEpisode: Movie?
     var previousEpisode: Movie?
     var onPlayPrevious: () -> Void = {}
+    /// Ordered audio tracks for music / multi-part audiobook playback.
+    var playbackQueue: [Movie] = []
+    var onSelectQueueItem: (Movie) -> Void = { _ in }
     var preferredAudioLanguages: [String] = []
     var preferredSubtitleLanguages: [String] = []
 
@@ -121,11 +124,9 @@ struct NativePlayerView: View {
                 onClose: onClose,
                 onToggleFullScreen: toggleFullScreen,
                 onToggleMiniPlayer: toggleMiniPlayer,
-                episodeNavigation: playback.movie.itemType == "Episode"
-                    ? EpisodeNavigation(
-                        hasPrevious: previousEpisode != nil, hasNext: nextEpisode != nil,
-                        onPrevious: onPlayPrevious, onNext: onPlayUpNext)
-                    : nil,
+                episodeNavigation: transportNavigation,
+                playbackQueue: playbackQueue,
+                onSelectQueueItem: onSelectQueueItem,
                 segments: segments,
                 isOverlayHovered: $isOverlayHovered,
                 barHeight: $barHeight,
@@ -233,16 +234,60 @@ struct NativePlayerView: View {
                 .shadow(color: .white.opacity(0.08), radius: 24)
 
                 if !controller.isMiniPlayer {
-                    Text(playback.movie.name)
-                        .font(.title2.weight(.semibold))
-                        .foregroundStyle(.white)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: 480)
+                    VStack(spacing: 6) {
+                        Text(playback.movie.name)
+                            .font(.title2.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.center)
+                        if playbackQueue.count > 1,
+                           let idx = playbackQueue.firstIndex(where: { $0.id == playback.movie.id }) {
+                            Text("Track \(idx + 1) of \(playbackQueue.count)")
+                                .font(.subheadline)
+                                .foregroundStyle(Theme.Colors.textSecondary)
+                        }
+                    }
+                    .frame(maxWidth: 480)
                 }
             }
         }
         .allowsHitTesting(false)
+    }
+
+    /// Previous / Next transport behaviour: episodes for TV, chapters for chaptered audiobooks,
+    /// and queue tracks for music or multi-part audiobooks.
+    private var transportNavigation: EpisodeNavigation? {
+        if playback.movie.itemType == "Episode" {
+            return EpisodeNavigation(
+                hasPrevious: previousEpisode != nil,
+                hasNext: nextEpisode != nil,
+                previousHelp: "Previous episode (P)",
+                nextHelp: "Next episode (N)",
+                onPrevious: onPlayPrevious,
+                onNext: onPlayUpNext
+            )
+        }
+        if playback.movie.isAudioBook && controller.chapters.count > 1 {
+            return EpisodeNavigation(
+                hasPrevious: controller.hasPreviousChapter,
+                hasNext: controller.hasNextChapter,
+                previousHelp: "Previous chapter (P)",
+                nextHelp: "Next chapter (N)",
+                onPrevious: { controller.previousChapter() },
+                onNext: { controller.nextChapter() }
+            )
+        }
+        if playback.movie.isMusicTrack || (playback.movie.isAudio && playbackQueue.count > 1) {
+            return EpisodeNavigation(
+                hasPrevious: previousEpisode != nil,
+                hasNext: nextEpisode != nil,
+                previousHelp: "Previous track (P)",
+                nextHelp: "Next track (N)",
+                onPrevious: onPlayPrevious,
+                onNext: onPlayUpNext
+            )
+        }
+        return nil
     }
 
     private var coverSide: CGFloat { controller.isMiniPlayer ? 140 : 360 }
@@ -335,11 +380,19 @@ struct NativePlayerView: View {
             case .volumeDown: controller.adjustVolume(by: -5)
             // Read on the controller: this closure is created once, `nextEpisode` here would stay the first value.
             case .nextEpisode:
-                guard let play = controller.playNextEpisode else { return event }
-                play()
+                if playback.movie.isAudioBook && controller.chapters.count > 1 {
+                    if controller.hasNextChapter { controller.nextChapter() }
+                } else {
+                    guard let play = controller.playNextEpisode else { return event }
+                    play()
+                }
             case .previousEpisode:
-                guard let play = controller.playPreviousEpisode else { return event }
-                play()
+                if playback.movie.isAudioBook && controller.chapters.count > 1 {
+                    if controller.hasPreviousChapter { controller.previousChapter() }
+                } else {
+                    guard let play = controller.playPreviousEpisode else { return event }
+                    play()
+                }
             case .toggleSubtitles: controller.toggleSubtitles()
             case .slower: controller.stepSpeed(faster: false)
             case .faster: controller.stepSpeed(faster: true)
@@ -464,36 +517,11 @@ struct PlayerInfoSheet: View {
             VStack(alignment: .leading, spacing: 10) {
                 InfoRow(label: "Title", value: movie.displayTitle)
                 InfoRow(label: "Mode", value: "Direct play (raw stream, no conversion)")
-                if !controller.videoResolution.isEmpty {
-                    InfoRow(label: "Resolution", value: controller.videoResolution)
-                } else if let badge = movie.resolutionBadge {
-                    InfoRow(label: "Resolution", value: badge)
+                if movie.isAudio {
+                    audioDetailRows
+                } else {
+                    videoDetailRows
                 }
-                if !controller.videoCodec.isEmpty {
-                    InfoRow(label: "Video codec", value: controller.videoCodec)
-                }
-                InfoRow(
-                    label: "Decoding",
-                    value: (controller.hwdecCurrent.isEmpty || controller.hwdecCurrent == "no")
-                        ? "Software (CPU)"
-                        : "VideoToolbox (Hardware)"
-                )
-                if !controller.dynamicRange.isEmpty {
-                    InfoRow(label: "Dynamic range", value: controller.dynamicRange)
-                }
-                if controller.cacheDuration > 0 {
-                    InfoRow(label: "RAM cache", value: String(format: "%.1f s ahead", controller.cacheDuration))
-                }
-                if let container = movie.container {
-                    InfoRow(label: "Container", value: container.uppercased())
-                }
-                InfoRow(
-                    label: "Audio track",
-                    value: controller.audioCodec.isEmpty
-                        ? controller.currentAudioTitle
-                        : "\(controller.currentAudioTitle) (\(controller.audioCodec))"
-                )
-                InfoRow(label: "Subtitles", value: controller.currentSubtitleTitle)
                 InfoRow(label: "Position", value: "\(formatPlayerTime(controller.currentTime)) / \(formatPlayerTime(controller.duration))")
                 InfoRow(label: "Speed", value: formatPlaybackSpeed(controller.playbackSpeed))
             }
@@ -505,6 +533,141 @@ struct PlayerInfoSheet: View {
                 .fill(.regularMaterial)
                 .shadow(radius: 30)
         )
+    }
+
+    @ViewBuilder
+    private var audioDetailRows: some View {
+        if let container = movie.container {
+            InfoRow(label: "Container", value: container.uppercased())
+        }
+        if let codec = Self.cleanAudioCodec(name: controller.audioCodecName, fallback: controller.audioCodec) {
+            InfoRow(label: "Audio codec", value: codec)
+        }
+        if let bitrate = Self.formatBitrate(controller.audioBitrate) {
+            InfoRow(label: "Bitrate", value: bitrate)
+        }
+        if let rate = Self.formatSampleRate(controller.audioSampleRate) {
+            InfoRow(label: "Sample rate", value: rate)
+        }
+        if let channels = Self.formatChannels(layout: controller.audioChannels, count: controller.audioChannelCount) {
+            InfoRow(label: "Channels", value: channels)
+        }
+        if let format = Self.formatSampleFormat(controller.audioFormat) {
+            InfoRow(label: "Sample format", value: format)
+        }
+        if let output = Self.formatAudioOutput(controller.audioOutput) {
+            InfoRow(label: "Audio output", value: output)
+        }
+        if controller.cacheDuration > 0 {
+            InfoRow(label: "RAM cache", value: String(format: "%.1f s ahead", controller.cacheDuration))
+        }
+        if !controller.chapters.isEmpty {
+            InfoRow(label: "Chapters", value: "\(controller.chapters.count)")
+        }
+    }
+
+    @ViewBuilder
+    private var videoDetailRows: some View {
+        if !controller.videoResolution.isEmpty {
+            InfoRow(label: "Resolution", value: controller.videoResolution)
+        } else if let badge = movie.resolutionBadge {
+            InfoRow(label: "Resolution", value: badge)
+        }
+        if !controller.videoCodec.isEmpty {
+            InfoRow(label: "Video codec", value: controller.videoCodec)
+        }
+        InfoRow(
+            label: "Decoding",
+            value: (controller.hwdecCurrent.isEmpty || controller.hwdecCurrent == "no")
+                ? "Software (CPU)"
+                : "VideoToolbox (Hardware)"
+        )
+        if !controller.dynamicRange.isEmpty {
+            InfoRow(label: "Dynamic range", value: controller.dynamicRange)
+        }
+        if controller.cacheDuration > 0 {
+            InfoRow(label: "RAM cache", value: String(format: "%.1f s ahead", controller.cacheDuration))
+        }
+        if let container = movie.container {
+            InfoRow(label: "Container", value: container.uppercased())
+        }
+        let codec = Self.cleanAudioCodec(name: controller.audioCodecName, fallback: controller.audioCodec)
+        InfoRow(
+            label: "Audio track",
+            value: codec.map { "\(controller.currentAudioTitle) (\($0))" } ?? controller.currentAudioTitle
+        )
+        InfoRow(label: "Subtitles", value: controller.currentSubtitleTitle)
+    }
+
+    /// Turns raw mpv codec strings (`"eac3"`, `"FLAC (FREE LOSSLESS AUDIO CODEC)"`) into clean labels.
+    static func cleanAudioCodec(name: String, fallback: String) -> String? {
+        let raw = name.isEmpty ? fallback : name
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let base = trimmed.components(separatedBy: " (").first ?? trimmed
+        switch base.uppercased() {
+        case "EAC3": return "Dolby Digital+ (E-AC-3)"
+        case "AC3": return "Dolby Digital (AC-3)"
+        case "TRUEHD": return "Dolby TrueHD"
+        case "FLAC": return "FLAC (Lossless)"
+        case "ALAC": return "ALAC (Apple Lossless)"
+        case "AAC": return "AAC"
+        case "MP3": return "MP3"
+        case "OPUS": return "Opus"
+        case "VORBIS": return "Vorbis"
+        case "DTS": return "DTS"
+        default: return base.uppercased()
+        }
+    }
+
+    static func formatSampleRate(_ hz: Int) -> String? {
+        guard hz > 0 else { return nil }
+        if hz % 1000 == 0 { return "\(hz / 1000) kHz" }
+        return String(format: "%.1f kHz", Double(hz) / 1000.0)
+    }
+
+    static func formatBitrate(_ bitsPerSecond: Double) -> String? {
+        guard bitsPerSecond > 0 else { return nil }
+        if bitsPerSecond >= 1_000_000 {
+            return String(format: "%.2f Mbps", bitsPerSecond / 1_000_000.0)
+        }
+        return "\(Int((bitsPerSecond / 1000.0).rounded())) kbps"
+    }
+
+    static func formatChannels(layout: String, count: Int) -> String? {
+        let clean = layout.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !clean.isEmpty {
+            let label = clean.prefix(1).uppercased() + clean.dropFirst()
+            return count > 0 ? "\(label) (\(count) ch)" : label
+        }
+        guard count > 0 else { return nil }
+        switch count {
+        case 1: return "Mono (1 ch)"
+        case 2: return "Stereo (2 ch)"
+        default: return "\(count) channels"
+        }
+    }
+
+    static func formatSampleFormat(_ raw: String) -> String? {
+        switch raw.lowercased() {
+        case "u8", "u8p": return "8-bit PCM"
+        case "s16", "s16p": return "16-bit PCM"
+        case "s24", "s24p": return "24-bit PCM"
+        case "s32", "s32p": return "32-bit PCM"
+        case "float", "floatp": return "32-bit float"
+        case "double", "doublep": return "64-bit float"
+        case "": return nil
+        default: return raw.uppercased()
+        }
+    }
+
+    static func formatAudioOutput(_ raw: String) -> String? {
+        switch raw.lowercased() {
+        case "": return nil
+        case "coreaudio": return "macOS CoreAudio"
+        case "coreaudio_exclusive": return "macOS CoreAudio (Exclusive)"
+        default: return raw
+        }
     }
 }
 
@@ -561,7 +724,7 @@ struct UpNextCard: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Next episode\(secondsLeft > 0 ? " in \(secondsLeft) s" : "")")
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(Theme.Colors.accent)
+                    .foregroundStyle(Theme.Colors.textSecondary)
                 Text(episode.episodeSubtitle ?? episode.name)
                     .font(.headline)
                     .foregroundStyle(.white)

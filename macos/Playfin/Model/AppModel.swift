@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Network
 import Observation
@@ -114,9 +115,32 @@ final class AppModel {
     var upNext: Movie?
     /// Episode before the one playing (button and P key of the player).
     var previousEpisode: Movie?
+    /// Ordered audio queue for the current music album, playlist, or multi-part audiobook.
+    var playbackQueue: [Movie] = []
+    /// Remembers the ordered playable audio siblings loaded for each folder/album item.
+    @ObservationIgnored var audioSiblingsByItemId: [String: [Movie]] = [:]
     var loginError: String?
     var promptSecondaryAddress = false
     var showShortcutsHelp = false
+    /// Interface appearance (Dark, Light, or System), persisted across launches.
+    var appTheme: AppTheme = AppTheme(rawValue: AppModel.userDefaults.string(forKey: AppModel.appThemeKey) ?? "") ?? .dark {
+        didSet {
+            Self.userDefaults.set(appTheme.rawValue, forKey: Self.appThemeKey)
+            applyAppearance()
+        }
+    }
+
+    /// Applies the chosen theme via AppKit (`NSApp.appearance` + non-player windows) so switching back
+    /// to `.system` (`nil`) reliably restores macOS's real system appearance (unlike SwiftUI's
+    /// `.preferredColorScheme(nil)`, which keeps the previous override on macOS).
+    func applyAppearance() {
+        guard let app = NSApp else { return }
+        let target = appTheme.nsAppearance
+        app.appearance = target
+        for window in app.windows where !(window is PlayerWindow) {
+            window.appearance = target
+        }
+    }
 
     /// Known profiles (one per server and user), their connection state and the requested add page.
     var profiles: [ServerProfile] = []
@@ -202,6 +226,7 @@ final class AppModel {
     static let cacheDirectory: String = AppPaths.cachesDirectory.path
 
     private static let lastServerKey = "Playfin_LastServerURL"
+    private static let appThemeKey = "Playfin_AppTheme"
     static var userDefaults: UserDefaults = AppPaths.defaults
 
     static func setUserDefaults(_ defaults: UserDefaults) {

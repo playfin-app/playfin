@@ -1,59 +1,52 @@
 import SwiftUI
 
-/// Persistent but discreet banner at the top of the screen when the Jellyfin server is unreachable.
-/// Shows "Server unreachable — showing saved content and downloads", with a Try again button.
+/// Discreet floating glass capsule shown below the navigation pill when the Jellyfin server is unreachable.
 struct OfflineBanner: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
             Image(systemName: "wifi.slash")
-                .font(.system(size: 14, weight: .bold))
+                .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(Theme.Colors.warning)
 
-            Text("Server unreachable — showing saved content")
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(.white.opacity(0.9))
-
-            Spacer()
+            Text("Offline — showing saved content")
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundStyle(Theme.Colors.textPrimary)
 
             Button {
                 Task {
                     await model.retryConnection()
                 }
             } label: {
-                HStack(spacing: 6) {
+                HStack(spacing: 5) {
                     if model.isRetryingConnection {
                         ProgressView()
-                            .controlSize(.small)
+                            .controlSize(.mini)
                     } else {
                         Image(systemName: "arrow.clockwise")
-                            .font(.system(size: 12, weight: .bold))
+                            .font(.system(size: 11, weight: .semibold))
                     }
-                    Text("Try again")
+                    Text("Retry")
                         .font(.system(size: 12, weight: .semibold))
                 }
+                .foregroundStyle(Theme.Colors.textPrimary)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 4)
-                .background(
-                    RoundedRectangle(cornerRadius: 6)
-                        .fill(.white.opacity(0.12))
-                )
+                .background(Capsule().fill(Theme.Colors.surfaceHover))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressableButtonStyle())
             .disabled(model.isRetryingConnection)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
+        .padding(.leading, 14)
+        .padding(.trailing, 8)
+        .padding(.vertical, 6)
         .background(
-            RoundedRectangle(cornerRadius: 8)
-                .fill(Theme.Colors.background.opacity(0.95))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8)
-                        .stroke(Theme.Colors.warning.opacity(0.4), lineWidth: 1)
-                )
+            CinemaGlassCapsule(
+                borderOpacity: 0.18,
+                shadowRadius: 12
+            )
+            .overlay(Capsule().strokeBorder(Theme.Colors.warning.opacity(0.35), lineWidth: 0.8))
         )
-        .padding(.horizontal, 16)
-        .padding(.top, 8)
     }
 }

@@ -317,16 +317,19 @@ struct LetterSectionHeader: View {
 enum LibraryFilterProfile: Equatable {
     case video
     case audiobooks
+    case books
     case music
 
     static func resolve(collectionType: String?, name: String? = nil, items: [Movie] = []) -> Self {
         switch collectionType?.lowercased() {
         case "music", "musicvideos":
             return .music
-        case "audiobooks", "books":
+        case "audiobooks":
             return .audiobooks
         case "movies", "tvshows":
             return .video
+        case "books":
+            return resolveBooksOrAudiobooks(name: name, items: items)
         default:
             break
         }
@@ -334,21 +337,42 @@ enum LibraryFilterProfile: Equatable {
             if name.localizedCaseInsensitiveContains("music") || name.localizedCaseInsensitiveContains("musique") {
                 return .music
             }
-            if name.localizedCaseInsensitiveContains("audiobook") || name.localizedCaseInsensitiveContains("livre") {
+            if name.localizedCaseInsensitiveContains("audiobook") || name.localizedCaseInsensitiveContains("livre audio") {
                 return .audiobooks
+            }
+            if name.localizedCaseInsensitiveContains("book") || name.localizedCaseInsensitiveContains("livre") {
+                return .books
             }
         }
         if !items.isEmpty {
             if items.allSatisfy({ $0.isMusicArtist || $0.isMusicAlbum || $0.isMusicTrack }) { return .music }
             if items.allSatisfy(\.isAudioBook) { return .audiobooks }
+            if items.allSatisfy(\.isBook) { return .books }
         }
         return .video
+    }
+
+    private static func resolveBooksOrAudiobooks(name: String?, items: [Movie]) -> Self {
+        let hasAudio = items.contains(where: \.isAudio)
+        let hasBooks = items.contains(where: \.isBook)
+        if hasAudio && !hasBooks { return .audiobooks }
+        if hasBooks && !hasAudio { return .books }
+        if let name,
+           name.localizedCaseInsensitiveContains("audiobook")
+            || name.localizedCaseInsensitiveContains("audio") {
+            return .audiobooks
+        }
+        return .books
     }
 
     var showsStatusFilter: Bool { self != .music }
 
     var statusSectionTitle: String {
-        self == .audiobooks ? "Listening status" : "Watch status"
+        switch self {
+        case .audiobooks: return "Listening status"
+        case .books: return "Reading status"
+        case .video, .music: return "Watch status"
+        }
     }
 
     var sizeSectionTitle: String {
@@ -361,18 +385,31 @@ enum LibraryFilterProfile: Equatable {
             return [.titleAsc, .titleDesc, .dateAdded]
         case .audiobooks:
             return [.titleAsc, .titleDesc, .dateAdded, .yearDesc, .yearAsc, .durationDesc]
+        case .books:
+            return [.titleAsc, .titleDesc, .dateAdded, .yearDesc, .yearAsc]
         case .video:
             return MovieSortOption.allCases
         }
     }
 
     func label(for filter: WatchFilter) -> String {
-        guard self == .audiobooks else { return filter.rawValue }
-        switch filter {
-        case .all: return "All"
-        case .unwatched: return "Unlistened"
-        case .inProgress: return "In progress"
-        case .watched: return "Listened"
+        switch self {
+        case .audiobooks:
+            switch filter {
+            case .all: return "All"
+            case .unwatched: return "Unlistened"
+            case .inProgress: return "In progress"
+            case .watched: return "Listened"
+            }
+        case .books:
+            switch filter {
+            case .all: return "All"
+            case .unwatched: return "Unread"
+            case .inProgress: return "In progress"
+            case .watched: return "Read"
+            }
+        case .video, .music:
+            return filter.rawValue
         }
     }
 

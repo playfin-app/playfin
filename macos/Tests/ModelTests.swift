@@ -450,12 +450,24 @@ final class ModelTests: AppTestCase {
         XCTAssertEqual(music.sortOptions, [.titleAsc, .titleDesc, .dateAdded])
         XCTAssertEqual(music.label(for: .titleAsc), "Name (A → Z)")
 
-        let books = LibraryFilterProfile.resolve(collectionType: "books", name: "Audiobooks")
-        XCTAssertEqual(books, .audiobooks)
-        XCTAssertTrue(books.showsStatusFilter)
-        XCTAssertEqual(books.label(for: .unwatched), "Unlistened")
-        XCTAssertEqual(books.label(for: .watched), "Listened")
-        XCTAssertFalse(books.sortOptions.contains(.ratingDesc))
+        let audiobooks = LibraryFilterProfile.resolve(collectionType: "books", name: "Audiobooks")
+        XCTAssertEqual(audiobooks, .audiobooks)
+        XCTAssertTrue(audiobooks.showsStatusFilter)
+        XCTAssertEqual(audiobooks.label(for: .unwatched), "Unlistened")
+        XCTAssertEqual(audiobooks.label(for: .watched), "Listened")
+        XCTAssertFalse(audiobooks.sortOptions.contains(.ratingDesc))
+
+        let ebooks = LibraryFilterProfile.resolve(collectionType: "books", name: "Books")
+        XCTAssertEqual(ebooks, .books)
+        XCTAssertEqual(ebooks.label(for: .unwatched), "Unread")
+        XCTAssertEqual(ebooks.label(for: .watched), "Read")
+        XCTAssertEqual(ebooks.statusSectionTitle, "Reading status")
+
+        // Even when named "Books", a library whose items are AudioBooks resolves as `.audiobooks`.
+        let audioInBooks = LibraryFilterProfile.resolve(
+            collectionType: "books", name: "Books", items: [makeItem(type: "AudioBook")]
+        )
+        XCTAssertEqual(audioInBooks, .audiobooks)
 
         let video = LibraryFilterProfile.resolve(collectionType: "movies", name: "Films")
         XCTAssertEqual(video, .video)
@@ -548,12 +560,49 @@ final class ModelTests: AppTestCase {
         let shelf = AudiobookShelfBuilder.build(
             folder: author,
             children: [bookFolder],
-            subChildrenById: ["folder-hobbit": [m4b]],
-            forceBooksContext: true
+            subChildrenById: ["folder-hobbit": [m4b]]
         )
         XCTAssertNotNil(shelf)
         XCTAssertTrue(shelf?.collections.isEmpty == true)
         XCTAssertEqual(shelf?.books.count, 1)
+        XCTAssertTrue(shelf?.ebooks.isEmpty == true)
         XCTAssertEqual(shelf?.books.first?.parts.map(\.id), ["file-hobbit"])
+    }
+
+    func testPureEbooksFolderDoesNotUseAudiobookShelf() {
+        var author = makeItem(type: "Folder")
+        author.id = "author-frank"
+        var epub1 = makeItem(type: "Book")
+        epub1.id = "ebook-1"
+        var epub2 = makeItem(type: "Book")
+        epub2.id = "ebook-2"
+
+        XCTAssertNil(AudiobookShelfBuilder.build(folder: author, children: [epub1, epub2], subChildrenById: [:]))
+        XCTAssertEqual(AudiobookGrouping.books(inside: author, children: [epub1, epub2]).map(\.id), ["ebook-1", "ebook-2"])
+    }
+
+    func testMixedAuthorFolderSeparatesAudiobooksAndEbooks() {
+        var author = makeItem(type: "Folder")
+        author.id = "author-tolkien"
+
+        var hobbitAudio = makeItem(type: "AudioBook")
+        hobbitAudio.id = "audio-hobbit"
+        var silmarillionBook = makeItem(type: "Book")
+        silmarillionBook.id = "ebook-silm"
+
+        var ebooksSubfolder = makeItem(type: "Folder")
+        ebooksSubfolder.id = "folder-ebooks"
+        var lotrBook = makeItem(type: "Book")
+        lotrBook.id = "ebook-lotr"
+
+        let shelf = AudiobookShelfBuilder.build(
+            folder: author,
+            children: [hobbitAudio, silmarillionBook, ebooksSubfolder],
+            subChildrenById: ["folder-ebooks": [lotrBook]]
+        )
+        XCTAssertNotNil(shelf)
+        XCTAssertEqual(shelf?.books.map(\.id), ["audio-hobbit"])
+        XCTAssertEqual(shelf?.ebooks.map(\.id), ["ebook-silm", "folder-ebooks"])
+        XCTAssertEqual(shelf?.summaryLine, "1 audiobook · 2 books")
     }
 }

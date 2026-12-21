@@ -29,6 +29,7 @@ struct PosterCard: View {
         if movie.isMusicArtist { return "music.mic" }
         if movie.isMusicAlbum || movie.isMusicTrack { return "music.note" }
         if movie.isAudioBook { return "headphones" }
+        if movie.isBook { return "book.closed" }
         return "film"
     }
 

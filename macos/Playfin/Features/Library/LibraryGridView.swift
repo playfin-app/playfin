@@ -40,12 +40,29 @@ struct LibraryGridView: View {
     private var groupedLetterSections: [(letter: String, movies: [Movie])] { content?.sections ?? [] }
     private var activeLetters: Set<String> { content?.activeLetters ?? [] }
 
+    private var library: UserView? {
+        model.libraries.first(where: { $0.id == libraryId })
+    }
+
+    private var filterProfile: LibraryFilterProfile {
+        LibraryFilterProfile.resolve(
+            collectionType: library?.collectionType,
+            name: library?.name,
+            items: model.loadedLibraryId == libraryId ? model.libraryItems : []
+        )
+    }
+
     private var gridQuery: GridQuery {
-        GridQuery(search: search, watchFilter: watchFilter, genre: selectedGenre, localSort: nil)
+        GridQuery(
+            search: search,
+            watchFilter: filterProfile.showsStatusFilter ? watchFilter : .all,
+            genre: selectedGenre,
+            localSort: nil
+        )
     }
 
     private var hasActiveFilters: Bool {
-        watchFilter != .all || selectedGenre != nil || !search.isEmpty
+        (filterProfile.showsStatusFilter && watchFilter != .all) || selectedGenre != nil || !search.isEmpty
     }
 
     @AppStorage("libraryCardSize") private var cardSizeRaw = CardSize.medium.rawValue
@@ -62,7 +79,8 @@ struct LibraryGridView: View {
             ZStack(alignment: .trailing) {
                 VStack(spacing: 0) {
                     FilterToolbar(
-                        title: model.libraries.first(where: { $0.id == libraryId })?.name ?? "Library",
+                        title: library?.name ?? "Library",
+                        filterProfile: filterProfile,
                         totalCount: Int(model.libraryTotalCount > 0 ? model.libraryTotalCount : UInt32(model.libraryItems.count)),
                         filteredCount: filteredItems.count,
                         sortOption: $sortOption,
@@ -158,6 +176,8 @@ struct LibraryGridView: View {
                                     .foregroundStyle(.tertiary)
                                     .padding(.vertical, 24)
                             }
+
+                            MusicMiniBarBottomSpacer()
                         }
                     }
                 }
@@ -178,10 +198,12 @@ struct LibraryGridView: View {
         .animation(Theme.Motion.fade, value: content == nil)
         // Back to a library: its last grid at once (before the first frame), refreshed below.
         .onAppear {
+            normalizeFiltersForProfile()
             if content == nil, let cached = model.gridCache[libraryId], cached.query == gridQuery {
                 content = cached.content
             }
         }
+        .onChange(of: filterProfile) { _, _ in normalizeFiltersForProfile() }
         .task(id: libraryId) {
             await loadInitialItems()
         }
@@ -226,6 +248,15 @@ struct LibraryGridView: View {
             PosterCard(movie: movie, imageHeight: cardSize.imageHeight, aspectRatio: content?.cardAspectRatio)
         }
         .buttonStyle(CardButtonStyle())
+    }
+
+    private func normalizeFiltersForProfile() {
+        if !filterProfile.showsStatusFilter && watchFilter != .all {
+            watchFilter = .all
+        }
+        if !filterProfile.sortOptions.contains(sortOption) {
+            sortOption = .titleAsc
+        }
     }
 
     private func loadInitialItems() async {

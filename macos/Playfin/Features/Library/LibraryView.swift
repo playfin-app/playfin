@@ -25,6 +25,7 @@ struct LibraryView: View {
     @State private var isFullScreen = false
 
     private var section: AppModel.SidebarSection { displayedSection ?? model.selectedSection }
+    private var showsMusicMiniBar: Bool { model.musicPlayback != nil && !model.isMusicPlayerExpanded }
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -32,6 +33,16 @@ struct LibraryView: View {
             pageStack
                 .id(section)
                 .transition(.opacity)
+
+            // Native macOS titlebar drag + double-click-to-zoom strip.
+            // On opened detail pages, leave `PageBackButton` (leading 86..120) uncovered so back clicks always pass through.
+            if !isFullScreen {
+                WindowTitlebarInteractionArea()
+                    .frame(height: 56)
+                    .padding(.leading, pages.isEmpty ? 0 : 132)
+                    .ignoresSafeArea(edges: .top)
+                    .zIndex(5)
+            }
 
             // Floating Liquid Glass navigation bar aligned with the macOS traffic lights at the top edge.
             if pages.isEmpty {
@@ -92,6 +103,14 @@ struct LibraryView: View {
         }
         .animation(Theme.Motion.standard, value: model.isServerUnreachable)
         .animation(Theme.Motion.page, value: pages.isEmpty)
+        .overlay(alignment: .bottom) {
+            if showsMusicMiniBar {
+                MusicMiniBar()
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(Theme.Motion.standard, value: model.musicPlayback?.movie.id != nil)
+        .animation(Theme.Motion.page, value: model.isMusicPlayerExpanded)
         // A single OLED black background for all screens: nothing changes tint while navigating.
         .background(Theme.Colors.background.ignoresSafeArea())
         .background(WindowChromeConfigurator(appearance: model.appTheme.nsAppearance))
@@ -166,6 +185,7 @@ struct LibraryView: View {
                 .environment(model)
                 .environment(\.isPageVisible, isTop)
                 .environment(\.pageMargins, margins)
+                .environment(\.musicMiniBarInset, showsMusicMiniBar ? MusicMiniBar.scrollBottomClearance : 0)
                 .environment(\.isWindowFullScreen, isFullScreen)
                 .environment(\.hasWindowControlsOverPage, !isFullScreen)
                 .environment(\.scenePhase, scenePhase)
@@ -343,6 +363,35 @@ private struct WindowChromeConfigurator: NSViewRepresentable {
     }
 }
 
+/// Invisible top-edge hit zone restoring standard macOS titlebar window dragging and double-click-to-zoom
+/// (or minimize, following System Settings › Desktop & Dock › Double-click a window's title bar) when the
+/// app runs with `.windowStyle(.hiddenTitleBar)` and `window.toolbar = nil`.
+private struct WindowTitlebarInteractionArea: NSViewRepresentable {
+    func makeNSView(context: Context) -> TitlebarDragView { TitlebarDragView() }
+    func updateNSView(_ nsView: TitlebarDragView, context: Context) {}
+
+    final class TitlebarDragView: NSView {
+        override var mouseDownCanMoveWindow: Bool { true }
+
+        override func mouseDown(with event: NSEvent) {
+            guard let window else { return }
+            if event.clickCount == 2 {
+                let action = UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") ?? "Maximize"
+                switch action {
+                case "Minimize":
+                    window.miniaturize(nil)
+                case "None":
+                    break
+                default:
+                    window.zoom(nil)
+                }
+                return
+            }
+            window.performDrag(with: event)
+        }
+    }
+}
+
 /// Loads the record of an item that is not in memory yet, then shows the right page.
 struct ItemLoaderView: View {
     @Environment(AppModel.self) private var model
@@ -354,6 +403,10 @@ struct ItemLoaderView: View {
             if let movie = model.movie(id: id) {
                 if movie.isSeries {
                     SeriesDetailView(series: movie)
+                } else if movie.isMusicArtist {
+                    MusicArtistDetailView(artist: movie)
+                } else if movie.isMusicAlbum {
+                    MusicAlbumDetailView(album: movie)
                 } else if movie.isAudio {
                     AudioBookDetailView(item: movie)
                 } else if movie.isContainer {
@@ -390,4 +443,6 @@ extension EnvironmentValues {
     @Entry var hasWindowControlsOverPage = false
     /// The main window is in full screen (its toolbar and window buttons are hidden, see `LibraryView`).
     @Entry var isWindowFullScreen = false
+    /// Bottom scroll clearance needed while the floating `MusicMiniBar` is docked at the bottom edge.
+    @Entry var musicMiniBarInset: CGFloat = 0
 }

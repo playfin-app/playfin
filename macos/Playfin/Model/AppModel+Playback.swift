@@ -20,10 +20,10 @@ extension AppModel {
     /// Universal playback: works for any item (movie, episode, audiobook, series, season,
     /// folder, author, album…). A directly playable item starts at once; otherwise we look for what to
     /// play inside (in progress, otherwise first unwatched, otherwise the first). All screens go through here.
-    func play(_ item: Movie, fromStart: Bool = false, tracks: TrackPreference? = nil) {
+    func play(_ item: Movie, fromStart: Bool = false, startSeconds: Double? = nil, tracks: TrackPreference? = nil) {
         // A downloaded item is always played from disk, whether the server is reachable or not.
         if downloads.localFile(for: item.id) != nil {
-            startPlayback(item, fromStart: fromStart, tracks: tracks)
+            startPlayback(item, fromStart: fromStart, startSeconds: startSeconds, tracks: tracks)
             return
         }
         if isServerUnreachable {
@@ -31,7 +31,7 @@ extension AppModel {
             return
         }
         if item.isDirectlyPlayable {
-            startPlayback(item, fromStart: fromStart, tracks: tracks)
+            startPlayback(item, fromStart: fromStart, startSeconds: startSeconds, tracks: tracks)
             return
         }
         guard !isResolvingPlayback else { return }
@@ -39,7 +39,7 @@ extension AppModel {
         Task {
             defer { isResolvingPlayback = false }
             if let target = await resolvePlayable(item) {
-                startPlayback(target, fromStart: fromStart, tracks: tracks)
+                startPlayback(target, fromStart: fromStart, startSeconds: startSeconds, tracks: tracks)
             } else {
                 offlineAlertMessage = "Nothing to play in \"\(item.name)\"."
             }
@@ -74,16 +74,77 @@ extension AppModel {
         startPlayback(item, fromStart: item.isMusicTrack)
     }
 
+    /// Starts playing an ordered audio queue (album, artist discography, multi-part audiobook, or shuffled mix).
+    func playAudioQueue(_ tracks: [Movie], startingAt index: Int = 0, shuffle: Bool = false) {
+        guard !tracks.isEmpty else { return }
+        let ordered = shuffle ? tracks.shuffled() : tracks
+        let clamped = shuffle ? 0 : min(max(index, 0), ordered.count - 1)
+        let target = ordered[clamped]
+        if target.isMusicTrack {
+            musicQueue = ordered
+            startPlayback(target, fromStart: true)
+        } else {
+            playbackQueue = ordered
+            startPlayback(target, fromStart: false)
+        }
+    }
+
+    /// Stops inline music playback and dismisses the bottom mini bar / expanded music view.
+    func stopMusic() {
+        musicPlayback = nil
+        isMusicPlayerExpanded = false
+        nextMusicTrack = nil
+        previousMusicTrack = nil
+    }
+
+    /// Advances to the next song in `musicQueue`.
+    func playNextMusicTrack() {
+        guard let next = nextMusicTrack else { return }
+        startPlayback(next, fromStart: true)
+    }
+
+    /// Returns to the previous song in `musicQueue`.
+    func playPreviousMusicTrack() {
+        guard let previous = previousMusicTrack else { return }
+        startPlayback(previous, fromStart: true)
+    }
+
+    /// Jumps directly to a song selected in the music Queue popover.
+    func playMusicQueueItem(_ item: Movie) {
+        startPlayback(item, fromStart: true)
+    }
+
+    /// Natural end of a song: advances automatically to the next track in `musicQueue`.
+    func musicPlaybackFinished() {
+        playNextMusicTrack()
+    }
+
+    /// Looks for the next and previous tracks in `musicQueue` when a song starts.
+    private func prepareMusicQueue(for song: Movie) {
+        if !musicQueue.contains(where: { $0.id == song.id }) {
+            if let siblings = audioSiblingsByItemId[song.id], siblings.contains(where: { $0.id == song.id }) {
+                musicQueue = siblings
+            } else {
+                musicQueue = [song]
+            }
+        }
+        nextMusicTrack = PlaybackChooser.episode(after: song.id, in: musicQueue)
+        previousMusicTrack = PlaybackChooser.episode(before: song.id, in: musicQueue)
+    }
+
     /// Looks for the next and previous items as soon as playback starts: episodes of the series for video,
-    /// or sibling tracks of the album/folder for music and multi-part audiobooks.
+    /// or sibling tracks of the folder for multi-part audiobooks.
     private func prepareUpNext(after movie: Movie) {
         upNext = nil
         previousEpisode = nil
         if movie.isAudio {
-            if let siblings = audioSiblingsByItemId[movie.id], siblings.contains(where: { $0.id == movie.id }) {
-                playbackQueue = siblings
-            } else if !playbackQueue.contains(where: { $0.id == movie.id }) {
-                playbackQueue = [movie]
+            // Preserve an explicit multi-track queue if the item is already inside it.
+            if !playbackQueue.contains(where: { $0.id == movie.id }) {
+                if let siblings = audioSiblingsByItemId[movie.id], siblings.contains(where: { $0.id == movie.id }) {
+                    playbackQueue = siblings
+                } else {
+                    playbackQueue = [movie]
+                }
             }
             upNext = PlaybackChooser.episode(after: movie.id, in: playbackQueue)
             previousEpisode = PlaybackChooser.episode(before: movie.id, in: playbackQueue)
@@ -124,16 +185,29 @@ extension AppModel {
         return await resolvePlayable(next, depth: depth + 1)
     }
 
-    /// Starts the video immediately without waiting for the subtitles download.
-    private func startPlayback(_ movie: Movie, fromStart: Bool, tracks: TrackPreference? = nil) {
+    /// Starts playback immediately: music tracks (`Audio`) stay inline in the bottom mini bar,
+    /// while video and audiobooks open in the dedicated player window.
+    private func startPlayback(
+        _ movie: Movie,
+        fromStart: Bool,
+        startSeconds: Double? = nil,
+        tracks: TrackPreference? = nil
+    ) {
+        if movie.isMusicTrack {
+            startMusicPlayback(movie, fromStart: fromStart)
+            return
+        }
+        // Stop background music before starting video or an audiobook so audio never overlaps.
+        if musicPlayback != nil { stopMusic() }
         defer { prepareUpNext(after: movie) }
+        let resolvedStart = startSeconds ?? (fromStart ? 0.0 : movie.resumeSeconds)
         if let path = downloads.localFile(for: movie.id) {
             // Playing the downloaded file: no network, subtitles saved alongside.
             pendingSubtitles = []
             playbackSegments = []
             playback = Playback(
                 movie: movie, url: path, httpHeader: "",
-                startSeconds: fromStart ? 0 : movie.resumeSeconds, subtitles: downloads.localSubtitles(for: movie.id),
+                startSeconds: resolvedStart, subtitles: downloads.localSubtitles(for: movie.id),
                 initialTracks: tracks
             )
             if let client, !isServerUnreachable {
@@ -145,7 +219,6 @@ extension AppModel {
             return
         }
         guard let client, let header = try? client.playbackHeader() else { return }
-        let startSec = fromStart ? 0.0 : movie.resumeSeconds
         let streamUrl = movie.isAudio ? client.audioStreamUrl(itemId: movie.id) : client.streamUrl(itemId: movie.id)
 
         pendingSubtitles = []
@@ -153,7 +226,7 @@ extension AppModel {
             movie: movie,
             url: streamUrl,
             httpHeader: header,
-            startSeconds: startSec,
+            startSeconds: resolvedStart,
             subtitles: [],
             initialTracks: tracks
         )
@@ -171,6 +244,28 @@ extension AppModel {
                 self.pendingSubtitles = subs
             }
         }
+    }
+
+    private func startMusicPlayback(_ song: Movie, fromStart: Bool) {
+        if playback != nil { playback = nil }
+        defer { prepareMusicQueue(for: song) }
+        if let path = downloads.localFile(for: song.id) {
+            musicPlayback = Playback(
+                movie: song, url: path, httpHeader: "",
+                startSeconds: fromStart ? 0 : song.resumeSeconds, subtitles: [],
+                initialTracks: nil
+            )
+            return
+        }
+        guard let client, let header = try? client.playbackHeader() else { return }
+        musicPlayback = Playback(
+            movie: song,
+            url: client.audioStreamUrl(itemId: song.id),
+            httpHeader: header,
+            startSeconds: fromStart ? 0 : song.resumeSeconds,
+            subtitles: [],
+            initialTracks: nil
+        )
     }
 
     func reportStart(_ movie: Movie, seconds: Double) {

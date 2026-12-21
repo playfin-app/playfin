@@ -37,6 +37,7 @@ struct HomeView: View {
                             .padding(.leading, margins.leading)
                     }
                     .padding(.bottom, 48)
+                    .musicMiniBarBottomClearance()
                 }
                 // Full-bleed edge-to-edge under the floating Liquid Glass navigation pill.
                 .ignoresSafeArea(edges: [.top, .leading, .trailing])

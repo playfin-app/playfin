@@ -41,7 +41,6 @@ struct SearchView: View {
     @State private var isSearching = false
     @State private var isLocalFallback = false
     @State private var searchError: String?
-    @State private var availableGenres: [String] = []
 
     private var trimmedQuery: String {
         query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -84,7 +83,6 @@ struct SearchView: View {
             guard !Task.isCancelled else { return }
             await runSearch(key)
         }
-        .task(id: model.moviesRevision) { availableGenres = MovieSearch.genres(in: model.movies) }
     }
 
     private func runSearch(_ key: String) async {
@@ -107,7 +105,7 @@ struct SearchView: View {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 16, weight: .medium))
                 .foregroundStyle(Theme.Colors.textSecondary)
-            TextField("Search movies, shows, people…", text: $query)
+            TextField("Search your library…", text: $query)
                 .textFieldStyle(.plain)
                 .font(.system(size: 17, weight: .regular))
                 .foregroundStyle(Theme.Colors.textPrimary)
@@ -140,39 +138,27 @@ struct SearchView: View {
 
     private var explorationView: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 32) {
-                if !availableGenres.isEmpty {
-                    VStack(alignment: .leading, spacing: 14) {
-                        Text("Browse by genre").font(Theme.Typography.section)
-                        FlowLayout(spacing: 10) {
-                            ForEach(availableGenres, id: \.self) { genre in
-                                Button {
-                                    model.selectedGenreFilter = genre
-                                    model.selectedSection = .movies
-                                } label: {
-                                    Text(genre)
-                                        .font(.system(size: 13, weight: .medium))
-                                        .foregroundStyle(Theme.Colors.textPrimary)
-                                        .padding(.horizontal, 14)
-                                        .padding(.vertical, 7)
-                                        .background(
-                                            Capsule()
-                                                .fill(Theme.Colors.surface)
-                                                .overlay(Capsule().strokeBorder(Theme.Colors.hairline, lineWidth: 0.8))
-                                        )
+            VStack(alignment: .leading, spacing: 28) {
+                if !model.latestByLibrary.isEmpty {
+                    ForEach(model.latestByLibrary, id: \.library.id) { row in
+                        let ratio = Movie.commonCardAspectRatio(of: row.items)
+                        Shelf(title: "Recently added in \(row.library.name)", cardWidth: Theme.Layout.posterWidth) {
+                            ForEach(row.items, id: \.id) { movie in
+                                RouteLink(value: Route.movie(movie.seriesPageId)) {
+                                    ShelfCard(base: Theme.Layout.posterWidth) {
+                                        PosterCard(movie: movie, aspectRatio: ratio).frame(width: $0)
+                                    }
                                 }
-                                .buttonStyle(PressableButtonStyle())
+                                .buttonStyle(CardButtonStyle())
                             }
                         }
                     }
-                    .padding(.horizontal, Theme.Spacing.screenMargin)
-                }
-                if !model.latest.isEmpty {
+                } else if !model.latest.isEmpty {
                     let recentItems = Array(model.latest.prefix(12))
                     let ratio = Movie.commonCardAspectRatio(of: recentItems)
                     Shelf(title: "Recently added", cardWidth: Theme.Layout.posterWidth) {
                         ForEach(recentItems, id: \.id) { movie in
-                            RouteLink(value: Route.movie(movie.id)) {
+                            RouteLink(value: Route.movie(movie.seriesPageId)) {
                                 ShelfCard(base: Theme.Layout.posterWidth) {
                                     PosterCard(movie: movie, aspectRatio: ratio).frame(width: $0)
                                 }
@@ -183,6 +169,7 @@ struct SearchView: View {
                 }
             }
             .padding(.vertical, Theme.Spacing.lg)
+            .musicMiniBarBottomClearance()
         }
     }
 
@@ -190,7 +177,7 @@ struct SearchView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 32) {
                 if isLocalFallback {
-                    Label("Server unreachable: results limited to the movies saved on this Mac.", systemImage: "wifi.slash")
+                    Label("Server unreachable: results limited to items saved on this Mac.", systemImage: "wifi.slash")
                         .font(.callout).foregroundStyle(Theme.Colors.warning)
                 }
                 ForEach(sections) { section in
@@ -204,14 +191,15 @@ struct SearchView: View {
                                 .buttonStyle(CardButtonStyle())
                             }
                         } else {
-                            // Fixed width: a poster keeps the same size whether there are one or twenty results.
+                            let ratio = Movie.commonCardAspectRatio(of: section.items)
+                            // Fixed width: a card keeps the same size whether there are one or twenty results.
                             LazyVGrid(
                                 columns: [GridItem(.adaptive(minimum: Theme.Layout.posterWidth, maximum: Theme.Layout.posterWidth), spacing: 20)],
                                 alignment: .leading, spacing: 24
                             ) {
                                 ForEach(section.items, id: \.id) { item in
                                     RouteLink(value: Route.movie(item.id)) {
-                                        PosterCard(movie: item)
+                                        PosterCard(movie: item, aspectRatio: ratio)
                                     }
                                     .buttonStyle(CardButtonStyle())
                                 }
@@ -222,6 +210,7 @@ struct SearchView: View {
             }
             .padding(.horizontal, Theme.Spacing.screenMargin)
             .padding(.vertical, Theme.Spacing.lg)
+            .musicMiniBarBottomClearance()
         }
     }
 }

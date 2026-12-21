@@ -158,6 +158,11 @@ struct NativePlayerView: View {
         .onChange(of: isControlsVisible) { _, _ in updateSubtitlePosition() }
         .onChange(of: controller.isMiniPlayer) { _, _ in updateSubtitlePosition() }
         .onChange(of: isPopoverOpen) { _, open in if !open { popoverClosedAt = Date() } }
+        .onChange(of: controller.chapters) { _, chapters in
+            if playback.movie.isAudioBook, !chapters.isEmpty {
+                model.cacheChapters(from: chapters, duration: controller.duration, for: playback.movie.id)
+            }
+        }
         // The volume changes continuously during a drag: it is saved once the gesture is over (a file write
         // at every position made the slider jerky).
         .onChange(of: controller.volume) { _, value in

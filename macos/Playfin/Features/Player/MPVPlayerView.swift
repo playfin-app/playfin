@@ -1012,3 +1012,74 @@ struct MPVSnapshot: Sendable {
         return s
     }
 }
+
+/// Headless, audio-less `libmpv` chapter reader for single-file audiobooks (`.m4b`, `.mp3`, `.opus`, `.mka`).
+/// Jellyfin does not populate database `Chapters` for `AudioBook` items, whereas `libmpv` reads every
+/// embedded chapter format (QuickTime `chap`, Nero `chpl`, ID3v2 `CHAP`, Matroska, Ogg) via lightweight
+/// HTTP byte-range header reads without downloading or decoding the audio stream.
+enum MPVChapterProbe {
+    private static let queue = DispatchQueue(label: "com.playfin.chapter-probe", qos: .utility)
+
+    static func probe(url: String, httpHeader: String, totalDurationSeconds: Double?) async -> [AudiobookChapter] {
+        await withCheckedContinuation { continuation in
+            queue.async {
+                let result = readSync(url: url, httpHeader: httpHeader, totalDurationSeconds: totalDurationSeconds)
+                continuation.resume(returning: result)
+            }
+        }
+    }
+
+    private static func readSync(url: String, httpHeader: String, totalDurationSeconds: Double?) -> [AudiobookChapter] {
+        guard let mpv = mpv_create() else { return [] }
+        defer { mpv_terminate_destroy(mpv) }
+
+        mpv_set_option_string(mpv, "vo", "null")
+        mpv_set_option_string(mpv, "ao", "null")
+        mpv_set_option_string(mpv, "vid", "no")
+        mpv_set_option_string(mpv, "pause", "yes")
+        mpv_set_option_string(mpv, "osc", "no")
+        mpv_set_option_string(mpv, "osd-bar", "no")
+        mpv_set_option_string(mpv, "input-default-bindings", "no")
+        mpv_set_option_string(mpv, "ytdl", "no")
+        mpv_set_option_string(mpv, "load-scripts", "no")
+        mpv_set_option_string(mpv, "config", "no")
+        mpv_set_option_string(mpv, "cache", "no")
+        mpv_set_option_string(mpv, "demuxer-max-bytes", "2MiB")
+        mpv_set_option_string(mpv, "demuxer-readahead-secs", "1")
+        mpv_set_option_string(mpv, "network-timeout", "8")
+        guard mpv_initialize(mpv) >= 0 else { return [] }
+
+        if !httpHeader.isEmpty {
+            mpv_set_property_string(mpv, "http-header-fields", httpHeader)
+        }
+
+        let args = ["loadfile", url, "replace"]
+        let cStrings = args.map { strdup($0) }
+        var pointers: [UnsafePointer<CChar>?] = cStrings.map { $0.map { UnsafePointer($0) } }
+        pointers.append(nil)
+        pointers.withUnsafeMutableBufferPointer { buf in
+            guard let base = buf.baseAddress else { return }
+            mpv_command_async(mpv, 0, base)
+        }
+        for ptr in cStrings {
+            if let ptr { free(ptr) }
+        }
+
+        let deadline = Date().addingTimeInterval(8.0)
+        while Date() < deadline {
+            guard let eventPtr = mpv_wait_event(mpv, 0.2) else { break }
+            let eventId = eventPtr.pointee.event_id
+            if eventId == MPV_EVENT_FILE_LOADED {
+                let raw = MPVNSView.readChapters(mpv)
+                var probedDuration: Double = 0
+                mpv_get_property(mpv, "duration", MPV_FORMAT_DOUBLE, &probedDuration)
+                let effectiveDuration = probedDuration > 0 ? probedDuration : totalDurationSeconds
+                return AudiobookChapter.fromMPVChapters(raw, totalDurationSeconds: effectiveDuration)
+            }
+            if eventId == MPV_EVENT_END_FILE || eventId == MPV_EVENT_SHUTDOWN {
+                break
+            }
+        }
+        return []
+    }
+}

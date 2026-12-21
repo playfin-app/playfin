@@ -65,6 +65,7 @@ struct PersonView: View {
             }
             .padding(.horizontal, Theme.Spacing.screenMargin)
             .padding(.bottom, 40)
+            .musicMiniBarBottomClearance()
         }
         .background(Theme.Colors.background)
         .task { await load() }

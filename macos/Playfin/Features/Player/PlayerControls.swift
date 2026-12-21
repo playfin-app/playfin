@@ -25,6 +25,8 @@ struct PlayerControlsOverlay: View {
     /// Ordered audio tracks shown in the Queue popover for music and multi-part audiobooks.
     var playbackQueue: [Movie] = []
     var onSelectQueueItem: (Movie) -> Void = { _ in }
+    /// Extra leading offset for the top-left close button when shown in a window whose traffic lights are visible.
+    var headerLeadingInset: CGFloat = 0
     /// Intro, credits… spotted by the server: shown on the seek bar.
     var segments: [MediaSegment] = []
     @Binding var isOverlayHovered: Bool
@@ -70,6 +72,7 @@ struct PlayerControlsOverlay: View {
                     .contentShape(Circle())
             }
             .buttonStyle(PressableButtonStyle())
+            .padding(.leading, headerLeadingInset)
             .help("Close the player")
             .accessibilityLabel("Close the player")
 

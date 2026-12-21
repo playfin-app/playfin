@@ -53,6 +53,7 @@ struct MovieDetailView: View {
             .padding(.horizontal, Theme.Spacing.screenMargin)
             .padding(.top, 24)
             .padding(.bottom, 60)
+            .musicMiniBarBottomClearance()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         // Immersive background: the movie image with the PlxNative gradient

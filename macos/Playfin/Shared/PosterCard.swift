@@ -25,6 +25,13 @@ struct PosterCard: View {
         (cardRatio >= 0.9 || movie.isAudio || movie.isMusicArtist) ? .top : .center
     }
 
+    private var placeholderSymbol: String {
+        if movie.isMusicArtist { return "music.mic" }
+        if movie.isMusicAlbum || movie.isMusicTrack { return "music.note" }
+        if movie.isAudioBook { return "headphones" }
+        return "film"
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             ZStack {
@@ -33,10 +40,16 @@ struct PosterCard: View {
                     .overlay {
                         AsyncArtwork(
                             url: model.imageURL(movie, .primary, height: imageHeight),
-                            blurHash: movie.primaryBlurHash,
+                            blurHash: model.blurHash(for: movie),
                             targetBlurHashSize: blurHashSize,
                             contentMode: .fill
-                        )
+                        ) {
+                            Theme.Colors.surface.overlay(
+                                Image(systemName: placeholderSymbol)
+                                    .font(.system(size: 32))
+                                    .foregroundStyle(Theme.Colors.textTertiary)
+                            )
+                        }
                         .artworkAlignment(artworkAlignment)
                     }
                     .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
@@ -90,6 +103,11 @@ struct PosterCard: View {
         }
         .contentShape(Rectangle())
         .onHover { isHovered = $0 }
+        .task(id: movie.id) {
+            if movie.imageTag(.primary) == nil, movie.isMusicArtist || (movie.isContainer && !movie.isSeries) {
+                await model.ensureFallbackArtwork(for: movie)
+            }
+        }
         .contextMenu {
             Button(movie.resumeSeconds > 0 ? "Resume playback" : "Play", systemImage: "play.fill") {
                 model.play(movie, fromStart: false)

@@ -15,33 +15,6 @@ struct FloatingNavBar: View {
     @State private var isRefreshing = false
     @State private var confirmSignOut = false
 
-    /// Primary video libraries shown directly in the floating pill (Movies & TV Shows).
-    private var primaryLibraries: [UserView] {
-        model.libraries.filter { lib in
-            let type = lib.collectionType?.lowercased()
-            return type == "movies" || type == "tvshows"
-        }
-    }
-
-    /// Any remaining libraries (Audiobooks, Music, etc.) grouped under the `Others` menu.
-    private var otherLibraries: [UserView] {
-        let primaryIds = Set(primaryLibraries.map(\.id))
-        return model.libraries.filter { !primaryIds.contains($0.id) }
-    }
-
-    private var isOtherLibrarySelected: Bool {
-        guard case .library(let id) = activeSection else { return false }
-        return otherLibraries.contains { $0.id == id }
-    }
-
-    private var activeOtherName: String {
-        guard case .library(let id) = activeSection,
-              let lib = otherLibraries.first(where: { $0.id == id }) else {
-            return "Others"
-        }
-        return lib.name
-    }
-
     var body: some View {
         ZStack {
             // Left: native window buttons only when in full screen (macOS hides the title bar then).
@@ -74,11 +47,8 @@ struct FloatingNavBar: View {
             if model.libraries.isEmpty {
                 navTab("Movies", section: .movies)
             } else {
-                ForEach(primaryLibraries, id: \.id) { lib in
+                ForEach(model.libraries, id: \.id) { lib in
                     navTab(lib.name, section: .library(lib.id))
-                }
-                if !otherLibraries.isEmpty {
-                    otherLibrariesMenu
                 }
             }
 
@@ -112,46 +82,6 @@ struct FloatingNavBar: View {
         .buttonStyle(.plain)
         .animation(Theme.Motion.standard, value: activeSection)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
-    }
-
-    private var otherLibrariesMenu: some View {
-        Menu {
-            ForEach(otherLibraries, id: \.id) { lib in
-                Button {
-                    model.showSection(.library(lib.id))
-                } label: {
-                    HStack {
-                        Text(lib.name)
-                        if activeSection == .library(lib.id) {
-                            Image(systemName: "checkmark")
-                        }
-                    }
-                }
-            }
-        } label: {
-            HStack(spacing: 4) {
-                Text(activeOtherName)
-                    .font(.system(size: 13.5, weight: isOtherLibrarySelected ? .semibold : .medium))
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 10, weight: .semibold))
-            }
-            .foregroundStyle(isOtherLibrarySelected ? Theme.Colors.textPrimary : Theme.Colors.textSecondary)
-            .lineLimit(1)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 7)
-            .background {
-                if isOtherLibrarySelected {
-                    Capsule()
-                        .fill(Theme.Colors.surfaceSelected)
-                        .overlay(Capsule().strokeBorder(Theme.Colors.glassBorder, lineWidth: 0.7))
-                }
-            }
-            .contentShape(Capsule())
-        }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-        .fixedSize()
     }
 
     private var rightControls: some View {

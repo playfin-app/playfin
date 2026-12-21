@@ -106,23 +106,29 @@ final class PlaybackTests: AppTestCase {
         XCTAssertEqual(tracks.map(\.id), ["t1", "t2", "t3"])
 
         model.play(tracks[1])
-        XCTAssertEqual(model.playback?.movie.id, "t2")
-        XCTAssertEqual(model.playbackQueue.map(\.id), ["t1", "t2", "t3"])
-        XCTAssertEqual(model.previousEpisode?.id, "t1")
-        XCTAssertEqual(model.upNext?.id, "t3")
+        XCTAssertNil(model.playback, "music plays inline in the mini bar instead of opening the video window")
+        XCTAssertEqual(model.musicPlayback?.movie.id, "t2")
+        XCTAssertEqual(model.musicQueue.map(\.id), ["t1", "t2", "t3"])
+        XCTAssertEqual(model.previousMusicTrack?.id, "t1")
+        XCTAssertEqual(model.nextMusicTrack?.id, "t3")
 
-        model.playUpNext()
-        XCTAssertEqual(model.playback?.movie.id, "t3")
-        XCTAssertNil(model.upNext)
-        XCTAssertEqual(model.previousEpisode?.id, "t2")
+        model.playNextMusicTrack()
+        XCTAssertEqual(model.musicPlayback?.movie.id, "t3")
+        XCTAssertNil(model.nextMusicTrack)
+        XCTAssertEqual(model.previousMusicTrack?.id, "t2")
 
-        model.playPreviousEpisode()
-        XCTAssertEqual(model.playback?.movie.id, "t2")
+        model.playPreviousMusicTrack()
+        XCTAssertEqual(model.musicPlayback?.movie.id, "t2")
 
-        model.playQueueItem(tracks[0])
-        XCTAssertEqual(model.playback?.movie.id, "t1")
-        model.playbackFinished()
-        XCTAssertEqual(model.playback?.movie.id, "t2", "finishing a music track auto-advances the queue")
+        model.playMusicQueueItem(tracks[0])
+        XCTAssertEqual(model.musicPlayback?.movie.id, "t1")
+        model.musicPlaybackFinished()
+        XCTAssertEqual(model.musicPlayback?.movie.id, "t2", "finishing a music track auto-advances the queue")
+
+        // Starting a movie stops background music cleanly.
+        model.play(makeItem(id: "film-9", type: "Movie"))
+        XCTAssertNil(model.musicPlayback)
+        XCTAssertEqual(model.playback?.movie.id, "film-9")
     }
 
     @MainActor
@@ -215,6 +221,72 @@ final class PlaybackTests: AppTestCase {
         XCTAssertNil(AppTheme.system.nsAppearance, "System theme clears NSApp.appearance override")
         XCTAssertEqual(AppTheme.light.nsAppearance?.name, .aqua)
         XCTAssertEqual(AppTheme.dark.nsAppearance?.name, .darkAqua)
+    }
+
+    func testAudiobookShelfBuilderDetectsCollectionsStandaloneBooksAndDirectParts() {
+        func item(_ id: String, name: String, type: String = "AudioBook", hours: Double? = nil, played: Bool = false) -> Movie {
+            var m = tinyMovie(id, name: name)
+            m.itemType = type
+            m.runTimeTicks = hours.map { Int64($0 * 3600 * 10_000_000) }
+            if played {
+                m.userData = UserData(playbackPositionTicks: 0, played: true, playedPercentage: 100)
+            }
+            return m
+        }
+
+        // 1. Author with a Collection folder + standalone multi-file book + standalone .m4b book.
+        let tolkien = item("author", name: "J.R.R. Tolkien", type: "Folder")
+        let lotrCol = item("col-lotr", name: "Le Seigneur des Anneaux", type: "Folder")
+        let fellowship = item("b1", name: "La Communauté", hours: 19)
+        let rotkFolder = item("b3", name: "Le Retour du Roi", type: "Folder")
+        let rotkPart1 = item("p1", name: "001 - Minas Tirith", hours: 0.4, played: true)
+        let rotkPart2 = item("p2", name: "002 - Gondor", hours: 0.4)
+        let silmarillion = item("b5", name: "Le Silmarillion", hours: 14)
+
+        let shelf = AudiobookShelfBuilder.build(
+            folder: tolkien,
+            children: [lotrCol, silmarillion],
+            subChildrenById: [
+                "col-lotr": [fellowship, rotkFolder],
+                "b3": [rotkPart1, rotkPart2]
+            ]
+        )
+        XCTAssertEqual(shelf?.collections.map(\.name), ["Le Seigneur des Anneaux"])
+        XCTAssertEqual(shelf?.books.map(\.book.id), ["b1", "b3", "b5"])
+        XCTAssertEqual(shelf?.books(forCollectionId: "col-lotr").map(\.book.id), ["b1", "b3"])
+        XCTAssertEqual(shelf?.books(forCollectionId: AudiobookShelf.standaloneFilterId).map(\.book.id), ["b5"])
+        XCTAssertEqual(shelf?.books.first(where: { $0.book.id == "b3" })?.parts.map(\.id), ["p1", "p2"])
+        XCTAssertEqual(AudiobookShelfBuilder.combinedProgress(of: [rotkPart1, rotkPart2]) ?? 0, 0.5, accuracy: 0.01)
+
+        // 2. Opening a multi-part book folder directly exposes `directBookParts`.
+        let direct = AudiobookShelfBuilder.build(
+            folder: rotkFolder,
+            children: [rotkPart1, rotkPart2],
+            subChildrenById: [:]
+        )
+        XCTAssertEqual(direct?.directBookParts?.map(\.id), ["p1", "p2"])
+
+        // 3. Non-audio BoxSet returns nil so it stays a normal movie poster grid.
+        let boxSet = item("box", name: "Trilogy", type: "BoxSet")
+        let movie = item("m1", name: "Film 1", type: "Movie")
+        XCTAssertNil(AudiobookShelfBuilder.build(folder: boxSet, children: [movie], subChildrenById: [:]))
+    }
+
+    @MainActor
+    func testPlayAudioQueuePreservesExplicitMultiAlbumQueue() async throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("jn-playq-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        let server = try await MockHttpServer.start(statusCode: 200, responseBody: "{}")
+        defer { server.stop() }
+        let model = makeLibraryModel(server: server, tempDir: tempDir)
+
+        let tracks = [makeItem(id: "s1", type: "Audio"), makeItem(id: "s2", type: "Audio"), makeItem(id: "s3", type: "Audio")]
+        model.playAudioQueue(tracks, startingAt: 1)
+        XCTAssertEqual(model.musicPlayback?.movie.id, "s2")
+        XCTAssertEqual(model.musicQueue.map(\.id), ["s1", "s2", "s3"])
+        XCTAssertEqual(model.previousMusicTrack?.id, "s1")
+        XCTAssertEqual(model.nextMusicTrack?.id, "s3")
     }
 
     /// End-to-end download with a fake server (without byte ranges: one connection), then playback

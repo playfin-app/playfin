@@ -289,6 +289,27 @@ extension AppModel {
         return AudiobookChapter.parse(from: data, totalDurationSeconds: totalDurationSeconds)
     }
 
+    /// Artist page of a song or an album, by going up the library: song → album → artist, album → artist.
+    /// Nil when there is no artist above (album at the root of the library): the item's own page is shown.
+    func artistPageId(ofItem itemId: String) async -> String? {
+        if known[itemId]?.parentId == nil { await loadDetails(of: itemId) }
+        guard var item = movie(id: itemId) else { return nil }
+        if item.isMusicTrack {
+            guard let albumId = item.parentId, !isLibraryRoot(albumId) else { return nil }
+            if known[albumId]?.parentId == nil { await loadDetails(of: albumId) }
+            guard let album = movie(id: albumId) else { return albumId }
+            item = album
+        }
+        guard let artistId = item.parentId, !isLibraryRoot(artistId) else {
+            return item.id == itemId ? nil : item.id
+        }
+        return artistId
+    }
+
+    private func isLibraryRoot(_ id: String) -> Bool {
+        id.isEmpty || libraries.contains { $0.id == id }
+    }
+
     private func fetchArtistAlbumArtwork(artistId: String) async -> FallbackArtwork? {
         guard let client, let session = client.sessionInfo() else { return nil }
         let base = session.serverUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/"))

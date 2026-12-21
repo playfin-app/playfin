@@ -317,3 +317,74 @@ func formatResolutionTier(width: Int?, height: Int?) -> String? {
     }
     return nil
 }
+
+extension Movie {
+    /// Summary ready to show: HTML and stray characters removed (nil when nothing is left).
+    var cleanOverview: String? {
+        guard let overview else { return nil }
+        let text = OverviewText.clean(overview)
+        return text.isEmpty ? nil : text
+    }
+}
+
+/// Turns a summary from the server into plain text (pure function, tested). Audiobook tags and some metadata
+/// providers send HTML (`<p>`, `<br>`, `&amp;`, `&#39;`), escaped line breaks or invisible characters.
+enum OverviewText {
+    static func clean(_ raw: String) -> String {
+        var text = raw
+        // Line breaks written as HTML, then every other tag.
+        text = text.replacingOccurrences(of: #"(?i)<\s*br\s*/?\s*>"#, with: "\n", options: .regularExpression)
+        text = text.replacingOccurrences(of: #"(?i)</\s*(p|div|h[1-6])\s*>"#, with: "\n\n", options: .regularExpression)
+        text = text.replacingOccurrences(of: #"(?i)<\s*li[^>]*>"#, with: "\n• ", options: .regularExpression)
+        text = text.replacingOccurrences(of: #"<[^>]*>"#, with: "", options: .regularExpression)
+        text = decodeEntities(text)
+        // Line breaks written as "\n" text, Windows line ends.
+        text = text.replacingOccurrences(of: "\\r\\n", with: "\n").replacingOccurrences(of: "\\n", with: "\n")
+        text = text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+        // Invisible characters, the "�" of a bad encoding and control characters.
+        let invisible: Set<Unicode.Scalar> = ["\u{FFFD}", "\u{FEFF}", "\u{200B}", "\u{200C}", "\u{200D}", "\u{00AD}"]
+        text.unicodeScalars.removeAll { scalar in
+            invisible.contains(scalar)
+                || (CharacterSet.controlCharacters.contains(scalar) && scalar != "\n" && scalar != "\t")
+        }
+        // Spaces: single spaces inside a line, no space at the ends, at most one empty line in a row.
+        text = text.replacingOccurrences(of: "\u{00A0}", with: " ")
+        text = text.replacingOccurrences(of: #"[ \t]+"#, with: " ", options: .regularExpression)
+        text = text.split(separator: "\n", omittingEmptySubsequences: false)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .joined(separator: "\n")
+        text = text.replacingOccurrences(of: #"\n{3,}"#, with: "\n\n", options: .regularExpression)
+        return text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static let namedEntities: [String: String] = [
+        "amp": "&", "lt": "<", "gt": ">", "quot": "\"", "apos": "'", "nbsp": "\u{00A0}",
+        "laquo": "«", "raquo": "»", "hellip": "…", "mdash": "—", "ndash": "–",
+        "rsquo": "’", "lsquo": "‘", "rdquo": "”", "ldquo": "“", "eacute": "é", "egrave": "è", "agrave": "à",
+    ]
+
+    /// `&amp;`, `&#39;`, `&#x27;`… → the character. Unknown entities stay as they are.
+    private static func decodeEntities(_ text: String) -> String {
+        guard text.contains("&"),
+              let regex = try? NSRegularExpression(pattern: "&(#[0-9]+|#[xX][0-9a-fA-F]+|[a-zA-Z]+);") else { return text }
+        var result = ""
+        var last = text.startIndex
+        for match in regex.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+            guard let whole = Range(match.range, in: text), let body = Range(match.range(at: 1), in: text) else { continue }
+            result += text[last..<whole.lowerBound]
+            let name = String(text[body])
+            var decoded: String?
+            if name.hasPrefix("#x") || name.hasPrefix("#X") {
+                decoded = UInt32(name.dropFirst(2), radix: 16).flatMap(Unicode.Scalar.init).map { String(Character($0)) }
+            } else if name.hasPrefix("#") {
+                decoded = UInt32(name.dropFirst()).flatMap(Unicode.Scalar.init).map { String(Character($0)) }
+            } else {
+                decoded = namedEntities[name.lowercased()]
+            }
+            result += decoded ?? String(text[whole])
+            last = whole.upperBound
+        }
+        result += text[last...]
+        return result
+    }
+}

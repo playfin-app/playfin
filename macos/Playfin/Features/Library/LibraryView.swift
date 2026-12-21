@@ -5,6 +5,22 @@ enum Route: Hashable {
     case movie(String)
     /// Everything a person acts in (or directed), across the user's libraries.
     case person(id: String, name: String)
+    /// The artist of a song or album (search results): their page rather than the song's or album's.
+    case artist(ofItem: String)
+
+    /// Page of a card in a "Recently added" row: a song or an album of a music library opens its artist,
+    /// an episode or a season its series, anything else its own page.
+    static func browse(_ item: Movie, inMusicLibrary: Bool) -> Route {
+        if inMusicLibrary && item.opensArtistPage { return .artist(ofItem: item.id) }
+        return .movie(item.seriesPageId)
+    }
+}
+
+extension Movie {
+    /// A song or an album: opened from a list, it shows its artist (see `Route.artist`).
+    var opensArtistPage: Bool {
+        isMusicTrack || itemType?.caseInsensitiveCompare("MusicAlbum") == .orderedSame
+    }
 }
 
 /// Chromeless Cinema Pure main view: full-bleed page stack topped by a floating Liquid Glass navigation pill.
@@ -214,6 +230,7 @@ struct LibraryView: View {
             switch page.route {
             case .movie(let id): return model.movie(id: id)?.name ?? ""
             case .person(_, let name): return name
+            case .artist: return ""
             }
         }
         switch section {
@@ -272,6 +289,8 @@ struct LibraryView: View {
             ItemLoaderView(id: id)
         case .person(let id, let name):
             PersonView(personId: id, name: name)
+        case .artist(let itemId):
+            ArtistPageLoaderView(itemId: itemId)
         }
     }
 }
@@ -431,6 +450,26 @@ struct ItemLoaderView: View {
     private func load() async {
         await model.loadDetails(of: id)
         if model.movie(id: id) == nil { failed = true }
+    }
+}
+
+/// Finds the artist of a song or album, then shows their page (the item's own page if the server has none).
+struct ArtistPageLoaderView: View {
+    @Environment(AppModel.self) private var model
+    let itemId: String
+    @State private var pageId: String?
+
+    var body: some View {
+        Group {
+            if let pageId {
+                ItemLoaderView(id: pageId)
+            } else {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .task {
+            pageId = await model.artistPageId(ofItem: itemId) ?? itemId
+        }
     }
 }
 

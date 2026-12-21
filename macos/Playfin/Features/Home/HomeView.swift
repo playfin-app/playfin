@@ -69,7 +69,8 @@ struct HomeView: View {
                 if !model.latest.isEmpty { posterRow("Recently added", items: model.latest, opensSeries: true) }
             } else {
                 ForEach(model.latestByLibrary, id: \.library.id) { row in
-                    posterRow("Recently added in \(row.library.name)", items: row.items, opensSeries: true)
+                    posterRow("Recently added in \(row.library.name)", items: row.items, opensSeries: true,
+                              isMusicLibrary: row.library.collectionType?.lowercased() == "music")
                 }
             }
         }
@@ -86,12 +87,13 @@ struct HomeView: View {
         }
     }
 
-    /// `opensSeries`: an episode or a season opens its series ("Recently added", see `Movie.seriesPageId`).
-    private func posterRow(_ title: String, items: [Movie], opensSeries: Bool = false) -> some View {
+    /// `opensSeries`: an episode or a season opens its series ("Recently added", see `Movie.seriesPageId`), and in a
+    /// music library a song or an album opens its artist (see `Route.browse`).
+    private func posterRow(_ title: String, items: [Movie], opensSeries: Bool = false, isMusicLibrary: Bool = false) -> some View {
         let ratio = Movie.commonCardAspectRatio(of: items)
         return Shelf(title: title, cardWidth: Theme.Layout.posterWidth) {
             ForEach(items, id: \.id) { movie in
-                RouteLink(value: Route.movie(opensSeries ? movie.seriesPageId : movie.id)) {
+                RouteLink(value: opensSeries ? Route.browse(movie, inMusicLibrary: isMusicLibrary) : Route.movie(movie.id)) {
                     ShelfCard(base: Theme.Layout.posterWidth) {
                         PosterCard(movie: movie, imageHeight: 600, aspectRatio: ratio).frame(width: $0)
                     }
@@ -117,12 +119,16 @@ struct Shelf<Content: View>: View {
     /// (none cut by the window edge), and the arrows move by whole pages of cards. The cards read their width with
     /// `ShelfCard`.
     var cardWidth: CGFloat?
+    /// Card to show first when the row appears (e.g. the episode to watch), with the distance from one card to
+    /// the next. The row opens scrolled to it instead of on the first card.
+    var startCard: (index: Int, stride: CGFloat)?
     @ViewBuilder let content: Content
     @StateObject private var scroller = ShelfScroller()
     @State private var rowWidth: CGFloat = 0
     @Environment(\.isPageVisible) private var isPageVisible
 
-    private static var spacing: CGFloat { 18 }
+    /// Space between two cards.
+    static var spacing: CGFloat { 18 }
 
     private var fit: ShelfFit? {
         cardWidth.map { ShelfFit(base: $0, available: rowWidth - 2 * horizontalPadding, spacing: Self.spacing) }
@@ -130,9 +136,12 @@ struct Shelf<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            if let title {
+            // Without a title, the arrows keep their own line: a row that overflows can always be browsed.
+            if title != nil || scroller.canScrollBack || scroller.canScrollForward {
                 HStack {
-                    Text(title).font(Theme.Typography.section).foregroundStyle(titleColor).lineLimit(1)
+                    if let title {
+                        Text(title).font(Theme.Typography.section).foregroundStyle(titleColor).lineLimit(1)
+                    }
                     Spacer()
                     HStack(spacing: 6) {
                         arrowButton(systemName: "chevron.left", enabled: scroller.canScrollBack, help: "Previous") {
@@ -168,6 +177,9 @@ struct Shelf<Content: View>: View {
                 .onChange(of: geo.size.width) { _, width in rowWidth = width }
         })
         .onChange(of: fit, initial: true) { _, fit in scroller.page = fit.map { ($0.stride, $0.cardsPerRow) } }
+        .onAppear {
+            if let startCard, startCard.index > 0 { scroller.startAt(x: CGFloat(startCard.index) * startCard.stride) }
+        }
         .onChange(of: isPageVisible, initial: true) { _, visible in scroller.isActive = visible }
     }
 
@@ -200,6 +212,8 @@ final class ShelfScroller: ObservableObject {
     nonisolated(unsafe) private var observers: [NSObjectProtocol] = []
     nonisolated(unsafe) private var wheelMonitor: Any?
     private var pendingTargetX: CGFloat?
+    /// Position to open the row at (see `Shelf.startCard`), applied once the row's content is wide enough.
+    private var startX: CGFloat?
     /// Fitted rows (see `Shelf.cardWidth`): distance from one card to the next and cards per page. The arrows then
     /// move by whole pages and stop on a card edge.
     var page: (stride: CGFloat, cards: Int)?
@@ -245,6 +259,7 @@ final class ShelfScroller: ObservableObject {
                 let target = min(max(self.minX(of: scrollView), current + delta), self.maxX(of: scrollView))
                 guard abs(target - current) > 0.5 else { return event } // at the end: the page scrolls
                 self.pendingTargetX = nil
+                self.startX = nil
                 clip.setBoundsOrigin(NSPoint(x: target, y: clip.bounds.origin.y))
                 scrollView.reflectScrolledClipView(clip)
                 return nil
@@ -252,8 +267,31 @@ final class ShelfScroller: ObservableObject {
         }
     }
 
+    /// Opens the row at `x` (from the first card), without animation.
+    func startAt(x: CGFloat) {
+        startX = x
+        applyStartPosition()
+        // A card near the end can never reach the left edge: the row then goes as far as it can.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+            MainActor.assumeIsolated { self?.applyStartPosition(force: true) }
+        }
+    }
+
+    /// The cards of a lazy row arrive over several passes: the start position waits until it can be reached.
+    private func applyStartPosition(force: Bool = false) {
+        guard let startX, let scrollView else { return }
+        let wanted = minX(of: scrollView) + startX
+        guard force || maxX(of: scrollView) >= wanted - 1 else { return }
+        let target = min(wanted, maxX(of: scrollView))
+        self.startX = nil
+        let clip = scrollView.contentView
+        clip.setBoundsOrigin(NSPoint(x: target, y: clip.bounds.origin.y))
+        scrollView.reflectScrolledClipView(clip)
+    }
+
     func updateState() {
         guard let scrollView else { return }
+        applyStartPosition()
         let x = scrollView.contentView.bounds.origin.x
         // Only write if the value changes: a @Published notifies SwiftUI even for the same value,
         // which would redraw the whole row on every frame of the scroll.
@@ -278,6 +316,7 @@ final class ShelfScroller: ObservableObject {
     /// Quick clicks add up: we start from the current destination, not from the position on screen.
     func scroll(by direction: CGFloat) {
         guard let scrollView else { return }
+        startX = nil
         let clip = scrollView.contentView
         let start = pendingTargetX ?? clip.bounds.origin.x
         let wanted = page.map { ShelfFit.pageTarget(from: start, direction: direction, stride: $0.stride, cards: $0.cards,

@@ -16,7 +16,7 @@ impl JellyfinClient {
                     ("sortBy", "SortName"),
                     (
                         "fields",
-                        "Overview,Genres,DateCreated,SortName,CriticRating,PremiereDate,Width,Height,PrimaryImageAspectRatio,ImageBlurHashes",
+                        "Overview,Genres,DateCreated,SortName,CriticRating,PremiereDate,Width,Height,PrimaryImageAspectRatio,ImageBlurHashes,ParentId",
                     ),
                 ],
             )
@@ -31,7 +31,7 @@ impl JellyfinClient {
         let user_id = self.user_id()?;
         let query = [
             ("userId", user_id.as_str()),
-            ("fields", "PrimaryImageAspectRatio,ImageBlurHashes"),
+            ("fields", "PrimaryImageAspectRatio,ImageBlurHashes,ParentId"),
         ];
 
         match self
@@ -77,7 +77,7 @@ impl JellyfinClient {
             ("sortOrder", sort_order_val.as_str()),
             (
                 "fields",
-                "Overview,Genres,DateCreated,SortName,CriticRating,PremiereDate,Width,Height,PrimaryImageAspectRatio,ImageBlurHashes,SeriesName,SeriesId,SeasonId,SeasonName,IndexNumber,ParentIndexNumber,Type,UserData",
+                "Overview,Genres,DateCreated,SortName,CriticRating,PremiereDate,Width,Height,PrimaryImageAspectRatio,ImageBlurHashes,ParentId,SeriesName,SeriesId,SeasonId,SeasonName,IndexNumber,ParentIndexNumber,Type,UserData",
             ),
         ];
 
@@ -140,7 +140,7 @@ impl JellyfinClient {
                     ),
                     (
                         "fields",
-                        "Overview,Genres,DateCreated,SortName,PremiereDate,PrimaryImageAspectRatio,ImageBlurHashes,SeriesName,SeriesId,SeasonId,SeasonName,IndexNumber,ParentIndexNumber,Type,UserData",
+                        "Overview,Genres,DateCreated,SortName,PremiereDate,PrimaryImageAspectRatio,ImageBlurHashes,ParentId,SeriesName,SeriesId,SeasonId,SeasonName,IndexNumber,ParentIndexNumber,Type,UserData",
                     ),
                 ],
             )
@@ -252,7 +252,7 @@ impl JellyfinClient {
                     ("limit", "200"),
                     (
                         "fields",
-                        "Overview,Genres,DateCreated,SortName,PremiereDate,PrimaryImageAspectRatio,ImageBlurHashes,Type,UserData",
+                        "Overview,Genres,DateCreated,SortName,PremiereDate,PrimaryImageAspectRatio,ImageBlurHashes,ParentId,Type,UserData",
                     ),
                 ],
             )
@@ -271,7 +271,7 @@ impl JellyfinClient {
                     ("ids", item_id.as_str()),
                     (
                         "fields",
-                        "Overview,Genres,DateCreated,SortName,People,CriticRating,PremiereDate,Width,Height,PrimaryImageAspectRatio,ImageBlurHashes,SeriesName,SeriesId,SeasonId,SeasonName,IndexNumber,ParentIndexNumber,Type,UserData",
+                        "Overview,Genres,DateCreated,SortName,People,CriticRating,PremiereDate,Width,Height,PrimaryImageAspectRatio,ImageBlurHashes,ParentId,SeriesName,SeriesId,SeasonId,SeasonName,IndexNumber,ParentIndexNumber,Type,UserData",
                     ),
                 ],
             )
@@ -303,7 +303,7 @@ impl JellyfinClient {
             ("userId", user_id.as_str()),
             (
                 "fields",
-                "Overview,Genres,DateCreated,SortName,CriticRating,PremiereDate,Width,Height,PrimaryImageAspectRatio,ImageBlurHashes,SeriesName,SeriesId,IndexNumber,Type,UserData",
+                "Overview,Genres,DateCreated,SortName,CriticRating,PremiereDate,Width,Height,PrimaryImageAspectRatio,ImageBlurHashes,ParentId,SeriesName,SeriesId,IndexNumber,Type,UserData",
             ),
         ];
 
@@ -335,7 +335,7 @@ impl JellyfinClient {
                     ("userId", user_id.as_str()),
                     (
                         "fields",
-                        "SeriesName,SeriesId,SeasonId,SeasonName,IndexNumber,ParentIndexNumber,Type,UserData,RunTimeTicks,PrimaryImageAspectRatio,ImageBlurHashes",
+                        "SeriesName,SeriesId,SeasonId,SeasonName,IndexNumber,ParentIndexNumber,Type,UserData,RunTimeTicks,PrimaryImageAspectRatio,ImageBlurHashes,ParentId",
                     ),
                 ],
             )
@@ -356,7 +356,7 @@ impl JellyfinClient {
             ("seasonId", season_id.as_str()),
             (
                 "fields",
-                "Overview,Genres,DateCreated,SortName,CriticRating,PremiereDate,Width,Height,PrimaryImageAspectRatio,ImageBlurHashes,SeriesName,SeriesId,SeasonId,SeasonName,IndexNumber,ParentIndexNumber,Type,UserData",
+                "Overview,Genres,DateCreated,SortName,CriticRating,PremiereDate,Width,Height,PrimaryImageAspectRatio,ImageBlurHashes,ParentId,SeriesName,SeriesId,SeasonId,SeasonName,IndexNumber,ParentIndexNumber,Type,UserData",
             ),
         ];
 
@@ -397,7 +397,7 @@ impl JellyfinClient {
                     ("groupItems", "true"),
                     (
                         "fields",
-                        "Overview,Genres,DateCreated,SortName,PremiereDate,SeriesName,SeriesId,IndexNumber,ParentIndexNumber,PrimaryImageAspectRatio,ImageBlurHashes,UserData",
+                        "Overview,Genres,DateCreated,SortName,PremiereDate,SeriesName,SeriesId,IndexNumber,ParentIndexNumber,PrimaryImageAspectRatio,ImageBlurHashes,ParentId,UserData",
                     ),
                 ],
             )
@@ -422,7 +422,7 @@ impl JellyfinClient {
     /// up next (/Shows/NextUp) and latest additions (/Items/Latest).
     pub async fn home(&self) -> Result<Home, JellyfinError> {
         let user_id = self.user_id()?;
-        let fields = "Overview,Genres,DateCreated,SortName,CriticRating,PremiereDate,SeriesName,SeriesId,SeasonId,SeasonName,IndexNumber,ParentIndexNumber,Width,Height,PrimaryImageAspectRatio,ImageBlurHashes";
+        let fields = "Overview,Genres,DateCreated,SortName,CriticRating,PremiereDate,SeriesName,SeriesId,SeasonId,SeasonName,IndexNumber,ParentIndexNumber,Width,Height,PrimaryImageAspectRatio,ImageBlurHashes,ParentId";
 
         let resume_query = [
             ("userId", user_id.as_str()),
@@ -540,7 +540,7 @@ impl JellyfinClient {
             ("limit", "300"),
             (
                 "fields",
-                "Overview,Genres,DateCreated,SortName,CriticRating,PremiereDate,SeriesName,SeriesId,SeasonId,SeasonName,IndexNumber,ParentIndexNumber,Width,Height,PrimaryImageAspectRatio,ImageBlurHashes,UserData",
+                "Overview,Genres,DateCreated,SortName,CriticRating,PremiereDate,SeriesName,SeriesId,SeasonId,SeasonName,IndexNumber,ParentIndexNumber,Width,Height,PrimaryImageAspectRatio,ImageBlurHashes,ParentId,UserData",
             ),
         ];
         let items = self

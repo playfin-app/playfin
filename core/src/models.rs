@@ -68,6 +68,10 @@ pub struct Movie {
     pub series_name: Option<String>,
     #[serde(default, rename = "SeriesId")]
     pub series_id: Option<String>,
+    /// Folder or item that contains this one (a song's album, an album's artist): lets a page go up the library.
+    #[serde(default)]
+    #[uniffi(default = None)]
+    pub parent_id: Option<String>,
     #[serde(default, rename = "SeasonId")]
     pub season_id: Option<String>,
     #[serde(default, rename = "SeasonName")]

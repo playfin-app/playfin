@@ -197,3 +197,21 @@ final class MarkUnwatchedTests: AppTestCase {
         XCTAssertTrue(item.canMarkUnwatched, "a series partly watched")
     }
 }
+
+final class OverviewTextTests: XCTestCase {
+    func testRemovesHtmlAndEntities() {
+        let raw = "<p>Harry&nbsp;Potter &amp; la pierre&#39;philosophale</p><p>Tome&nbsp;1<br/>Gallimard</p>"
+        XCTAssertEqual(OverviewText.clean(raw), "Harry Potter & la pierre'philosophale\n\nTome 1\nGallimard")
+    }
+
+    func testRemovesInvisibleCharactersAndExtraBlankLines() {
+        let raw = "\u{FEFF}  Un  livre\\n\\n\\n\\nsuite\r\n\u{FFFD}fin  "
+        XCTAssertEqual(OverviewText.clean(raw), "Un livre\n\nsuite\nfin")
+    }
+
+    func testPlainTextStaysTheSame() {
+        let text = "When a deep space freighter is damaged by a solar flare, its crew is stranded."
+        XCTAssertEqual(OverviewText.clean(text), text)
+        XCTAssertEqual(OverviewText.clean("A &unknown; entity"), "A &unknown; entity")
+    }
+}

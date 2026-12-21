@@ -41,25 +41,19 @@ struct DetailRatingsRow: View {
 }
 
 /// "Cast & Crew" section (round avatars), shared by the detail pages. A person opens their page.
+/// A `Shelf` like every other row of the app: arrows when it overflows, mouse wheel scrolls sideways.
 struct CastCrewSection: View {
     let movie: Movie
 
     var body: some View {
         if !movie.starringActors.isEmpty {
-            VStack(alignment: .leading, spacing: 14) {
-                Text("Cast & Crew")
-                    .font(Theme.Typography.section)
-                    .foregroundStyle(Theme.Colors.textPrimary)
-
-                ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(alignment: .top, spacing: 22) {
-                        ForEach(movie.starringActors, id: \.castId) { person in
-                            CastAvatar(person: person)
-                        }
-                    }
-                    .padding(.vertical, 8)
+            Shelf(title: "Cast & Crew", titleColor: Theme.Colors.textPrimary, isLazy: true) {
+                ForEach(movie.starringActors, id: \.castId) { person in
+                    CastAvatar(person: person)
                 }
             }
+            // The page's margin is given back to the row: it scrolls from edge to edge, like the episodes.
+            .padding(.horizontal, -Theme.Spacing.screenMargin)
             .padding(.top, 10)
         }
     }
@@ -209,22 +203,23 @@ struct DetailBackdrop: View {
     }
 }
 
-/// Summary limited to a few lines, with "Read more" when it is long (the rest of the page stays visible).
+/// Summary limited to a few lines, with "Read more" when it does not fit (the rest of the page stays visible).
 struct ExpandableOverview: View {
     let text: String
     var lineLimit = 4
     var maxWidth: CGFloat = 720
     @State private var isExpanded = false
+    /// The whole text is taller than the allowed lines (measured: a character count missed short texts
+    /// cut by a narrow column, and offered "Read more" on long ones that fit).
+    @State private var isTruncated = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(text)
-                .font(.body)
-                .lineSpacing(4)
-                .foregroundStyle(Theme.Colors.textPrimary.opacity(0.9))
+            styled(Text(text))
                 .lineLimit(isExpanded ? nil : lineLimit)
                 .frame(maxWidth: maxWidth, alignment: .leading)
-            if text.count > 260 {
+                .background { if !isExpanded { truncationProbe } }
+            if isTruncated || isExpanded {
                 Button(isExpanded ? "Show less" : "Read more") {
                     withAnimation(Theme.Motion.standard) { isExpanded.toggle() }
                 }
@@ -232,6 +227,27 @@ struct ExpandableOverview: View {
                 .font(.callout.weight(.semibold))
                 .foregroundStyle(Theme.Colors.textPrimary)
             }
+        }
+    }
+
+    private func styled(_ text: Text) -> some View {
+        text
+            .font(.body)
+            .lineSpacing(4)
+            .foregroundStyle(Theme.Colors.textPrimary.opacity(0.9))
+    }
+
+    /// Invisible copy of the whole text at the same width: taller than the shown one = cut.
+    private var truncationProbe: some View {
+        GeometryReader { shown in
+            styled(Text(text))
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(width: shown.size.width, alignment: .leading)
+                .hidden()
+                .background(GeometryReader { full in
+                    let truncated = full.size.height > shown.size.height + 1
+                    Color.clear.onChange(of: truncated, initial: true) { _, value in isTruncated = value }
+                })
         }
     }
 }

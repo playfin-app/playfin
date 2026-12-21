@@ -45,6 +45,12 @@ struct MusicEngineHost: View {
             }
             .onChange(of: model.nextMusicTrack?.id) { _, _ in syncTrackCallbacks(controller) }
             .onChange(of: model.previousMusicTrack?.id) { _, _ in syncTrackCallbacks(controller) }
+            .onChange(of: controller.chapters) { _, chapters in
+                if playback.movie.isAudioBook, !chapters.isEmpty {
+                    model.cacheChapters(from: chapters, duration: controller.duration, for: playback.movie.id)
+                }
+                syncTrackCallbacks(controller)
+            }
             .onChange(of: controller.volume) { _, value in
                 volumeSaveTask?.cancel()
                 volumeSaveTask = Task {
@@ -61,8 +67,13 @@ struct MusicEngineHost: View {
     }
 
     private func syncTrackCallbacks(_ controller: PlayerController) {
-        controller.playNextEpisode = model.nextMusicTrack != nil ? { model.playNextMusicTrack() } : nil
-        controller.playPreviousEpisode = model.previousMusicTrack != nil ? { model.playPreviousMusicTrack() } : nil
+        if model.musicPlayback?.movie.isAudioBook == true, controller.chapters.count > 1 {
+            controller.playNextEpisode = { controller.nextChapter() }
+            controller.playPreviousEpisode = { controller.previousChapter() }
+        } else {
+            controller.playNextEpisode = model.nextMusicTrack != nil ? { model.playNextMusicTrack() } : nil
+            controller.playPreviousEpisode = model.previousMusicTrack != nil ? { model.playPreviousMusicTrack() } : nil
+        }
     }
 }
 
@@ -73,6 +84,7 @@ struct MusicMiniBar: View {
     @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var colorScheme
     @State private var showQueuePopover = false
+    @State private var showChaptersPopover = false
 
     private var isLight: Bool { colorScheme == .light }
 
@@ -91,12 +103,12 @@ struct MusicMiniBar: View {
 
                 ZStack {
                     HStack(spacing: 14) {
-                        trackInfoButton(song: song)
+                        trackInfoButton(song: song, controller: controller)
                         Spacer(minLength: 16)
                         rightControls(song: song, controller: controller)
                     }
 
-                    centerTransport(controller: controller)
+                    centerTransport(song: song, controller: controller)
                 }
             }
             .padding(.horizontal, 16)
@@ -109,19 +121,19 @@ struct MusicMiniBar: View {
         }
     }
 
-    private func trackInfoButton(song: Movie) -> some View {
+    private func trackInfoButton(song: Movie, controller: PlayerController) -> some View {
         Button {
             withAnimation(Theme.Motion.page) { model.isMusicPlayerExpanded = true }
         } label: {
             HStack(spacing: 12) {
                 AsyncArtwork(
                     url: model.imageURL(song, .primary, height: 160),
-                    blurHash: song.primaryBlurHash,
+                    blurHash: model.blurHash(for: song),
                     targetBlurHashSize: CGSize(width: 24, height: 24),
                     contentMode: .fill
                 ) {
                     Theme.Colors.surfaceHover.overlay(
-                        Image(systemName: "music.note")
+                        Image(systemName: song.isAudioBook ? "headphones" : "music.note")
                             .font(.system(size: 16))
                             .foregroundStyle(Theme.Colors.textTertiary)
                     )
@@ -138,7 +150,7 @@ struct MusicMiniBar: View {
                         .font(.system(size: 13.5, weight: .semibold))
                         .foregroundStyle(Theme.Colors.textPrimary)
                         .lineLimit(1)
-                    Text(trackSubtitle(for: song))
+                    Text(trackSubtitle(for: song, controller: controller))
                         .font(.system(size: 11.5))
                         .foregroundStyle(Theme.Colors.textSecondary)
                         .lineLimit(1)
@@ -148,37 +160,50 @@ struct MusicMiniBar: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help("Open full music player")
+        .help(song.isAudioBook ? "Open full audiobook player" : "Open full music player")
     }
 
-    private func trackSubtitle(for song: Movie) -> String {
+    private func trackSubtitle(for song: Movie, controller: PlayerController) -> String {
+        let elapsed = formatPlayerTime(controller.displayedTime)
+        let total = formatPlayerTime(controller.duration)
+        if song.isAudioBook, controller.chapters.count > 1,
+           let idx = controller.currentChapterIndex, idx < controller.chapters.count {
+            return "\(controller.chapters[idx].title) · \(elapsed) / \(total)"
+        }
         if model.musicQueue.count > 1,
            let idx = model.musicQueue.firstIndex(where: { $0.id == song.id }) {
-            let elapsed = formatPlayerTime(model.musicController.displayedTime)
-            let total = formatPlayerTime(model.musicController.duration)
-            return "Track \(idx + 1) of \(model.musicQueue.count) · \(elapsed) / \(total)"
+            let unit = song.isAudioBook ? "Part" : "Track"
+            return "\(unit) \(idx + 1) of \(model.musicQueue.count) · \(elapsed) / \(total)"
         }
-        let elapsed = formatPlayerTime(model.musicController.displayedTime)
-        let total = formatPlayerTime(model.musicController.duration)
         return "\(elapsed) / \(total)"
     }
 
-    private func centerTransport(controller: PlayerController) -> some View {
-        HStack(spacing: 16) {
-            Button {
-                model.playPreviousMusicTrack()
-            } label: {
-                Image(systemName: "backward.end.fill")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Theme.Colors.textPrimary)
-                    .frame(width: 32, height: 32)
-                    .contentShape(Rectangle())
+    @ViewBuilder
+    private func centerTransport(song: Movie, controller: PlayerController) -> some View {
+        let hasChapters = song.isAudioBook && controller.chapters.count > 1
+        let isSingleAudiobook = song.isAudioBook && model.musicQueue.count <= 1
+
+        HStack(spacing: hasChapters ? 12 : 16) {
+            if hasChapters {
+                miniTransportIcon("backward.end.fill", enabled: controller.hasPreviousChapter, help: "Previous chapter") {
+                    controller.previousChapter()
+                }
+                miniTransportIcon("gobackward.10", enabled: true, help: "Back 10s") {
+                    controller.skipBack()
+                }
+            } else if isSingleAudiobook {
+                miniTransportIcon("gobackward.10", enabled: true, help: "Back 10s") {
+                    controller.skipBack()
+                }
+            } else {
+                miniTransportIcon(
+                    "backward.end.fill",
+                    enabled: model.previousMusicTrack != nil,
+                    help: song.isAudioBook ? "Previous part" : "Previous track"
+                ) {
+                    model.playPreviousMusicTrack()
+                }
             }
-            .buttonStyle(.plain)
-            .disabled(model.previousMusicTrack == nil)
-            .opacity(model.previousMusicTrack == nil ? 0.3 : 1)
-            .help("Previous track")
-            .accessibilityLabel("Previous track")
 
             Button {
                 controller.togglePlayPause()
@@ -196,25 +221,47 @@ struct MusicMiniBar: View {
             .help(controller.isPaused ? "Play" : "Pause")
             .accessibilityLabel(controller.isPaused ? "Play" : "Pause")
 
-            Button {
-                model.playNextMusicTrack()
-            } label: {
-                Image(systemName: "forward.end.fill")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Theme.Colors.textPrimary)
-                    .frame(width: 32, height: 32)
-                    .contentShape(Rectangle())
+            if hasChapters {
+                miniTransportIcon("goforward.10", enabled: true, help: "Forward 10s") {
+                    controller.skipForward()
+                }
+                miniTransportIcon("forward.end.fill", enabled: controller.hasNextChapter, help: "Next chapter") {
+                    controller.nextChapter()
+                }
+            } else if isSingleAudiobook {
+                miniTransportIcon("goforward.10", enabled: true, help: "Forward 10s") {
+                    controller.skipForward()
+                }
+            } else {
+                miniTransportIcon(
+                    "forward.end.fill",
+                    enabled: model.nextMusicTrack != nil,
+                    help: song.isAudioBook ? "Next part" : "Next track"
+                ) {
+                    model.playNextMusicTrack()
+                }
             }
-            .buttonStyle(.plain)
-            .disabled(model.nextMusicTrack == nil)
-            .opacity(model.nextMusicTrack == nil ? 0.3 : 1)
-            .help("Next track")
-            .accessibilityLabel("Next track")
         }
+    }
+
+    private func miniTransportIcon(_ systemImage: String, enabled: Bool, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(Theme.Colors.textPrimary)
+                .frame(width: 30, height: 30)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.3)
+        .help(help)
+        .accessibilityLabel(help)
     }
 
     private func rightControls(song: Movie, controller: PlayerController) -> some View {
         @Bindable var bindableController = controller
+        let showsChapters = song.isAudioBook && controller.chapters.count > 1
         return HStack(spacing: 6) {
             HStack(spacing: 6) {
                 Button {
@@ -236,19 +283,29 @@ struct MusicMiniBar: View {
             }
             .padding(.trailing, 4)
 
-            miniIconButton("music.note.list", isActive: showQueuePopover, help: "Queue") {
-                showQueuePopover.toggle()
-            }
-            .popover(isPresented: $showQueuePopover, arrowEdge: .top) {
-                QueuePopover(
-                    items: model.musicQueue.isEmpty ? [song] : model.musicQueue,
-                    currentItemId: song.id,
-                    onSelect: { item in
-                        model.playMusicQueueItem(item)
-                        showQueuePopover = false
-                    }
-                )
-                .environment(\.colorScheme, .dark)
+            if showsChapters {
+                miniIconButton("list.bullet", isActive: showChaptersPopover, help: "Chapters") {
+                    showChaptersPopover.toggle()
+                }
+                .popover(isPresented: $showChaptersPopover, arrowEdge: .top) {
+                    ChaptersPopover(controller: controller, close: { showChaptersPopover = false })
+                        .environment(\.colorScheme, .dark)
+                }
+            } else if model.musicQueue.count > 1 || song.isMusicTrack {
+                miniIconButton("music.note.list", isActive: showQueuePopover, help: "Queue") {
+                    showQueuePopover.toggle()
+                }
+                .popover(isPresented: $showQueuePopover, arrowEdge: .top) {
+                    QueuePopover(
+                        items: model.musicQueue.isEmpty ? [song] : model.musicQueue,
+                        currentItemId: song.id,
+                        onSelect: { item in
+                            model.playMusicQueueItem(item)
+                            showQueuePopover = false
+                        }
+                    )
+                    .environment(\.colorScheme, .dark)
+                }
             }
 
             miniIconButton("arrow.up.left.and.arrow.down.right", help: "Open full player") {
@@ -383,9 +440,9 @@ private struct MiniVolumeSlider: View {
     }
 }
 
-/// Full-window Cinema Pure music player view expanded from `MusicMiniBar`.
-/// Shares `model.musicController` so audio continues with zero gap; clicking `<` or pressing Escape
-/// collapses smoothly back to the floating mini bar while music keeps playing.
+/// Full-window Cinema Pure audio player view expanded from `MusicMiniBar` (music and audiobooks).
+/// Shares `model.musicController` so audio continues with zero gap; clicking `<`, the mini-bar button,
+/// or pressing Escape collapses smoothly back to the floating mini bar while audio keeps playing.
 struct ExpandedMusicPlayerView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.isWindowFullScreen) private var isFullScreen
@@ -394,39 +451,45 @@ struct ExpandedMusicPlayerView: View {
     @State private var isOverlayHovered = false
     @State private var barHeight: CGFloat = 0
     @State private var isPopoverOpen = false
+    @FocusState private var isFocused: Bool
 
     var body: some View {
         let controller = model.musicController
         let song = playback.movie
 
         ZStack {
-            Color.black.ignoresSafeArea()
+            // IMPORTANT: keep the ambient BlurHash inside an `.overlay` + `.clipped()` on `Color.black`,
+            // never directly as a `.scaledToFill()` child of the `ZStack`, so square images never inflate
+            // the ZStack taller than the window and push the header / bottom controls off-screen.
+            Color.black
+                .overlay {
+                    if let hash = model.blurHash(for: song),
+                       let blur = renderBlurHash(blurHash: hash, width: 32, height: 32) {
+                        Image(nsImage: blur)
+                            .resizable()
+                            .scaledToFill()
+                            .opacity(0.28)
+                    }
+                }
+                .clipped()
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
 
-            // Subtle ambient cover blur behind the full music player canvas.
-            if let hash = song.primaryBlurHash, let blur = renderBlurHash(blurHash: hash, width: 32, height: 32) {
-                Image(nsImage: blur)
-                    .resizable()
-                    .scaledToFill()
-                    .opacity(0.28)
-                    .ignoresSafeArea()
-                    .allowsHitTesting(false)
-            }
-
-            // Large centered album artwork & title.
+            // Large centered album / audiobook cover & title.
             VStack(spacing: 20) {
                 AsyncArtwork(
                     url: model.imageURL(song, .primary, height: 700),
-                    blurHash: song.primaryBlurHash,
+                    blurHash: model.blurHash(for: song),
                     targetBlurHashSize: CGSize(width: 32, height: 32),
                     contentMode: .fill
                 ) {
                     Color.white.opacity(0.08).overlay(
-                        Image(systemName: "music.note")
+                        Image(systemName: song.isAudioBook ? "headphones" : "music.note")
                             .font(.system(size: 80))
                             .foregroundStyle(.white.opacity(0.4))
                     )
                 }
-                .frame(width: 340, height: 340)
+                .frame(width: 320, height: 320)
                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .shadow(color: .black.opacity(0.55), radius: 28, y: 12)
 
@@ -436,11 +499,11 @@ struct ExpandedMusicPlayerView: View {
                         .foregroundStyle(.white)
                         .lineLimit(2)
                         .multilineTextAlignment(.center)
-                    if model.musicQueue.count > 1,
-                       let idx = model.musicQueue.firstIndex(where: { $0.id == song.id }) {
-                        Text("Track \(idx + 1) of \(model.musicQueue.count)")
+                    if let subtitle = expandedSubtitle(for: song, controller: controller) {
+                        Text(subtitle)
                             .font(.subheadline)
                             .foregroundStyle(.white.opacity(0.62))
+                            .lineLimit(1)
                     }
                 }
                 .frame(maxWidth: 480)
@@ -461,15 +524,8 @@ struct ExpandedMusicPlayerView: View {
                 onToggleMiniPlayer: {
                     withAnimation(Theme.Motion.page) { model.isMusicPlayerExpanded = false }
                 },
-                episodeNavigation: EpisodeNavigation(
-                    hasPrevious: model.previousMusicTrack != nil,
-                    hasNext: model.nextMusicTrack != nil,
-                    previousHelp: "Previous track",
-                    nextHelp: "Next track",
-                    onPrevious: { model.playPreviousMusicTrack() },
-                    onNext: { model.playNextMusicTrack() }
-                ),
-                playbackQueue: model.musicQueue,
+                episodeNavigation: expandedNavigation(for: song, controller: controller),
+                playbackQueue: (song.isAudioBook && controller.chapters.count > 1) ? [] : model.musicQueue,
                 onSelectQueueItem: { model.playMusicQueueItem($0) },
                 headerLeadingInset: isFullScreen ? 0 : 62,
                 isOverlayHovered: $isOverlayHovered,
@@ -482,8 +538,17 @@ struct ExpandedMusicPlayerView: View {
                     .transition(Theme.Motion.panelTransition)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .animation(Theme.Motion.panel, value: controller.showInfoSheet)
         .environment(\.colorScheme, .dark)
+        .focusable()
+        .focused($isFocused)
+        .focusEffectDisabled()
+        .onAppear { isFocused = true }
+        .onKeyPress(.space) {
+            controller.togglePlayPause()
+            return .handled
+        }
         .onKeyPress(.escape) {
             if controller.showInfoSheet {
                 controller.showInfoSheet = false
@@ -492,6 +557,43 @@ struct ExpandedMusicPlayerView: View {
             }
             return .handled
         }
+    }
+
+    private func expandedSubtitle(for song: Movie, controller: PlayerController) -> String? {
+        if song.isAudioBook, controller.chapters.count > 1,
+           let idx = controller.currentChapterIndex, idx < controller.chapters.count {
+            return controller.chapters[idx].title
+        }
+        if model.musicQueue.count > 1,
+           let idx = model.musicQueue.firstIndex(where: { $0.id == song.id }) {
+            let unit = song.isAudioBook ? "Part" : "Track"
+            return "\(unit) \(idx + 1) of \(model.musicQueue.count)"
+        }
+        return nil
+    }
+
+    private func expandedNavigation(for song: Movie, controller: PlayerController) -> EpisodeNavigation? {
+        if song.isAudioBook, controller.chapters.count > 1 {
+            return EpisodeNavigation(
+                hasPrevious: controller.hasPreviousChapter,
+                hasNext: controller.hasNextChapter,
+                previousHelp: "Previous chapter",
+                nextHelp: "Next chapter",
+                onPrevious: { controller.previousChapter() },
+                onNext: { controller.nextChapter() }
+            )
+        }
+        if song.isMusicTrack || model.musicQueue.count > 1 {
+            return EpisodeNavigation(
+                hasPrevious: model.previousMusicTrack != nil,
+                hasNext: model.nextMusicTrack != nil,
+                previousHelp: song.isAudioBook ? "Previous part" : "Previous track",
+                nextHelp: song.isAudioBook ? "Next part" : "Next track",
+                onPrevious: { model.playPreviousMusicTrack() },
+                onNext: { model.playNextMusicTrack() }
+            )
+        }
+        return nil
     }
 }
 

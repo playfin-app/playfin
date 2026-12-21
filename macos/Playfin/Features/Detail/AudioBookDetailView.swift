@@ -5,7 +5,6 @@ private let detailBackground = Theme.Colors.background
 /// Detail page of an audiobook: large square cover, information, resume and playback.
 struct AudioBookDetailView: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.colorScheme) private var colorScheme
     let item: Movie
     @State private var chapters: [AudiobookChapter] = []
 
@@ -27,28 +26,15 @@ struct AudioBookDetailView: View {
                 }
 
                 if chapters.count > 1 {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Divider().overlay(Theme.Colors.hairline)
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Text("Chapters")
-                                .font(Theme.Typography.section)
-                                .foregroundStyle(Theme.Colors.textPrimary)
-                            Text("\(chapters.count)")
-                                .font(.system(size: 13))
-                                .foregroundStyle(Theme.Colors.textTertiary)
-                                .monospacedDigit()
-                        }
+                    AudiobookListSection(title: "Chapters", count: chapters.count) {
                         AudiobookChapterList(book: current, chapters: chapters, maxHeight: nil)
                     }
                 }
             }
-            .padding(.horizontal, Theme.Spacing.screenMargin)
-            .padding(.top, 68)
-            .padding(.bottom, 60)
-            .musicMiniBarBottomClearance()
+            .audiobookPagePadding()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background { coverBackground }
+        .background { AudiobookPageBackground(item: current) }
         .task(id: current.id) {
             chapters = await model.chapters(for: current)
         }
@@ -76,7 +62,7 @@ struct AudioBookDetailView: View {
 
             DetailRatingsRow(movie: current)
 
-            if let overview = current.overview, !overview.isEmpty {
+            if let overview = current.cleanOverview {
                 ExpandableOverview(text: overview, lineLimit: 6, maxWidth: 640)
             }
 
@@ -86,41 +72,7 @@ struct AudioBookDetailView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var cover: some View {
-        Color.clear
-            .aspectRatio(1, contentMode: .fit)
-            .overlay {
-                AsyncArtwork(
-                    url: model.imageURL(current, .primary, height: 700),
-                    blurHash: current.primaryBlurHash,
-                    targetBlurHashSize: CGSize(width: 32, height: 32),
-                    contentMode: .fill
-                ) {
-                    Theme.Colors.surface.overlay(
-                        Image(systemName: "headphones").font(.system(size: 60)).foregroundStyle(Theme.Colors.textTertiary)
-                    )
-                }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.panel))
-            .shadow(color: .black.opacity(0.5), radius: 16, x: 0, y: 8)
-            .frame(width: 300, height: 300)
-    }
-
-    /// Background: the cover's BlurHash, already blurry by nature (no full-screen blur filter to recompute).
-    private var coverBackground: some View {
-        ZStack {
-            detailBackground
-            if let hash = current.primaryBlurHash, let image = renderBlurHash(blurHash: hash, width: 32, height: 32) {
-                Image(nsImage: image)
-                    .resizable()
-                    .scaledToFill()
-                    .opacity(colorScheme == .light ? 0.35 : 0.5)
-                    .overlay(detailBackground.opacity(colorScheme == .light ? 0.78 : 0.55))
-            }
-        }
-        .clipped()
-        .ignoresSafeArea()
-    }
+    private var cover: some View { AudiobookCover(item: current) }
 
     private var metaLine: some View {
         HStack(spacing: 8) {
@@ -206,6 +158,18 @@ struct FolderDetailView: View {
     private var current: Movie { model.movie(id: folder.id) ?? folder }
 
     var body: some View {
+        Group {
+            if !isLoading, let parts = audiobookShelf?.directBookParts {
+                // A single book in several files: the same page as a one-file audiobook.
+                MultiPartAudiobookView(book: current, parts: parts)
+            } else {
+                folderBody
+            }
+        }
+        .task(id: folder.id) { await reloadChildren() }
+    }
+
+    private var folderBody: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 if isLoading {
@@ -215,11 +179,7 @@ struct FolderDetailView: View {
                     folderHeader(subtitle: nil)
                     emptyFolderView
                 } else if let shelf = audiobookShelf {
-                    if let singleBookParts = shelf.directBookParts {
-                        MultiPartAudiobookView(book: current, parts: singleBookParts)
-                    } else {
-                        audiobookAuthorBody(shelf)
-                    }
+                    audiobookAuthorBody(shelf)
                 } else {
                     folderHeader(subtitle: children.count > 1 ? "\(children.count) items" : "1 item")
                     genericPosterGrid
@@ -233,7 +193,6 @@ struct FolderDetailView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background { detailBackground.ignoresSafeArea() }
         .background(alignment: .top) { CinemaAmbientTopWash() }
-        .task(id: folder.id) { await reloadChildren() }
     }
 
     private func folderHeader(subtitle: String?) -> some View {
@@ -249,7 +208,7 @@ struct FolderDetailView: View {
                     .foregroundStyle(Theme.Colors.textSecondary)
             }
 
-            if let overview = current.overview, !overview.isEmpty {
+            if let overview = current.cleanOverview {
                 ExpandableOverview(text: overview, lineLimit: 3, maxWidth: 720)
                     .padding(.top, 4)
             }
@@ -452,41 +411,65 @@ struct FolderDetailView: View {
     }
 }
 
-/// Proposition 1 single multi-part audiobook view (when opened directly from Home or Search):
-/// square cover + actions on the left, scrollable clickable parts list directly on the right.
+/// Page of one audiobook made of several files (or a folder wrapping one file): the same layout as
+/// `AudioBookDetailView` — cover on the left, information and actions on the right, parts or chapters below.
 private struct MultiPartAudiobookView: View {
     @Environment(AppModel.self) private var model
     let book: Movie
     let parts: [Movie]
     @State private var embeddedChapters: [AudiobookChapter] = []
 
+    private var currentParts: [Movie] { parts.map { model.movie(id: $0.id) ?? $0 } }
+    /// First part: gives what a folder often lacks (summary, year, genres, people).
+    private var firstPart: Movie? { currentParts.first }
+
     private var singleFile: Movie? {
-        parts.count == 1 ? (model.movie(id: parts[0].id) ?? parts[0]) : nil
+        currentParts.count == 1 ? currentParts[0] : nil
     }
 
     private var resumeIndex: Int {
-        if let active = PlaybackChooser.next(from: parts),
-           let idx = parts.firstIndex(where: { $0.id == active.id }) {
+        if let active = PlaybackChooser.next(from: currentParts),
+           let idx = currentParts.firstIndex(where: { $0.id == active.id }) {
             return idx
         }
         return 0
     }
 
     private var progressFraction: Double? {
-        AudiobookShelfBuilder.combinedProgress(of: parts)
+        AudiobookShelfBuilder.combinedProgress(of: currentParts)
     }
 
+    private var hasStarted: Bool { (progressFraction ?? 0) > 0 }
+    private var isListened: Bool { !currentParts.isEmpty && currentParts.allSatisfy(\.isWatched) }
+
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .top, spacing: 36) {
-                coverColumn.frame(width: 220)
-                listColumn.frame(minWidth: 380)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 32) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .top, spacing: 40) {
+                        AudiobookCover(item: book)
+                        info.frame(minWidth: 380)
+                    }
+                    VStack(alignment: .leading, spacing: 28) {
+                        AudiobookCover(item: book)
+                        info
+                    }
+                }
+
+                if let file = singleFile, embeddedChapters.count > 1 {
+                    AudiobookListSection(title: "Chapters", count: embeddedChapters.count) {
+                        AudiobookChapterList(book: file, chapters: embeddedChapters, maxHeight: nil)
+                    }
+                } else if currentParts.count > 1 {
+                    AudiobookListSection(title: "Parts", count: currentParts.count) {
+                        AudioTrackList(tracks: currentParts, maxHeight: nil, showProgress: true)
+                    }
+                }
             }
-            VStack(alignment: .leading, spacing: 24) {
-                coverColumn.frame(width: 220)
-                listColumn
-            }
+            .audiobookPagePadding()
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background { AudiobookPageBackground(item: book) }
         .task(id: singleFile?.id) {
             guard let file = singleFile else {
                 embeddedChapters = []
@@ -494,83 +477,229 @@ private struct MultiPartAudiobookView: View {
             }
             embeddedChapters = await model.chapters(for: file)
         }
-    }
-
-    @ViewBuilder
-    private var listColumn: some View {
-        if let file = singleFile, embeddedChapters.count > 1 {
-            AudiobookChapterList(book: file, chapters: embeddedChapters, maxHeight: nil)
-        } else {
-            AudioTrackList(tracks: parts, maxHeight: nil, showProgress: true)
+        .onKeyPress(.space) {
+            play(fromStart: false)
+            return .handled
         }
     }
 
-    private var coverColumn: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Color.clear
-                .aspectRatio(1, contentMode: .fit)
-                .overlay {
-                    AsyncArtwork(
-                        url: model.imageURL(book, .primary, height: 600),
-                        blurHash: book.primaryBlurHash,
-                        targetBlurHashSize: CGSize(width: 32, height: 32),
-                        contentMode: .fill
-                    ) {
-                        Theme.Colors.surface.overlay(
-                            Image(systemName: "headphones")
-                                .font(.system(size: 52))
-                                .foregroundStyle(Theme.Colors.textTertiary)
-                        )
-                    }
-                    .artworkAlignment(.top)
-                }
-                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.panel, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: Theme.Radius.panel, style: .continuous)
-                        .strokeBorder(Theme.Colors.hairline, lineWidth: 0.8)
-                )
-                .shadow(color: .black.opacity(0.32), radius: 18, y: 8)
+    private var info: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Text(book.name)
+                .font(.system(size: 36, weight: .bold))
+                .foregroundStyle(Theme.Colors.textPrimary)
+                .lineLimit(3)
 
-            VStack(alignment: .leading, spacing: 4) {
-                Text(book.name)
-                    .font(.system(size: 22, weight: .bold))
-                    .foregroundStyle(Theme.Colors.textPrimary)
-                    .lineLimit(3)
-
-                let countLabel = embeddedChapters.count > 1
-                    ? "\(embeddedChapters.count) chapters"
-                    : (parts.count == 1 ? "1 part" : "\(parts.count) parts")
-                let meta = [
-                    book.productionYear.map(String.init),
-                    countLabel,
-                    AudioDurationFormatter.totalDuration(of: parts)
-                ].compactMap { $0 }
-                Text(meta.joined(separator: " · "))
-                    .font(.subheadline)
+            if let people = book.starringText ?? firstPart?.starringText {
+                Text(people)
+                    .font(.title3)
                     .foregroundStyle(Theme.Colors.textSecondary)
             }
 
+            metaLine
+            DetailInfoLine(parts: [], fileItemId: firstPart?.id)
+
+            if let overview = book.cleanOverview ?? firstPart?.cleanOverview {
+                ExpandableOverview(text: overview, lineLimit: 6, maxWidth: 640)
+            }
+
             if let fraction = progressFraction, fraction > 0 {
-                VStack(alignment: .leading, spacing: 5) {
-                    ProgressBar(fraction: fraction)
+                VStack(alignment: .leading, spacing: 6) {
+                    ProgressBar(fraction: fraction).frame(width: 320)
                     Text("\(Int((fraction * 100).rounded()))% listened")
                         .font(.caption)
                         .foregroundStyle(Theme.Colors.textSecondary)
                 }
             }
 
-            HStack(spacing: 12) {
-                PlayButton(title: (progressFraction ?? 0) > 0 ? "Resume" : "Listen") {
-                    model.playAudioQueue(parts, startingAt: resumeIndex)
-                }
-                if (progressFraction ?? 0) > 0 {
-                    DetailCircleButton(systemName: "arrow.counterclockwise", help: "Listen from the beginning") {
-                        model.playAudioQueue(parts, startingAt: 0)
-                    }
+            actions
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// "Audiobook · 2019 · 21 hr 5 min · 3 parts · Science Fiction", as on the one-file page.
+    private var metaLine: some View {
+        let countLabel = embeddedChapters.count > 1
+            ? "\(embeddedChapters.count) chapters"
+            : (currentParts.count == 1 ? nil : "\(currentParts.count) parts")
+        let genres = book.genres.isEmpty ? (firstPart?.genres ?? []) : book.genres
+        let items = ["Audiobook", (book.productionYear ?? firstPart?.productionYear).map(String.init),
+                     AudioDurationFormatter.totalDuration(of: currentParts), countLabel]
+            .compactMap { $0 } + genres.prefix(2)
+        return HStack(spacing: 8) {
+            ForEach(Array(items.enumerated()), id: \.offset) { index, text in
+                if index > 0 { Text("·").foregroundStyle(Theme.Colors.textTertiary) }
+                Text(text)
+            }
+        }
+        .font(.subheadline)
+        .foregroundStyle(Theme.Colors.textSecondary)
+    }
+
+    private var actions: some View {
+        HStack(spacing: 14) {
+            PlayButton(title: hasStarted ? "Resume" : "Listen") { play(fromStart: false) }
+                .keyboardShortcut(.defaultAction) // Return plays
+
+            if hasStarted {
+                DetailCircleButton(systemName: "arrow.counterclockwise", caption: "Restart", help: "Listen from the beginning") {
+                    play(fromStart: true)
                 }
             }
-            .padding(.top, 4)
+
+            DetailCircleButton(
+                systemName: isListened ? "checkmark.circle.fill" : "checkmark",
+                tint: isListened ? Theme.Colors.watched : .white,
+                caption: "Listened",
+                help: isListened ? "Mark as not listened" : "Mark as listened",
+                action: toggleListened
+            )
+
+            PartsDownloadButton(parts: currentParts)
         }
+        .padding(.top, 6)
+    }
+
+    private func play(fromStart: Bool) {
+        if let file = singleFile {
+            model.play(file, fromStart: fromStart)
+        } else {
+            model.playAudioQueue(currentParts, startingAt: fromStart ? 0 : resumeIndex)
+        }
+    }
+
+    /// Every part at once: the book is listened when all its files are.
+    private func toggleListened() {
+        let listened = !isListened
+        Task {
+            for part in currentParts where part.isWatched != listened {
+                await model.setWatched(part, watched: listened)
+            }
+        }
+    }
+}
+
+/// Download button of a book made of several files: downloads (or deletes) all its parts.
+private struct PartsDownloadButton: View {
+    @Environment(AppModel.self) private var model
+    let parts: [Movie]
+
+    private var downloads: DownloadsModel { model.downloads }
+    private var infos: [DownloadInfo] { parts.compactMap { downloads.info(for: $0.id) } }
+    private var isComplete: Bool {
+        !parts.isEmpty && parts.allSatisfy { downloads.info(for: $0.id)?.state == .completed }
+    }
+    private var isInProgress: Bool { infos.contains { $0.state == .downloading || $0.state == .queued } }
+    private var fraction: Double {
+        parts.isEmpty ? 0 : parts.map { downloads.info(for: $0.id)?.fraction ?? 0 }.reduce(0, +) / Double(parts.count)
+    }
+
+    var body: some View {
+        DetailCircleButton(
+            systemName: isComplete ? "checkmark.circle.fill" : "arrow.down.circle",
+            tint: isComplete ? Theme.Colors.reachable : .white,
+            caption: isComplete ? "Downloaded" : (isInProgress ? "\(Int(fraction * 100)) %" : "Download"),
+            help: isComplete ? "Downloaded — click to delete" : "Download to listen offline",
+            action: activate
+        )
+        .overlay(alignment: .top) {
+            if isInProgress {
+                DownloadProgressRing(fraction: fraction, state: .downloading)
+                    .frame(width: DetailCircleButton.diameter, height: DetailCircleButton.diameter)
+                    .allowsHitTesting(false)
+            }
+        }
+        .disabled(!isComplete && (!downloads.canDownload || model.isServerUnreachable))
+    }
+
+    private func activate() {
+        if isComplete {
+            parts.forEach { downloads.remove($0.id) }
+        } else if !isInProgress {
+            downloads.download(parts.filter { downloads.info(for: $0.id) == nil })
+        }
+    }
+}
+
+// MARK: - Shared audiobook page pieces
+
+/// Large square cover of an audiobook page.
+private struct AudiobookCover: View {
+    @Environment(AppModel.self) private var model
+    let item: Movie
+
+    var body: some View {
+        Color.clear
+            .aspectRatio(1, contentMode: .fit)
+            .overlay {
+                AsyncArtwork(
+                    url: model.imageURL(item, .primary, height: 700),
+                    blurHash: item.primaryBlurHash,
+                    targetBlurHashSize: CGSize(width: 32, height: 32),
+                    contentMode: .fill
+                ) {
+                    Theme.Colors.surface.overlay(
+                        Image(systemName: "headphones").font(.system(size: 60)).foregroundStyle(Theme.Colors.textTertiary)
+                    )
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.panel))
+            .shadow(color: .black.opacity(0.5), radius: 16, x: 0, y: 8)
+            .frame(width: 300, height: 300)
+    }
+}
+
+/// Background of an audiobook page: the cover's BlurHash, already blurry by nature (no full-screen blur filter).
+private struct AudiobookPageBackground: View {
+    @Environment(\.colorScheme) private var colorScheme
+    let item: Movie
+
+    var body: some View {
+        ZStack {
+            detailBackground
+            if let hash = item.primaryBlurHash, let image = renderBlurHash(blurHash: hash, width: 32, height: 32) {
+                Image(nsImage: image)
+                    .resizable()
+                    .scaledToFill()
+                    .opacity(colorScheme == .light ? 0.35 : 0.5)
+                    .overlay(detailBackground.opacity(colorScheme == .light ? 0.78 : 0.55))
+            }
+        }
+        .clipped()
+        .ignoresSafeArea()
+    }
+}
+
+/// "Chapters 13" / "Parts 3" title over the list at the bottom of an audiobook page.
+private struct AudiobookListSection<Content: View>: View {
+    let title: String
+    let count: Int
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Divider().overlay(Theme.Colors.hairline)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(title)
+                    .font(Theme.Typography.section)
+                    .foregroundStyle(Theme.Colors.textPrimary)
+                Text("\(count)")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.Colors.textTertiary)
+                    .monospacedDigit()
+            }
+            content
+        }
+    }
+}
+
+private extension View {
+    /// Margins of an audiobook page (the same for one file or several parts).
+    func audiobookPagePadding() -> some View {
+        padding(.horizontal, Theme.Spacing.screenMargin)
+            .padding(.top, 68)
+            .padding(.bottom, 60)
+            .musicMiniBarBottomClearance()
     }
 }
 
@@ -743,7 +872,7 @@ private struct AudiobookInlineCard: View {
                     .lineLimit(1)
             }
 
-            if let overview = currentBook.overview, !overview.isEmpty {
+            if let overview = currentBook.cleanOverview {
                 Text(overview)
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.Colors.textSecondary)
@@ -786,10 +915,9 @@ private struct AudiobookInlineCard: View {
                     expandToggleButton(label: "Parts (\(currentParts.count))")
                 } else if chapters.count > 1 {
                     expandToggleButton(label: "Chapters (\(chapters.count))")
-                    detailsPillButton
-                } else {
-                    detailsPillButton
                 }
+                // Every book has its page, whether it is one file or several parts.
+                detailsPillButton
             }
             .padding(.top, 4)
         }

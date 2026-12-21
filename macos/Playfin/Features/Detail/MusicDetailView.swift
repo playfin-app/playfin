@@ -99,7 +99,7 @@ struct MusicArtistDetailView: View {
                         .lineLimit(1)
                 }
 
-                if let overview = current.overview, !overview.isEmpty {
+                if let overview = current.cleanOverview {
                     ExpandableOverview(text: overview, lineLimit: 2, maxWidth: 640)
                         .padding(.top, 2)
                 }

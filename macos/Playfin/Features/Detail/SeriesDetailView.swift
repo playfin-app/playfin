@@ -32,6 +32,13 @@ struct SeriesDetailView: View {
         return episodesList.first(where: { $0.userData?.played != true }) ?? episodesList.first
     }
 
+    /// Episode shown first in the row: the one to watch (in progress or next), otherwise the first unwatched
+    /// of the season; a season fully watched starts at its first episode.
+    private var startEpisodeIndex: Int {
+        if let next = nextEpisode, let index = episodesList.firstIndex(where: { $0.id == next.id }) { return index }
+        return episodesList.firstIndex(where: { $0.userData?.played != true }) ?? 0
+    }
+
     /// Season to open: that of the next episode, otherwise the first real season (not "Specials").
     private func preferredSeasonId(in seasons: [Movie]) -> String? {
         if let seasonId = (model.resume + model.nextUp).first(where: { $0.seriesId == series.id })?.seasonId,
@@ -64,7 +71,7 @@ struct SeriesDetailView: View {
                 // Single serene metadata line: Year · Seasons · Genre · Resolution · ★ Score.
                 metadataRow
 
-                if let overview = currentSeries.overview, !overview.isEmpty {
+                if let overview = currentSeries.cleanOverview {
                     ExpandableOverview(text: overview, lineLimit: 2, maxWidth: 600)
                 }
 
@@ -245,7 +252,8 @@ struct SeriesDetailView: View {
                 .padding(.vertical, 16)
             case .episodes:
                 // When the season picker is visible above, omit the duplicate title row.
-                Shelf(title: seasonsList.count > 1 ? nil : episodesTitle, titleColor: .white, isLazy: true) {
+                Shelf(title: seasonsList.count > 1 ? nil : episodesTitle, titleColor: .white, isLazy: true,
+                      startCard: (startEpisodeIndex, EpisodeRowCard.width + Shelf<EmptyView>.spacing)) {
                     ForEach(episodesList, id: \.id) { episode in
                         EpisodeRowCard(episode: episode)
                     }
@@ -330,6 +338,8 @@ struct EpisodeRowCard: View {
     @Environment(AppModel.self) private var model
     let episode: Movie
     @State private var isHovered = false
+
+    static let width: CGFloat = 300
 
     private var currentEpisode: Movie {
         model.movie(id: episode.id) ?? episode
@@ -416,7 +426,7 @@ struct EpisodeRowCard: View {
                 }
             }
             .overlay(alignment: .topLeading) { DownloadedBadge(itemId: currentEpisode.id).padding(8) }
-            .frame(width: 300, height: 169)
+            .frame(width: Self.width, height: 169)
             .scaleEffect(isHovered ? 1.025 : 1)
 
             HStack(spacing: 6) {
@@ -437,15 +447,15 @@ struct EpisodeRowCard: View {
                         .lineLimit(1)
                 }
             }
-            .frame(width: 300)
+            .frame(width: Self.width)
 
             // Always 2 lines tall, even without a summary: every card of the row keeps the same height.
-            Text(currentEpisode.overview ?? "")
+            Text(currentEpisode.cleanOverview ?? "")
                 .font(.system(size: 12))
                 .foregroundStyle(Theme.Colors.textSecondary)
                 .lineLimit(2, reservesSpace: true)
                 .multilineTextAlignment(.leading)
-                .frame(width: 300, alignment: .leading)
+                .frame(width: Self.width, alignment: .leading)
         }
         .contentShape(Rectangle())
         .animation(Theme.Motion.hover, value: isHovered)

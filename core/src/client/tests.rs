@@ -25,6 +25,17 @@ fn movie() -> Movie {
 }
 
 #[test]
+fn parent_id_parses_and_survives_the_disk_cache() {
+    let song: Movie = serde_json::from_str(r#"{"Id":"s1","Name":"Song","ParentId":"album-1"}"#).unwrap();
+    assert_eq!(song.parent_id.as_deref(), Some("album-1"));
+    let back: Movie = serde_json::from_str(&serde_json::to_string(&song).unwrap()).unwrap();
+    assert_eq!(back.parent_id.as_deref(), Some("album-1"));
+    // Items cached before the field existed still load.
+    let old: Movie = serde_json::from_str(r#"{"Id":"s2","Name":"Old"}"#).unwrap();
+    assert_eq!(old.parent_id, None);
+}
+
+#[test]
 fn image_tags_parse_from_jellyfin_and_survive_the_disk_cache() {
     let m: Movie = serde_json::from_str(
         r#"{"Id":"e1","Name":"Ep","ImageTags":{"Primary":"aaa","Logo":"bbb"},

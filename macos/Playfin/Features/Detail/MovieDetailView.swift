@@ -34,7 +34,7 @@ struct MovieDetailView: View {
                 unifiedMetadataRow
 
                 // Clean concise synopsis (3 lines, expandable if long).
-                if let overview = currentMovie.overview, !overview.isEmpty {
+                if let overview = currentMovie.cleanOverview {
                     ExpandableOverview(text: overview, lineLimit: 3, maxWidth: 600)
                 }
 

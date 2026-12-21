@@ -142,9 +142,10 @@ struct SearchView: View {
                 if !model.latestByLibrary.isEmpty {
                     ForEach(model.latestByLibrary, id: \.library.id) { row in
                         let ratio = Movie.commonCardAspectRatio(of: row.items)
+                        let isMusic = row.library.collectionType?.lowercased() == "music"
                         Shelf(title: "Recently added in \(row.library.name)", cardWidth: Theme.Layout.posterWidth) {
                             ForEach(row.items, id: \.id) { movie in
-                                RouteLink(value: Route.movie(movie.seriesPageId)) {
+                                RouteLink(value: Route.browse(movie, inMusicLibrary: isMusic)) {
                                     ShelfCard(base: Theme.Layout.posterWidth) {
                                         PosterCard(movie: movie, aspectRatio: ratio).frame(width: $0)
                                     }
@@ -198,7 +199,7 @@ struct SearchView: View {
                                 alignment: .leading, spacing: 24
                             ) {
                                 ForEach(section.items, id: \.id) { item in
-                                    RouteLink(value: Route.movie(item.id)) {
+                                    RouteLink(value: searchRoute(for: item)) {
                                         PosterCard(movie: item, aspectRatio: ratio)
                                     }
                                     .buttonStyle(CardButtonStyle())
@@ -212,6 +213,13 @@ struct SearchView: View {
             .padding(.vertical, Theme.Spacing.lg)
             .musicMiniBarBottomClearance()
         }
+    }
+}
+
+extension SearchView {
+    /// A song or an album opens its artist's page; everything else its own page.
+    func searchRoute(for item: Movie) -> Route {
+        item.opensArtistPage ? .artist(ofItem: item.id) : .movie(item.id)
     }
 }
 
@@ -256,7 +264,7 @@ struct OverviewResultRow: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
-                if let overview = movie.overview {
+                if let overview = movie.cleanOverview {
                     Text(overview)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)

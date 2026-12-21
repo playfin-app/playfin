@@ -445,12 +445,17 @@ private struct MiniVolumeSlider: View {
 /// or pressing Escape collapses smoothly back to the floating mini bar while audio keeps playing.
 struct ExpandedMusicPlayerView: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.isWindowFullScreen) private var isFullScreen
     let playback: Playback
 
     @State private var isOverlayHovered = false
     @State private var barHeight: CGFloat = 0
     @State private var isPopoverOpen = false
+    /// Controls (header and bottom bar) shown: they fade out after a few seconds without moving the mouse,
+    /// like in the video player.
+    @State private var isControlsVisible = true
+    @State private var autoHideTask: Task<Void, Never>?
+    /// Main window: its close / minimise / zoom buttons are hidden while the player is open, as over the video.
+    @State private var hostWindow: NSWindow?
     @FocusState private var isFocused: Bool
 
     var body: some View {
@@ -514,7 +519,7 @@ struct ExpandedMusicPlayerView: View {
             PlayerControlsOverlay(
                 movie: song,
                 controller: controller,
-                isVisible: true,
+                isVisible: isControlsVisible,
                 onClose: {
                     withAnimation(Theme.Motion.page) { model.isMusicPlayerExpanded = false }
                 },
@@ -527,7 +532,8 @@ struct ExpandedMusicPlayerView: View {
                 episodeNavigation: expandedNavigation(for: song, controller: controller),
                 playbackQueue: (song.isAudioBook && controller.chapters.count > 1) ? [] : model.musicQueue,
                 onSelectQueueItem: { model.playMusicQueueItem($0) },
-                headerLeadingInset: isFullScreen ? 0 : 62,
+                // No window buttons to avoid (hidden below): the header sits as in the video player.
+                headerLeadingInset: 0,
                 isOverlayHovered: $isOverlayHovered,
                 barHeight: $barHeight,
                 isPopoverOpen: $isPopoverOpen
@@ -539,14 +545,41 @@ struct ExpandedMusicPlayerView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Edge to edge like the video player: inside the title bar's safe area, the top gradient started
+        // ~30 pt too low and left a lighter band across the window.
+        .ignoresSafeArea()
+        .background(HostWindowReader { window in
+            guard hostWindow !== window else { return }
+            hostWindow = window
+            PlayerWindowController.hideWindowButtons(of: window)
+        })
         .animation(Theme.Motion.panel, value: controller.showInfoSheet)
         .environment(\.colorScheme, .dark)
         .focusable()
         .focused($isFocused)
         .focusEffectDisabled()
-        .onAppear { isFocused = true }
+        .onAppear {
+            isFocused = true
+            revealControls()
+        }
+        .onDisappear {
+            autoHideTask?.cancel()
+            NSCursor.unhide()
+            for button in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+                hostWindow?.standardWindowButton(button)?.isHidden = false
+            }
+        }
+        .onContinuousHover { phase in
+            switch phase {
+            case .active: revealControls()
+            case .ended: scheduleAutoHide()
+            }
+        }
+        // Paused: the controls stay. Playing again: they fade out after the usual delay.
+        .onChange(of: controller.isPaused) { _, _ in revealControls() }
         .onKeyPress(.space) {
             controller.togglePlayPause()
+            revealControls()
             return .handled
         }
         .onKeyPress(.escape) {
@@ -556,6 +589,29 @@ struct ExpandedMusicPlayerView: View {
                 withAnimation(Theme.Motion.page) { model.isMusicPlayerExpanded = false }
             }
             return .handled
+        }
+    }
+
+    private func revealControls() {
+        NSCursor.unhide()
+        withAnimation(Theme.Motion.controls) { isControlsVisible = true }
+        scheduleAutoHide()
+    }
+
+    /// Same rule as the video player (`ControlsVisibility`): never while paused, hovered or a menu is open.
+    private func scheduleAutoHide() {
+        autoHideTask?.cancel()
+        autoHideTask = Task {
+            try? await Task.sleep(for: Theme.Motion.controlsHideDelay)
+            guard !Task.isCancelled else { return }
+            let controller = model.musicController
+            if ControlsVisibility.canHide(
+                isPaused: controller.isPaused, infoSheetOpen: controller.showInfoSheet,
+                overlayHovered: isOverlayHovered, scrubbing: controller.isScrubbing, menuOpen: isPopoverOpen
+            ) {
+                withAnimation(Theme.Motion.controls) { isControlsVisible = false }
+                NSCursor.setHiddenUntilMouseMoves(true)
+            }
         }
     }
 

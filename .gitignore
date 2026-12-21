@@ -15,3 +15,4 @@ DerivedData/
 
 # Internal notes and reports (kept locally, never published)
 private/
+webos/dev-params.json

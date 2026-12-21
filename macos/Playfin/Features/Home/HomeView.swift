@@ -24,7 +24,7 @@ struct HomeView: View {
                 ScrollView {
                     // Not lazy (a few rows of at most ~20 cards): the prefetch of a LazyVStack never settled
                     // here during playback and froze the app (two `sample`s of the frozen app).
-                    VStack(alignment: .leading, spacing: 30) {
+                    VStack(alignment: .leading, spacing: 28) {
                         if model.heroMovies.isEmpty {
                             // The first titles of the banner are on their way: their place is kept.
                             Color.clear.containerRelativeFrame(.vertical) { height, _ in HeroBanner.height(in: height) }
@@ -36,11 +36,10 @@ struct HomeView: View {
                             // The banner runs under the sidebar; the rows stay beside it.
                             .padding(.leading, margins.leading)
                     }
-                    .padding(.bottom, 40)
+                    .padding(.bottom, 48)
                 }
-                // From the top edge and the left edge of the window, like the Apple TV app: the banner runs under
-                // the sidebar, and its height is worked out from the whole window.
-                .ignoresSafeArea(edges: [.top, .leading])
+                // Full-bleed edge-to-edge under the floating Liquid Glass navigation pill.
+                .ignoresSafeArea(edges: [.top, .leading, .trailing])
             }
         }
         .background(Theme.Colors.background)
@@ -59,18 +58,11 @@ struct HomeView: View {
         }
     }
 
-    /// The rows under the banner.
+    /// The rows under the banner: Continue watching, then Recently added per library.
     private var rows: some View {
-        VStack(alignment: .leading, spacing: 30) {
+        VStack(alignment: .leading, spacing: 28) {
             if !model.resume.isEmpty {
                 continueRow("Continue watching", items: model.resume)
-            }
-            if !model.nextUp.isEmpty {
-                continueRow("Up next", items: model.nextUp)
-            }
-            if !model.favorites.isEmpty {
-                // Like the other rows: at most ~20 cards (this stack is not lazy). All of them are under Favourites.
-                posterRow("Favourites", items: Array(model.favorites.prefix(20)))
             }
             if model.latestByLibrary.isEmpty {
                 if !model.latest.isEmpty { posterRow("Recently added", items: model.latest, opensSeries: true) }
@@ -100,7 +92,7 @@ struct HomeView: View {
             ForEach(items, id: \.id) { movie in
                 RouteLink(value: Route.movie(opensSeries ? movie.seriesPageId : movie.id)) {
                     ShelfCard(base: Theme.Layout.posterWidth) {
-                        PosterCard(movie: movie, imageHeight: 450, aspectRatio: ratio).frame(width: $0)
+                        PosterCard(movie: movie, imageHeight: 600, aspectRatio: ratio).frame(width: $0)
                     }
                 }
                 .buttonStyle(CardButtonStyle())
@@ -109,10 +101,10 @@ struct HomeView: View {
     }
 }
 
-/// A row that scrolls horizontally, with its title and arrows. A mouse wheel makes it
+/// A row that scrolls horizontally, with an optional title and arrows. A mouse wheel makes it
 /// scroll sideways.
 struct Shelf<Content: View>: View {
-    let title: String
+    var title: String?
     var horizontalPadding: CGFloat = Theme.Spacing.screenMargin
     var titleColor: Color = .primary
     /// Lazy only for cards of a fixed size (episodes: a season can hold hundreds). A lazy row takes the
@@ -136,21 +128,23 @@ struct Shelf<Content: View>: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(title).font(Theme.Typography.section).foregroundStyle(titleColor).lineLimit(1)
-                Spacer()
-                HStack(spacing: 6) {
-                    arrowButton(systemName: "chevron.left", enabled: scroller.canScrollBack, help: "Previous") {
-                        scroller.scroll(by: -1)
+        VStack(alignment: .leading, spacing: 4) {
+            if let title {
+                HStack {
+                    Text(title).font(Theme.Typography.section).foregroundStyle(titleColor).lineLimit(1)
+                    Spacer()
+                    HStack(spacing: 6) {
+                        arrowButton(systemName: "chevron.left", enabled: scroller.canScrollBack, help: "Previous") {
+                            scroller.scroll(by: -1)
+                        }
+                        arrowButton(systemName: "chevron.right", enabled: scroller.canScrollForward, help: "Next") {
+                            scroller.scroll(by: 1)
+                        }
                     }
-                    arrowButton(systemName: "chevron.right", enabled: scroller.canScrollForward, help: "Next") {
-                        scroller.scroll(by: 1)
-                    }
+                    .opacity(scroller.canScrollBack || scroller.canScrollForward ? 1 : 0)
                 }
-                .opacity(scroller.canScrollBack || scroller.canScrollForward ? 1 : 0)
+                .padding(.horizontal, horizontalPadding)
             }
-            .padding(.horizontal, horizontalPadding)
 
             ScrollView(.horizontal, showsIndicators: false) {
                 Group {
@@ -160,11 +154,11 @@ struct Shelf<Content: View>: View {
                         HStack(alignment: .top, spacing: Self.spacing) { content }
                     }
                 }
-                    .environment(\.shelfCardWidth, fit?.cardWidth)
-                    .padding(.horizontal, horizontalPadding)
-                    // Room for the hover zoom, otherwise the row clips it.
-                    .padding(.vertical, 12)
-                    .background(ScrollViewFinder(scroller: scroller))
+                .environment(\.shelfCardWidth, fit?.cardWidth)
+                .padding(.horizontal, horizontalPadding)
+                // Room for the hover zoom, otherwise the row clips it.
+                .padding(.vertical, 10)
+                .background(ScrollViewFinder(scroller: scroller))
             }
         }
         .background(GeometryReader { geo in
@@ -179,14 +173,18 @@ struct Shelf<Content: View>: View {
     private func arrowButton(systemName: String, enabled: Bool, help: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: systemName)
-                .font(.system(size: 12, weight: .bold))
+                .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(titleColor)
-                .frame(width: 26, height: 26)
-                .background(Circle().fill(titleColor.opacity(0.12)))
+                .frame(width: 28, height: 28)
+                .background(
+                    Circle()
+                        .fill(Theme.Colors.surface)
+                        .overlay(Circle().strokeBorder(Theme.Colors.hairline, lineWidth: 0.7))
+                )
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
-        .opacity(enabled ? 1 : 0.35)
+        .opacity(enabled ? 1 : 0.28)
         .help(help)
         .accessibilityLabel(help)
     }
@@ -397,8 +395,8 @@ struct HeroBanner: View {
     private func backdropURL(_ movie: Movie) -> URL? { model.imageURL(movie, .backdrop, height: 1440) }
     @Environment(\.scenePhase) private var scenePhase
 
-    /// About 70 % of the window, never under 400 pt: the image fills most of the screen, the first row shows below.
-    static func height(in windowHeight: CGFloat) -> CGFloat { max(400, windowHeight * 0.7) }
+    /// About 56 % of the window, never under 380 pt: balanced Apple TV hero with Continue watching clearly framed below.
+    static func height(in windowHeight: CGFloat) -> CGFloat { max(380, windowHeight * 0.56) }
 
     private var current: Movie { movies[min(index, movies.count - 1)] }
     private var movieIds: [String] { movies.map(\.id) }
@@ -445,65 +443,54 @@ struct HeroBanner: View {
                 .transition(.opacity)
             }
             .clipped()
-            // Gradient downwards to the app background (no seam with the rows)
+            // Clean bottom-only fade into the page background: keeps the top, left, center and right
+            // of the backdrop bright and vivid while blending smoothly into the shelves below.
             .overlay {
                 LinearGradient(
                     stops: [
-                        .init(color: .clear, location: 0.35),
-                        .init(color: Theme.Colors.background.opacity(0.75), location: 0.78),
+                        .init(color: .clear, location: 0.48),
+                        .init(color: Theme.Colors.background.opacity(0.68), location: 0.80),
                         .init(color: Theme.Colors.background, location: 1)
                     ],
                     startPoint: .top, endPoint: .bottom
                 )
             }
-            // Gradient on the left: the text stays readable on a light image
-            .overlay {
-                LinearGradient(
-                    stops: [
-                        .init(color: Theme.Colors.background.opacity(0.85), location: 0),
-                        .init(color: Theme.Colors.background.opacity(0.35), location: 0.45),
-                        .init(color: .clear, location: 0.75)
-                    ],
-                    startPoint: .leading, endPoint: .trailing
-                )
-            }
             .overlay(alignment: .bottomLeading) {
-                VStack(alignment: .leading, spacing: 12) {
-                    MovieLogoOrTitle(movie: movie, logoOwnerIsSeries: true, maxLogoHeight: 120, titleFont: Theme.Typography.hero)
+                VStack(alignment: .leading, spacing: 10) {
+                    MovieLogoOrTitle(movie: movie, logoOwnerIsSeries: true, maxLogoHeight: 110, titleFont: Theme.Typography.hero)
                         .frame(maxWidth: 520, alignment: .leading)
                     if let subtitle = movie.episodeSubtitle {
-                        Text(subtitle).font(.title3.weight(.semibold)).foregroundStyle(Theme.Colors.textSecondary).lineLimit(1)
+                        Text(subtitle)
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(Theme.Colors.textSecondary)
+                            .lineLimit(1)
                     }
-                    Text(movie.infoLine).font(.callout).foregroundStyle(Theme.Colors.textSecondary).lineLimit(1)
-                    if let overview = movie.overview, !overview.isEmpty {
-                        Text(overview)
-                            .font(.body)
-                            .foregroundStyle(Theme.Colors.textPrimary.opacity(0.9))
-                            .lineLimit(2)
-                            .frame(maxWidth: 620, alignment: .leading)
-                    }
+                    Text(heroMetadataLine(for: movie))
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                        .lineLimit(1)
                     HStack(spacing: 12) {
                         PlayButton(title: movie.resumeSeconds > 0 ? "Resume" : "Play") {
                             model.play(movie, fromStart: false)
                         }
                         RouteLink(value: Route.movie(movie.id)) {
-                            Label("Details", systemImage: "info.circle")
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 22)
-                                .padding(.vertical, 11)
-                                .background(Capsule().fill(Color.white.opacity(0.18)))
-                                .overlay(Capsule().strokeBorder(Color.white.opacity(0.3), lineWidth: 1))
+                            Image(systemName: "info")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(Theme.Colors.textPrimary)
+                                .frame(width: 39, height: 39)
+                                .background(CinemaGlassCircle(borderOpacity: 0.28))
+                                .contentShape(Circle())
                         }
                         .buttonStyle(PressableButtonStyle())
+                        .help("Details")
+                        .accessibilityLabel("Details")
                     }
-                    .padding(.top, 4)
+                    .padding(.top, 8)
                 }
-                .foregroundStyle(.white)
+                .foregroundStyle(Theme.Colors.textPrimary)
                 .padding(.horizontal, Theme.Spacing.screenMargin)
-                // The image runs under the sidebar, the text stays beside it.
                 .padding(.leading, margins.leading)
-                .padding(.bottom, 28)
+                .padding(.bottom, 32)
                 .id(movie.id)
                 .transition(.opacity)
             }
@@ -515,7 +502,7 @@ struct HeroBanner: View {
                                 withAnimation(Theme.Motion.hero) { index = i }
                             } label: {
                                 Capsule()
-                                    .fill(i == index ? Color.white : Color.white.opacity(0.35))
+                                    .fill(i == index ? Theme.Colors.accent : Theme.Colors.textTertiary)
                                     .frame(width: i == index ? 18 : 7, height: 7)
                                     .frame(width: 24, height: 20)
                                     .contentShape(Rectangle())
@@ -571,6 +558,16 @@ struct HeroBanner: View {
                 }
             }
     }
+
+    /// Clean understated hero metadata: year · duration · resolution (no container or star noise).
+    private func heroMetadataLine(for movie: Movie) -> String {
+        let parts = [
+            movie.productionYear.map(String.init),
+            movie.formattedDuration,
+            movie.resolutionBadge
+        ].compactMap { $0 }.filter { !$0.isEmpty }
+        return parts.isEmpty ? movie.infoLine : parts.joined(separator: " · ")
+    }
 }
 
 /// 16:9 "Continue" / "Up next" card: thumbnail, progress, remaining time.
@@ -581,38 +578,66 @@ struct ContinueCard: View {
     @State private var isHovered = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
             ZStack {
                 AsyncArtwork(
                     url: movie.itemType == "Episode"
-                        ? model.episodeThumbnailURL(movie, height: 400)
-                        : model.imageURL(movie, .backdrop, height: 400),
+                        ? model.episodeThumbnailURL(movie, height: 540)
+                        : model.imageURL(movie, .backdrop, height: 540),
                     blurHash: movie.backdropBlurHash,
                     targetBlurHashSize: CGSize(width: 48, height: 27),
                     contentMode: .fill
                 )
                 .frame(width: width, height: width * 9 / 16)
-                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card))
-
+                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
+                        .strokeBorder(
+                            isHovered ? Theme.Colors.accent.opacity(0.72) : Theme.Colors.hairline,
+                            lineWidth: isHovered ? 1.5 : 0.6
+                        )
+                )
+            }
+            .opacity(model.isServerUnreachable && !model.downloads.downloadedIds.contains(movie.id) ? 0.5 : 1.0)
+            .overlay(alignment: .bottomTrailing) {
                 if isHovered {
-                    Color.black.opacity(0.3)
-                        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card))
-                    PlayOverlayButton(item: movie, size: 40)
+                    PlayOverlayButton(item: movie, size: 36)
+                        .padding(12)
+                        .transition(.opacity.combined(with: .scale(scale: 0.9)))
                 }
             }
-            .opacity(model.isServerUnreachable && !model.downloads.downloadedIds.contains(movie.id) ? 0.55 : 1.0)
             .overlay(alignment: .bottom) {
                 if let fraction = movie.playbackFraction {
-                    ProgressBar(fraction: fraction).padding(8)
+                    ZStack(alignment: .bottom) {
+                        LinearGradient(
+                            colors: [.clear, Color.black.opacity(0.6)],
+                            startPoint: .top, endPoint: .bottom
+                        )
+                        .frame(height: 30)
+                        ProgressBar(fraction: fraction)
+                            .padding(.horizontal, 12)
+                            .padding(.bottom, 10)
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+                    .allowsHitTesting(false)
                 }
             }
-            .overlay(alignment: .topLeading) { DownloadedBadge(itemId: movie.id).padding(6) }
-            .scaleEffect(isHovered ? 1.03 : 1)
+            .overlay(alignment: .topLeading) { DownloadedBadge(itemId: movie.id).padding(8) }
+            .scaleEffect(isHovered ? 1.025 : 1)
             .animation(Theme.Motion.hover, value: isHovered)
 
-            Text(movie.displayTitle).font(.headline).lineLimit(1)
-            Text(movie.episodeSubtitle ?? movie.remainingText ?? " ")
-                .font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(movie.displayTitle)
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(Theme.Colors.textPrimary)
+                    .lineLimit(1)
+                if let episode = movie.episodeSubtitle {
+                    Text(episode)
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                        .lineLimit(1)
+                }
+            }
         }
         .frame(width: width, alignment: .leading)
         .contentShape(Rectangle())

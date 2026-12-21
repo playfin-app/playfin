@@ -6,6 +6,8 @@ import AppKit
 struct SettingsView: View {
     var body: some View {
         TabView {
+            GeneralSettingsTab()
+                .tabItem { Label("Appearance", systemImage: "paintbrush") }
             ProfilesSettingsTab()
                 .tabItem { Label("Profiles", systemImage: "person.2") }
             PlaybackSettingsTab()
@@ -22,6 +24,98 @@ struct SettingsView: View {
                 .tabItem { Label("About", systemImage: "info.circle") }
         }
         .frame(width: 720, height: 620)
+    }
+}
+
+// MARK: - Appearance
+
+struct GeneralSettingsTab: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        Form {
+            Section {
+                HStack(spacing: 16) {
+                    ForEach(AppTheme.allCases) { theme in
+                        themeCard(theme)
+                    }
+                }
+                .padding(.vertical, 6)
+            } header: {
+                Text("Interface theme")
+            } footer: {
+                Text("Switches browsing, libraries, details, and settings immediately. The video and audio player stays dark for viewing comfort.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private func themeCard(_ theme: AppTheme) -> some View {
+        let isSelected = model.appTheme == theme
+        return Button {
+            model.appTheme = theme
+        } label: {
+            VStack(spacing: 10) {
+                themePreview(theme)
+                    .frame(height: 76)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(
+                                isSelected ? Theme.Colors.accent : Theme.Colors.hairline,
+                                lineWidth: isSelected ? 2 : 1
+                            )
+                    )
+                HStack(spacing: 5) {
+                    Image(systemName: theme.systemImage)
+                        .font(.system(size: 11, weight: .semibold))
+                    Text(theme.label)
+                        .font(.system(size: 13, weight: isSelected ? .semibold : .regular))
+                }
+                .foregroundStyle(isSelected ? Theme.Colors.textPrimary : Theme.Colors.textSecondary)
+            }
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    @ViewBuilder
+    private func themePreview(_ theme: AppTheme) -> some View {
+        switch theme {
+        case .dark:
+            miniPreviewCanvas(isLight: false)
+        case .light:
+            miniPreviewCanvas(isLight: true)
+        case .system:
+            HStack(spacing: 0) {
+                miniPreviewCanvas(isLight: true)
+                miniPreviewCanvas(isLight: false)
+            }
+        }
+    }
+
+    private func miniPreviewCanvas(isLight: Bool) -> some View {
+        ZStack(alignment: .top) {
+            (isLight ? Color(red: 0.95, green: 0.95, blue: 0.97) : Color(red: 0.05, green: 0.05, blue: 0.07))
+            VStack(spacing: 8) {
+                Capsule()
+                    .fill(isLight ? Color.black.opacity(0.12) : Color.white.opacity(0.18))
+                    .frame(width: 58, height: 10)
+                    .padding(.top, 10)
+                HStack(spacing: 6) {
+                    ForEach(0..<3, id: \.self) { _ in
+                        RoundedRectangle(cornerRadius: 4)
+                            .fill(isLight ? Color.black.opacity(0.10) : Color.white.opacity(0.14))
+                            .frame(height: 36)
+                    }
+                }
+                .padding(.horizontal, 12)
+            }
+        }
     }
 }
 

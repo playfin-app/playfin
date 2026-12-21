@@ -14,10 +14,10 @@ struct DetailRatingsRow: View {
                         .foregroundStyle(Theme.Colors.rating)
                     Text(String(format: "%.1f", score))
                         .font(.caption.bold())
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Theme.Colors.textPrimary)
                     Text("/10")
                         .font(.caption2)
-                        .foregroundStyle(.white.opacity(0.5))
+                        .foregroundStyle(Theme.Colors.textTertiary)
                 }
             }
 
@@ -26,13 +26,13 @@ struct DetailRatingsRow: View {
                 HStack(spacing: 8) {
                     Text("ROTTEN TOMATOES")
                         .font(.caption.bold())
-                        .foregroundStyle(.white.opacity(0.65))
+                        .foregroundStyle(Theme.Colors.textSecondary)
 
                     HStack(spacing: 3) {
                         Text("🍅")
                         Text("\(Int(critic))%")
                             .font(.caption.bold())
-                            .foregroundStyle(.white)
+                            .foregroundStyle(Theme.Colors.textPrimary)
                     }
                 }
             }
@@ -49,7 +49,7 @@ struct CastCrewSection: View {
             VStack(alignment: .leading, spacing: 14) {
                 Text("Cast & Crew")
                     .font(Theme.Typography.section)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Theme.Colors.textPrimary)
 
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: 22) {
@@ -75,26 +75,26 @@ private struct CastAvatar: View {
             VStack(spacing: 8) {
                 AsyncArtwork(url: person.id.flatMap { model.personImageURL($0, height: 240) }, contentMode: .fill) {
                     Circle()
-                        .fill(Color.white.opacity(0.1))
-                        .overlay(Image(systemName: "person.fill").font(.title3).foregroundStyle(.white.opacity(0.4)))
+                        .fill(Theme.Colors.surface)
+                        .overlay(Image(systemName: "person.fill").font(.title2).foregroundStyle(Theme.Colors.textTertiary))
                 }
-                .frame(width: 74, height: 74)
+                .frame(width: 100, height: 100)
                 .clipShape(Circle())
-                .overlay(Circle().stroke(.white.opacity(0.2), lineWidth: 1))
+                .overlay(Circle().strokeBorder(Theme.Colors.hairline, lineWidth: 0.8))
 
-                VStack(spacing: 2) {
+                VStack(spacing: 3) {
                     Text(person.name)
-                        .font(.caption.bold())
-                        .foregroundStyle(.white)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.Colors.textPrimary)
                         .lineLimit(1)
                     if let role = person.role, !role.isEmpty {
                         Text(role)
-                            .font(.caption2)
-                            .foregroundStyle(.white.opacity(0.6))
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(Theme.Colors.textSecondary)
                             .lineLimit(1)
                     }
                 }
-                .frame(width: 85)
+                .frame(width: 124)
             }
             .contentShape(Rectangle())
         }
@@ -107,7 +107,7 @@ private struct CastAvatar: View {
 /// Small round button of the detail pages (watched / unwatched, restart…).
 struct DetailCircleButton: View {
     let systemName: String
-    var tint: Color = .white
+    var tint: Color = Theme.Colors.textPrimary
     /// Short word under the circle ("Audio", "Download"…): what the icon does, without hovering it.
     var caption: String?
     let help: String
@@ -116,25 +116,31 @@ struct DetailCircleButton: View {
     static let diameter: CGFloat = 42
 
     var body: some View {
+        let isCustomTint = tint != Theme.Colors.textPrimary && tint != .white
         Button(action: action) {
-            VStack(spacing: 5) {
+            VStack(spacing: 6) {
                 Image(systemName: systemName)
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(tint)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(tint == .white ? Theme.Colors.textPrimary : tint)
                     .frame(width: Self.diameter, height: Self.diameter)
-                    .background(Circle().fill(tint == .white ? Color.white.opacity(0.18) : tint.opacity(0.2)))
-                    .overlay(Circle().stroke(tint == .white ? Color.white.opacity(0.35) : tint.opacity(0.6), lineWidth: 1))
+                    .background(
+                        CinemaGlassCircle(
+                            tint: isCustomTint ? tint.opacity(0.24) : nil,
+                            borderOpacity: isCustomTint ? 0.55 : 0.30,
+                            shadowRadius: 8
+                        )
+                    )
                 if let caption {
                     Text(caption)
-                        .font(.caption2.weight(.medium))
-                        .foregroundStyle(.white.opacity(0.75))
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Theme.Colors.textSecondary)
                         .lineLimit(1)
                         .fixedSize()
                 }
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableButtonStyle())
         .help(help)
         .accessibilityLabel(help)
         // Lined up by the centre of the circle (not of circle + word): level with the Play button.
@@ -151,6 +157,7 @@ extension Person {
 /// horizontal gradient that darkens the left so the text stays readable on any image.
 struct DetailBackdrop: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.colorScheme) private var colorScheme
     let item: Movie
 
     var body: some View {
@@ -166,12 +173,21 @@ struct DetailBackdrop: View {
             }
             .frame(maxWidth: .infinity)
             .clipped()
+            .overlay(alignment: .top) {
+                if colorScheme == .dark {
+                    LinearGradient(
+                        colors: [Color.black.opacity(0.32), .clear],
+                        startPoint: .top, endPoint: .bottom
+                    )
+                    .frame(height: 100)
+                }
+            }
             .overlay {
                 LinearGradient(
                     stops: [
                         .init(color: .clear, location: 0.0),
-                        .init(color: Theme.Colors.background.opacity(0.25), location: 0.4),
-                        .init(color: Theme.Colors.background.opacity(0.8), location: 0.72),
+                        .init(color: Theme.Colors.background.opacity(0.28), location: 0.38),
+                        .init(color: Theme.Colors.background.opacity(0.84), location: 0.72),
                         .init(color: Theme.Colors.background, location: 1.0)
                     ],
                     startPoint: .top, endPoint: .bottom
@@ -205,7 +221,7 @@ struct ExpandableOverview: View {
             Text(text)
                 .font(.body)
                 .lineSpacing(4)
-                .foregroundStyle(.white.opacity(0.9))
+                .foregroundStyle(Theme.Colors.textPrimary.opacity(0.9))
                 .lineLimit(isExpanded ? nil : lineLimit)
                 .frame(maxWidth: maxWidth, alignment: .leading)
             if text.count > 260 {
@@ -214,7 +230,7 @@ struct ExpandableOverview: View {
                 }
                 .buttonStyle(.plain)
                 .font(.callout.weight(.semibold))
-                .foregroundStyle(Theme.Colors.accent)
+                .foregroundStyle(Theme.Colors.textPrimary)
             }
         }
     }
@@ -223,18 +239,19 @@ struct ExpandableOverview: View {
 /// Thin-bordered pill ("1080p FHD", "Direct play"…) of the Movie · Genre · Rating row.
 struct FormatBadge: View {
     let text: String
-    var tint: Color = .white
+    var tint: Color = Theme.Colors.textPrimary
     var help: String?
 
     var body: some View {
         Text(text)
-            .font(.system(size: 11, weight: .bold))
-            .foregroundStyle(tint.opacity(0.9))
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(tint.opacity(0.88))
             .lineLimit(1)
             .fixedSize()
-            .padding(.horizontal, 5)
+            .padding(.horizontal, 6)
             .padding(.vertical, 2)
-            .overlay(RoundedRectangle(cornerRadius: 3).stroke(tint.opacity(0.6), lineWidth: 1))
+            .background(RoundedRectangle(cornerRadius: 4).fill(tint.opacity(0.08)))
+            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(tint.opacity(0.24), lineWidth: 0.8))
             .help(help ?? "")
     }
 }
@@ -273,14 +290,14 @@ struct DetailInfoLine: View {
                 // Something to know (Dolby Vision profile 5, AV1…) even when the file plays directly.
                 if support.directPlay, !support.notes.isEmpty {
                     Image(systemName: "info.circle")
-                        .foregroundStyle(.white.opacity(0.7))
+                        .foregroundStyle(Theme.Colors.textSecondary)
                         .help(support.notes.joined(separator: "\n"))
                         .accessibilityLabel(support.notes.joined(separator: ". "))
                 }
             }
         }
         .font(.callout)
-        .foregroundStyle(.white.opacity(0.85))
+        .foregroundStyle(Theme.Colors.textSecondary)
         .lineLimit(1)
         .task(id: fileItemId) {
             info = nil
@@ -289,26 +306,39 @@ struct DetailInfoLine: View {
         }
     }
 
-    private var separator: some View { Text("·").foregroundStyle(.white.opacity(0.5)) }
+    private var separator: some View { Text("·").foregroundStyle(Theme.Colors.textTertiary) }
 }
 
-/// "Directed by … / Starring …", right-aligned at the right edge of the page, level with the buttons (Plex).
+/// "Directed by … / Starring …", right-aligned at the right edge of the page, level with the buttons.
 struct DetailCredits: View {
     let item: Movie
 
     var body: some View {
-        VStack(alignment: .trailing, spacing: 4) {
+        VStack(alignment: .trailing, spacing: 8) {
             if let directors = item.directorsText {
-                Text("Directed by \(directors)").lineLimit(1)
-            }
-            if let actors = item.starringText {
-                Text("Starring \(actors)").lineLimit(2)
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text("Directed by")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(Theme.Colors.textTertiary)
+                    Text(directors)
+                        .font(.system(size: 13.5, weight: .medium))
+                        .foregroundStyle(Theme.Colors.textPrimary)
+                        .lineLimit(1)
+                }
+            } else if let actors = item.starringText {
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text("Starring")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(Theme.Colors.textTertiary)
+                    Text(actors)
+                        .font(.system(size: 13.5, weight: .medium))
+                        .foregroundStyle(Theme.Colors.textPrimary)
+                        .lineLimit(2)
+                }
             }
         }
-        .font(.callout)
-        .foregroundStyle(.white.opacity(0.85))
         .multilineTextAlignment(.trailing)
-        .frame(maxWidth: 380, alignment: .trailing)
+        .frame(maxWidth: 320, alignment: .trailing)
     }
 }
 
@@ -359,7 +389,7 @@ struct DetailTrackButtons: View {
     var body: some View {
         HStack(spacing: 14) {
             DetailCircleButton(
-                systemName: "waveform", tint: selection.audioId != nil ? Theme.Colors.accent : .white,
+                systemName: "waveform", tint: selection.audioId != nil ? Theme.Colors.accent : Theme.Colors.textPrimary,
                 caption: "Audio", help: "Audio track"
             ) { toggle(.audio) }
             .disabled(audioTracks.isEmpty)
@@ -372,12 +402,11 @@ struct DetailTrackButtons: View {
                     },
                     onDisable: nil
                 )
-                .environment(\.colorScheme, .dark)
             }
 
             DetailCircleButton(
                 systemName: selection.subtitleId != nil ? "captions.bubble.fill" : "captions.bubble",
-                tint: selection.subtitleId != nil || selection.subtitlesOff ? Theme.Colors.accent : .white,
+                tint: selection.subtitleId != nil || selection.subtitlesOff ? Theme.Colors.accent : Theme.Colors.textPrimary,
                 caption: "Subtitles", help: "Subtitles"
             ) { toggle(.subtitles) }
             .disabled(subtitleTracks.isEmpty)
@@ -394,7 +423,6 @@ struct DetailTrackButtons: View {
                         openKind = nil
                     }
                 )
-                .environment(\.colorScheme, .dark)
             }
         }
         // A stack is lined up by its middle: by the circles here (not circles + words), like a single button.
@@ -466,16 +494,18 @@ struct DetailAboutSection: View {
     @ViewBuilder
     private func content(_ columns: [AboutColumn]) -> some View {
         VStack(alignment: .leading, spacing: 14) {
+            Divider().overlay(Theme.Colors.hairline)
+
             Button {
                 withAnimation(Theme.Motion.standard) { isExpanded.toggle() }
             } label: {
-                HStack(spacing: 8) {
+                HStack(spacing: 6) {
                     Text("About")
-                        .font(Theme.Typography.section)
-                        .foregroundStyle(.white)
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(Theme.Colors.textSecondary)
                     Image(systemName: "chevron.right")
-                        .font(.callout.weight(.bold))
-                        .foregroundStyle(.white.opacity(0.7))
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Theme.Colors.textTertiary)
                         .rotationEffect(.degrees(isExpanded ? 90 : 0))
                 }
                 .contentShape(Rectangle())
@@ -490,11 +520,11 @@ struct DetailAboutSection: View {
                         VStack(alignment: .leading, spacing: 8) {
                             Text(column.title.uppercased())
                                 .font(.caption.weight(.semibold))
-                                .foregroundStyle(.white.opacity(0.5))
+                                .foregroundStyle(Theme.Colors.textTertiary)
                             ForEach(column.rows, id: \.label) { row in
                                 VStack(alignment: .leading, spacing: 1) {
-                                    Text(row.label).font(.caption).foregroundStyle(.white.opacity(0.55))
-                                    Text(row.value).font(.subheadline).foregroundStyle(.white.opacity(0.9)).lineLimit(2)
+                                    Text(row.label).font(.caption).foregroundStyle(Theme.Colors.textSecondary)
+                                    Text(row.value).font(.subheadline).foregroundStyle(Theme.Colors.textPrimary).lineLimit(2)
                                 }
                             }
                         }

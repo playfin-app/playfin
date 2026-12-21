@@ -69,6 +69,7 @@ struct SearchView: View {
             }
         }
         .background(Theme.Colors.background)
+        .background(alignment: .top) { CinemaAmbientTopWash() }
         .task { await model.loadMoviesIfNeeded() }
         .task(id: trimmedQuery) {
             let key = trimmedQuery
@@ -104,17 +105,20 @@ struct SearchView: View {
     private var searchBar: some View {
         HStack(spacing: 12) {
             Image(systemName: "magnifyingglass")
-                .font(.title3)
-                .foregroundStyle(.secondary)
-            TextField("Search for a movie, a series, an audiobook…", text: $query)
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(Theme.Colors.textSecondary)
+            TextField("Search movies, shows, people…", text: $query)
                 .textFieldStyle(.plain)
-                .font(.title3)
+                .font(.system(size: 17, weight: .regular))
+                .foregroundStyle(Theme.Colors.textPrimary)
                 .focused($fieldFocused)
-                // ⌘F or click on "Search": one can type right away.
+                // ⌘F / ⌘K or click on "Search": one can type right away.
                 .onAppear { fieldFocused = true }
             if !query.isEmpty {
                 Button { query = "" } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 16))
+                        .foregroundStyle(Theme.Colors.textSecondary)
                 }
                 .buttonStyle(.plain)
                 .help("Clear the search")
@@ -124,11 +128,14 @@ struct SearchView: View {
                 ProgressView().controlSize(.small)
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .background(RoundedRectangle(cornerRadius: Theme.Radius.panel).fill(Theme.Colors.surface))
+        .padding(.horizontal, 20)
+        .padding(.vertical, 13)
+        .frame(maxWidth: 540)
+        .background(CinemaGlassCapsule(borderOpacity: 0.28, shadowRadius: 18))
+        .frame(maxWidth: .infinity)
         .padding(.horizontal, Theme.Spacing.screenMargin)
-        .padding(.vertical, 16)
+        .padding(.top, Theme.Spacing.searchBarTopInset)
+        .padding(.bottom, 26)
     }
 
     private var explorationView: some View {
@@ -144,10 +151,15 @@ struct SearchView: View {
                                     model.selectedSection = .movies
                                 } label: {
                                     Text(genre)
-                                        .font(.subheadline.weight(.medium))
+                                        .font(.system(size: 13, weight: .medium))
+                                        .foregroundStyle(Theme.Colors.textPrimary)
                                         .padding(.horizontal, 14)
-                                        .padding(.vertical, 8)
-                                        .background(Capsule().fill(Theme.Colors.surface))
+                                        .padding(.vertical, 7)
+                                        .background(
+                                            Capsule()
+                                                .fill(Theme.Colors.surface)
+                                                .overlay(Capsule().strokeBorder(Theme.Colors.hairline, lineWidth: 0.8))
+                                        )
                                 }
                                 .buttonStyle(PressableButtonStyle())
                             }
@@ -156,10 +168,14 @@ struct SearchView: View {
                     .padding(.horizontal, Theme.Spacing.screenMargin)
                 }
                 if !model.latest.isEmpty {
+                    let recentItems = Array(model.latest.prefix(12))
+                    let ratio = Movie.commonCardAspectRatio(of: recentItems)
                     Shelf(title: "Recently added", cardWidth: Theme.Layout.posterWidth) {
-                        ForEach(model.latest.prefix(12), id: \.id) { movie in
+                        ForEach(recentItems, id: \.id) { movie in
                             RouteLink(value: Route.movie(movie.id)) {
-                                ShelfCard(base: Theme.Layout.posterWidth) { PosterCard(movie: movie).frame(width: $0) }
+                                ShelfCard(base: Theme.Layout.posterWidth) {
+                                    PosterCard(movie: movie, aspectRatio: ratio).frame(width: $0)
+                                }
                             }
                             .buttonStyle(CardButtonStyle())
                         }
@@ -267,7 +283,7 @@ struct OverviewResultRow: View {
         .padding(12)
         .background(
             RoundedRectangle(cornerRadius: 8)
-                .fill(isHovered ? Color.white.opacity(0.06) : Color.clear)
+                .fill(isHovered ? Theme.Colors.surface : Color.clear)
         )
         .contentShape(Rectangle())
         .onHover { isHovered = $0 }

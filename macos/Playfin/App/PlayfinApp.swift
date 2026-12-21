@@ -11,13 +11,13 @@ struct PlayfinApp: App {
             } else {
                 ContentView()
                     .environment(model)
-                    .frame(minWidth: 950, minHeight: 650)
-                    .preferredColorScheme(.dark)
+                    .frame(minWidth: 980, minHeight: 660)
                     .tint(Theme.Colors.accent)
+                    .onAppear { model.applyAppearance() }
             }
         }
+        .windowStyle(.hiddenTitleBar)
         .commands {
-            SidebarCommands()
             CommandGroup(after: .newItem) {
                 Button("Add a server address…") {
                     model.showAddAddress()
@@ -54,7 +54,6 @@ struct PlayfinApp: App {
                 .disabled(model.playback != nil)
 
                 Button("Library") {
-                    // The first movie library (otherwise the first one at all): it is in the sidebar.
                     let library = model.libraries.first { $0.collectionType == "movies" } ?? model.libraries.first
                     model.showSection(library.map { .library($0.id) } ?? .movies)
                 }
@@ -65,6 +64,12 @@ struct PlayfinApp: App {
                     model.showSection(.search)
                 }
                 .keyboardShortcut("f", modifiers: .command)
+                .disabled(model.playback != nil)
+
+                Button("Quick Search") {
+                    model.showSection(.search)
+                }
+                .keyboardShortcut("k", modifiers: .command)
                 .disabled(model.playback != nil)
 
                 Button("Downloads") {
@@ -84,8 +89,8 @@ struct PlayfinApp: App {
         Settings {
             SettingsView()
                 .environment(model)
-                .preferredColorScheme(.dark)
                 .tint(Theme.Colors.accent)
+                .onAppear { model.applyAppearance() }
         }
     }
 }

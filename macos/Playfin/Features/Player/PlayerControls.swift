@@ -1,10 +1,12 @@
 import AppKit
 import SwiftUI
 
-/// Previous / next episode buttons of the player (episodes only).
+/// Previous / next transport buttons (episodes for TV, chapters for audiobooks, tracks for music).
 struct EpisodeNavigation {
     let hasPrevious: Bool
     let hasNext: Bool
+    var previousHelp: String = "Previous episode (P)"
+    var nextHelp: String = "Next episode (N)"
     let onPrevious: () -> Void
     let onNext: () -> Void
 }
@@ -18,8 +20,11 @@ struct PlayerControlsOverlay: View {
     let onClose: () -> Void
     let onToggleFullScreen: () -> Void
     var onToggleMiniPlayer: () -> Void = {}
-    /// Nil for a movie: no episode buttons.
+    /// Nil for a movie: no previous/next buttons.
     var episodeNavigation: EpisodeNavigation?
+    /// Ordered audio tracks shown in the Queue popover for music and multi-part audiobooks.
+    var playbackQueue: [Movie] = []
+    var onSelectQueueItem: (Movie) -> Void = { _ in }
     /// Intro, credits… spotted by the server: shown on the seek bar.
     var segments: [MediaSegment] = []
     @Binding var isOverlayHovered: Bool
@@ -57,60 +62,182 @@ struct PlayerControlsOverlay: View {
     private var header: some View {
         HStack(alignment: .center, spacing: 14) {
             Button(action: onClose) {
-                HStack(spacing: 6) {
-                    Image(systemName: "chevron.left").font(.system(size: 14, weight: .bold))
-                    Text("Close").font(.system(size: 13, weight: .medium))
-                }
-                .foregroundStyle(.white)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .background(GlassCapsule())
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 36, height: 36)
+                    .background(CinemaGlassCircle(borderOpacity: 0.22))
+                    .contentShape(Circle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressableButtonStyle())
             .help("Close the player")
+            .accessibilityLabel("Close the player")
 
             Spacer()
 
             VStack(spacing: 2) {
                 Text(movie.displayTitle)
-                    .font(.system(size: 16, weight: .bold))
+                    .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(.white)
                     .lineLimit(1)
                 if let episode = movie.episodeSubtitle {
-                    Text(episode).font(.caption).foregroundStyle(.white.opacity(0.75)).lineLimit(1)
-                } else if let year = movie.productionYear {
-                    Text(String(year)).font(.caption).foregroundStyle(.white.opacity(0.7))
+                    Text(episode).font(.system(size: 12)).foregroundStyle(.white.opacity(0.68)).lineLimit(1)
+                } else if let meta = headerMetadata {
+                    Text(meta).font(.system(size: 12)).foregroundStyle(.white.opacity(0.68)).lineLimit(1)
                 }
             }
             .shadow(color: .black.opacity(0.6), radius: 6)
 
             Spacer()
 
-            HStack(spacing: 8) {
+            HStack(spacing: 10) {
                 PlayerIconButton(systemImage: "pip.enter", help: "Picture in picture", action: onToggleMiniPlayer)
                 PlayerIconButton(systemImage: "arrow.up.left.and.arrow.down.right", help: "Full screen (F)", action: onToggleFullScreen)
             }
         }
         .padding(.horizontal, 24)
-        // Below the title bar (where the window buttons were), not in it: "Close" and full screen on one line.
-        .padding(.top, 32)
+        .padding(.top, 24)
         .offset(y: isVisible ? 0 : -8)
     }
 
-    // MARK: Panneau bas
+    private var headerMetadata: String? {
+        let parts = [movie.isAudio ? nil : movie.resolutionBadge, movie.productionYear.map(String.init)].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    // MARK: Unified Cinema Pure bottom dock
 
     private var bottomPanel: some View {
-        VStack(alignment: .trailing, spacing: 12) {
-            // Tracks and options: small white circles placed above the panel, on the right; their windows
-            // open upwards.
-            HStack(spacing: 10) {
-                PlayerCircleButton(
+        VStack(spacing: 12) {
+            if let chapter = currentChapterTitle {
+                Text(chapter)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.7))
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            // Seek bar with elapsed and remaining time
+            HStack(spacing: 14) {
+                Text(formatPlayerTime(controller.displayedTime))
+                    .font(.system(size: 12, weight: .medium, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.88))
+                    .frame(width: 58, alignment: .leading)
+                PlayerScrubber(controller: controller, segments: segments)
+                Text("-" + formatPlayerTime(max(0, controller.duration - controller.displayedTime)))
+                    .font(.system(size: 12, weight: .medium, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.88))
+                    .frame(width: 66, alignment: .trailing)
+            }
+
+            // Left: volume · Center: transport · Right: integrated Audio, Subtitles & Options controls
+            ZStack {
+                HStack(spacing: 12) {
+                    volumeControl
+                    Spacer()
+                    if controller.playbackSpeed != 1 {
+                        Text(formatPlaybackSpeed(controller.playbackSpeed))
+                            .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(
+                                Capsule()
+                                    .fill(Color.white.opacity(0.16))
+                                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.22), lineWidth: 0.7))
+                            )
+                    }
+                    rightDockButtons
+                        .onChange(of: openPopover) { _, value in isPopoverOpen = value != nil }
+                }
+
+                HStack(spacing: 22) {
+                    if let nav = episodeNavigation {
+                        transportButton("backward.end.fill", size: 15, help: nav.previousHelp, action: nav.onPrevious)
+                            .disabled(!nav.hasPrevious)
+                            .opacity(nav.hasPrevious ? 1 : 0.32)
+                    }
+                    transportButton(
+                        AppSettings.skipIcon(forward: false, seconds: controller.skipBackSeconds), size: 20,
+                        help: "Skip back \(controller.skipBackSeconds) seconds (←)"
+                    ) { controller.skipBack() }
+
+                    Button {
+                        controller.togglePlayPause()
+                    } label: {
+                        Image(systemName: controller.isPaused ? "play.fill" : "pause.fill")
+                            .font(.system(size: 19, weight: .bold))
+                            .foregroundStyle(.black)
+                            .offset(x: controller.isPaused ? 1 : 0)
+                            .frame(width: 44, height: 44)
+                            .background(Circle().fill(.white))
+                            .shadow(color: .black.opacity(0.3), radius: 8, y: 2)
+                            .contentTransition(.symbolEffect(.replace))
+                    }
+                    .buttonStyle(PressableButtonStyle())
+                    .help(controller.isPaused ? "Play (Space)" : "Pause (Space)")
+                    .accessibilityLabel(controller.isPaused ? "Play" : "Pause")
+
+                    transportButton(
+                        AppSettings.skipIcon(forward: true, seconds: controller.skipForwardSeconds), size: 20,
+                        help: "Skip forward \(controller.skipForwardSeconds) seconds (→)"
+                    ) { controller.skipForward() }
+                    if let nav = episodeNavigation {
+                        transportButton("forward.end.fill", size: 15, help: nav.nextHelp, action: nav.onNext)
+                            .disabled(!nav.hasNext)
+                            .opacity(nav.hasNext ? 1 : 0.32)
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 24)
+        .padding(.vertical, 16)
+        .background(GlassPanel(cornerRadius: 24))
+        // Total dock height: subtitles and the "Next episode" card sit comfortably above it.
+        .background(GeometryReader { geo in
+            Color.clear
+                .onAppear { barHeight = geo.size.height + 28 }
+                .onChange(of: geo.size.height) { _, height in barHeight = height + 28 }
+        })
+        .onHover { isOverlayHovered = $0 }
+        .frame(maxWidth: 820)
+        .padding(.horizontal, 28)
+        .padding(.bottom, 26)
+        .offset(y: isVisible ? 0 : 10)
+    }
+
+    private var rightDockButtons: some View {
+        HStack(spacing: 6) {
+            if movie.isAudio {
+                if movie.isAudioBook || !controller.chapters.isEmpty {
+                    PlayerDockPopoverButton(
+                        systemImage: "list.bullet", help: "Chapters", kind: .chapters, openPopover: $openPopover
+                    ) {
+                        ChaptersPopover(controller: controller, close: { openPopover = nil })
+                    }
+                }
+                if movie.isMusicTrack || playbackQueue.count > 1 {
+                    PlayerDockPopoverButton(
+                        systemImage: "music.note.list", help: "Queue", kind: .queue, openPopover: $openPopover
+                    ) {
+                        QueuePopover(
+                            items: playbackQueue.isEmpty ? [movie] : playbackQueue,
+                            currentItemId: movie.id,
+                            onSelect: { item in
+                                onSelectQueueItem(item)
+                                openPopover = nil
+                            }
+                        )
+                    }
+                }
+            } else {
+                PlayerDockPopoverButton(
                     systemImage: "waveform", help: "Audio track", kind: .audio, openPopover: $openPopover
                 ) {
                     TrackPopover(kind: .audio, groups: controller.audioGroups, isActive: true,
                                  onSelect: { controller.selectAudio(id: $0) }, onDisable: nil)
                 }
-                PlayerCircleButton(
+                PlayerDockPopoverButton(
                     systemImage: controller.selectedSubtitleId != nil ? "captions.bubble.fill" : "captions.bubble",
                     help: "Subtitles", kind: .subtitles, openPopover: $openPopover
                 ) {
@@ -123,100 +250,11 @@ struct PlayerControlsOverlay: View {
                                      controller.showSubtitleSettings = true
                                  })
                 }
-                PlayerCircleButton(systemImage: "ellipsis", help: "Options", kind: .options, openPopover: $openPopover) {
-                    OptionsPopover(controller: controller, close: { openPopover = nil })
-                }
             }
-            .onChange(of: openPopover) { _, value in isPopoverOpen = value != nil }
-
-            VStack(spacing: 10) {
-                if let chapter = currentChapterTitle {
-                    Text(chapter)
-                        .font(.caption)
-                        .foregroundStyle(.white.opacity(0.75))
-                        .lineLimit(1)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-
-            // Seek bar with elapsed and remaining time
-            HStack(spacing: 12) {
-                Text(formatPlayerTime(controller.displayedTime))
-                    .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.9))
-                    .frame(width: 62, alignment: .leading)
-                PlayerScrubber(controller: controller, segments: segments)
-                Text("-" + formatPlayerTime(max(0, controller.duration - controller.displayedTime)))
-                    .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.9))
-                    .frame(width: 70, alignment: .trailing)
-            }
-
-            // Centred transport, volume on the left
-            ZStack {
-                HStack {
-                    volumeControl
-                    Spacer()
-                    if controller.playbackSpeed != 1 {
-                        Text(formatPlaybackSpeed(controller.playbackSpeed))
-                            .font(.caption.bold())
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 8).padding(.vertical, 3)
-                            .background(Capsule().fill(Theme.Colors.accent.opacity(0.8)))
-                    }
-                }
-                HStack(spacing: 26) {
-                    if let episodes = episodeNavigation {
-                        transportButton("backward.end.fill", size: 17, help: "Previous episode (P)", action: episodes.onPrevious)
-                            .disabled(!episodes.hasPrevious)
-                            .opacity(episodes.hasPrevious ? 1 : 0.35)
-                    }
-                    transportButton(
-                        AppSettings.skipIcon(forward: false, seconds: controller.skipBackSeconds), size: 21,
-                        help: "Skip back \(controller.skipBackSeconds) seconds (←)"
-                    ) { controller.skipBack() }
-
-                    Button {
-                        controller.togglePlayPause()
-                    } label: {
-                        Image(systemName: controller.isPaused ? "play.fill" : "pause.fill")
-                            .font(.system(size: 22, weight: .bold))
-                            .foregroundStyle(.black)
-                            .frame(width: 48, height: 48)
-                            .background(Circle().fill(.white))
-                            .contentTransition(.symbolEffect(.replace))
-                    }
-                    .buttonStyle(.plain)
-                    .help(controller.isPaused ? "Play (Space)" : "Pause (Space)")
-                    .accessibilityLabel(controller.isPaused ? "Play" : "Pause")
-
-                    transportButton(
-                        AppSettings.skipIcon(forward: true, seconds: controller.skipForwardSeconds), size: 21,
-                        help: "Skip forward \(controller.skipForwardSeconds) seconds (→)"
-                    ) { controller.skipForward() }
-                    if let episodes = episodeNavigation {
-                        transportButton("forward.end.fill", size: 17, help: "Next episode (N)", action: episodes.onNext)
-                            .disabled(!episodes.hasNext)
-                            .opacity(episodes.hasNext ? 1 : 0.35)
-                    }
-                }
+            PlayerDockPopoverButton(systemImage: "ellipsis", help: "Options", kind: .options, openPopover: $openPopover) {
+                OptionsPopover(controller: controller, isAudio: movie.isAudio, close: { openPopover = nil })
             }
         }
-            .padding(.horizontal, 22)
-            .padding(.top, 14)
-            .padding(.bottom, 14)
-            .background(GlassPanel(cornerRadius: 18))
-        }
-        // Total height (circles included): the subtitles and the "Next episode" card sit above it.
-        .background(GeometryReader { geo in
-            Color.clear
-                .onAppear { barHeight = geo.size.height + 24 }
-                .onChange(of: geo.size.height) { _, height in barHeight = height + 24 }
-        })
-        .onHover { isOverlayHovered = $0 }
-        .frame(maxWidth: 1100)
-        .padding(.horizontal, 24)
-        .padding(.bottom, 24)
-        .offset(y: isVisible ? 0 : 10)
     }
 
     private var currentChapterTitle: String? {
@@ -225,7 +263,7 @@ struct PlayerControlsOverlay: View {
     }
 
     private var volumeControl: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 10) {
             Button {
                 controller.toggleMute()
             } label: {
@@ -233,19 +271,16 @@ struct PlayerControlsOverlay: View {
                     ? "speaker.slash.fill"
                     : (controller.volume < 50 ? "speaker.wave.1.fill" : "speaker.wave.2.fill")
                 Image(systemName: icon)
-                    .font(.system(size: 15))
+                    .font(.system(size: 14, weight: .medium))
                     .foregroundStyle(.white.opacity(0.9))
-                    .frame(width: 22)
+                    .frame(width: 20)
             }
             .buttonStyle(.plain)
             .help("Mute or unmute (M)")
             .accessibilityLabel("Sound")
 
-            Slider(value: $controller.volume, in: 0...100)
-                .frame(width: 90)
-                .controlSize(.small)
-                .tint(.white)
-                .accessibilityLabel("Volume")
+            PlayerVolumeSlider(value: $controller.volume)
+                .frame(width: 84)
         }
     }
 
@@ -265,16 +300,31 @@ struct PlayerControlsOverlay: View {
 
 // MARK: - Tinted glass
 
-/// Frosted-glass panel slightly tinted with black: readable on a light picture as well as a dark one.
+/// Luminous top-lit Liquid Glass panel for the floating player dock and Up Next card.
 struct GlassPanel: View {
-    var cornerRadius: CGFloat = 18
+    var cornerRadius: CGFloat = 24
 
     var body: some View {
-        RoundedRectangle(cornerRadius: cornerRadius)
+        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
             .fill(.ultraThinMaterial)
-            .overlay(RoundedRectangle(cornerRadius: cornerRadius).fill(Color.black.opacity(0.38)))
-            .overlay(RoundedRectangle(cornerRadius: cornerRadius).strokeBorder(Color.white.opacity(0.12), lineWidth: 0.8))
-            .shadow(color: .black.opacity(0.35), radius: 22, y: 8)
+            .overlay(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).fill(
+                    LinearGradient(
+                        colors: [Color.white.opacity(0.10), Color.black.opacity(0.32)],
+                        startPoint: .top, endPoint: .bottom
+                    )
+                )
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).strokeBorder(
+                    LinearGradient(
+                        colors: [Color.white.opacity(0.30), Color.white.opacity(0.10)],
+                        startPoint: .top, endPoint: .bottom
+                    ),
+                    lineWidth: 0.9
+                )
+            )
+            .shadow(color: .black.opacity(0.45), radius: 26, y: 10)
             .environment(\.colorScheme, .dark)
     }
 }
@@ -283,15 +333,58 @@ struct GlassCapsule: View {
     var tint: Color?
 
     var body: some View {
-        Capsule()
-            .fill(.ultraThinMaterial)
-            .overlay(Capsule().fill(tint ?? Color.black.opacity(0.35)))
-            .overlay(Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.6))
-            .environment(\.colorScheme, .dark)
+        CinemaGlassCapsule(tint: tint ?? Color.white.opacity(0.10), borderOpacity: 0.28, shadowRadius: 12)
     }
 }
 
-/// Round player icon (full screen, options, tracks).
+/// Custom monochrome volume slider matching `PlayerScrubber` (thin white bar + crisp white dot).
+struct PlayerVolumeSlider: View {
+    @Binding var value: Double
+    @State private var isHovered = false
+    @State private var isDragging = false
+
+    private let trackHeight: CGFloat = 3
+    private let thumbSize: CGFloat = 11
+
+    var body: some View {
+        GeometryReader { geo in
+            let width = max(geo.size.width, 1)
+            let fraction = min(max(value / 100, 0), 1)
+            let active = isHovered || isDragging
+
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.white.opacity(0.24)).frame(height: trackHeight)
+                Capsule().fill(Color.white).frame(width: width * fraction, height: trackHeight)
+                Circle()
+                    .fill(Color.white)
+                    .frame(width: thumbSize, height: thumbSize)
+                    .shadow(color: .black.opacity(0.4), radius: 3)
+                    .scaleEffect(active ? 1.1 : 0.92)
+                    .animation(Theme.Motion.hover, value: active)
+                    .offset(x: min(max(width * fraction - thumbSize / 2, 0), width - thumbSize))
+                    .transaction { $0.animation = nil }
+            }
+            .frame(height: geo.size.height)
+            .contentShape(Rectangle())
+            .onHover { isHovered = $0 }
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { drag in
+                        isDragging = true
+                        let f = min(max(drag.location.x / width, 0), 1)
+                        value = f * 100
+                    }
+                    .onEnded { _ in isDragging = false }
+            )
+        }
+        .frame(height: 20)
+        .accessibilityElement()
+        .accessibilityLabel("Volume")
+        .accessibilityValue("\(Int(value)) percent")
+    }
+}
+
+/// Round frosted Liquid Glass player icon (PiP, full screen).
 struct PlayerIconLabel: View {
     let systemImage: String
     var isActive = false
@@ -299,15 +392,15 @@ struct PlayerIconLabel: View {
     var body: some View {
         Image(systemName: systemImage)
             .font(.system(size: 14, weight: .semibold))
-            .foregroundStyle(.white)
-            .frame(width: 34, height: 34)
-            .background(
-                Circle()
-                    .fill(.ultraThinMaterial)
-                    .overlay(Circle().fill(isActive ? Theme.Colors.accent.opacity(0.85) : Color.black.opacity(0.35)))
-                    .overlay(Circle().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.6))
-                    .environment(\.colorScheme, .dark)
-            )
+            .foregroundStyle(isActive ? Color.black : Color.white)
+            .frame(width: 36, height: 36)
+            .background {
+                if isActive {
+                    Circle().fill(Color.white)
+                } else {
+                    CinemaGlassCircle(borderOpacity: 0.22)
+                }
+            }
             .contentShape(Circle())
     }
 }
@@ -335,8 +428,8 @@ struct PlayerScrubber: View {
     @State private var hoverX: CGFloat?
     @State private var dragFraction: Double?
 
-    private let trackHeight: CGFloat = 5
-    private let thumbSize: CGFloat = 14
+    private let trackHeight: CGFloat = 3.5
+    private let thumbSize: CGFloat = 13
 
     var body: some View {
         GeometryReader { geo in
@@ -364,9 +457,9 @@ struct PlayerScrubber: View {
                 Circle()
                     .fill(Color.white)
                     .frame(width: thumbSize, height: thumbSize)
-                    .shadow(color: .black.opacity(0.4), radius: 3)
-                    .scaleEffect(isActive ? 1 : 0.5)
-                    .opacity(isActive ? 1 : 0)
+                    .shadow(color: .black.opacity(0.45), radius: 4)
+                    .scaleEffect(isActive ? 1.05 : 0.78)
+                    .opacity(isActive ? 1 : 0.94)
                     // Only the appearance and the size are animated; the position follows the cursor without delay.
                     .animation(Theme.Motion.hover, value: isActive)
                     .offset(x: min(max(width * fraction - thumbSize / 2, 0), width - thumbSize))
@@ -436,11 +529,10 @@ struct PlayerScrubber: View {
 
 // MARK: - Tracks and options (windows that open upwards)
 
-enum PlayerPopoverKind: Hashable { case audio, subtitles, options }
+enum PlayerPopoverKind: Hashable { case audio, subtitles, chapters, queue, options }
 
-/// White circle above the panel; a click opens its window above (more natural than a menu going down,
-/// the button being at the bottom of the screen).
-struct PlayerCircleButton<Content: View>: View {
+/// Monochrome icon button integrated directly inside the bottom glass dock (Audio, Subtitles, Options).
+struct PlayerDockPopoverButton<Content: View>: View {
     let systemImage: String
     let help: String
     let kind: PlayerPopoverKind
@@ -449,17 +541,24 @@ struct PlayerCircleButton<Content: View>: View {
     @State private var isHovered = false
 
     var body: some View {
+        let isOpen = openPopover == kind
         Button {
-            openPopover = openPopover == kind ? nil : kind
+            openPopover = isOpen ? nil : kind
         } label: {
             Image(systemName: systemImage)
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(.black)
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(isOpen ? Color.black : Color.white.opacity(isHovered ? 1 : 0.85))
                 .frame(width: 34, height: 34)
-                .background(Circle().fill(Color.white.opacity(isHovered || openPopover == kind ? 1 : 0.9)))
-                .shadow(color: .black.opacity(0.35), radius: 8, y: 2)
-                .scaleEffect(isHovered ? 1.06 : 1)
+                .background(
+                    Circle().fill(
+                        isOpen
+                            ? Color.white
+                            : (isHovered ? Color.white.opacity(0.14) : Color.clear)
+                    )
+                )
+                .contentShape(Circle())
                 .animation(Theme.Motion.hover, value: isHovered)
+                .animation(Theme.Motion.hover, value: isOpen)
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
@@ -699,45 +798,200 @@ struct SubtitleSettingsSheet: View {
     }
 }
 
-/// Options window: speed, aspect ratio, chapters, information.
-struct OptionsPopover: View {
+/// Dedicated Chapters popover for audiobooks (and any audio file with embedded chapters).
+struct ChaptersPopover: View {
     @Bindable var controller: PlayerController
     let close: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Speed").font(.headline)
-                Picker("Speed", selection: Binding(get: { controller.playbackSpeed }, set: { controller.setSpeed($0) })) {
-                    ForEach(PlaybackSpeeds.all, id: \.self) { Text(formatPlaybackSpeed($0)).tag($0) }
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Chapters")
+                    .font(.headline)
+                    .foregroundStyle(.white)
+                Spacer()
+                if !controller.chapters.isEmpty {
+                    Text("\(controller.chapters.count)")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(Theme.Colors.textSecondary)
                 }
-                .labelsHidden()
-                .pickerStyle(.segmented)
             }
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Picture").font(.headline)
-                // Same presentation as the speed: the active choice is framed.
-                Picker("Aspect ratio", selection: Binding(
-                    get: { controller.isZoomed ? "zoom" : controller.currentAspectRatio },
-                    set: { value in
-                        if value == "zoom" {
-                            if !controller.isZoomed { controller.toggleZoom() }
-                        } else {
-                            controller.setAspectRatio(value)
+            .padding(.horizontal, 10)
+            .padding(.top, 2)
+
+            if controller.chapters.isEmpty {
+                Text("No chapters in this file")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 12)
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(Array(controller.chapters.enumerated()), id: \.element.id) { offset, chapter in
+                            let isCurrent = controller.currentChapterIndex == offset
+                            Button {
+                                controller.jumpToChapter(chapter.index)
+                                close()
+                            } label: {
+                                HStack(spacing: 10) {
+                                    Image(systemName: "speaker.wave.2.fill")
+                                        .font(.system(size: 10, weight: .semibold))
+                                        .foregroundStyle(.white)
+                                        .frame(width: 14)
+                                        .opacity(isCurrent ? 1 : 0)
+                                    Text(chapter.title)
+                                        .font(.system(size: 13, weight: isCurrent ? .semibold : .regular))
+                                        .foregroundStyle(.white)
+                                        .lineLimit(1)
+                                    Spacer(minLength: 8)
+                                    Text(formatPlayerTime(chapter.timeSeconds))
+                                        .font(.system(size: 12, design: .monospaced))
+                                        .foregroundStyle(isCurrent ? .white.opacity(0.9) : .secondary)
+                                }
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 7)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                        .fill(isCurrent ? Color.white.opacity(0.12) : .clear)
+                                )
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
                         }
                     }
-                )) {
-                    Text("Original").tag("-1")
-                    Text("16:9").tag("16:9")
-                    Text("2.35:1").tag("2.35:1")
-                    Text("Fill").tag("zoom")
                 }
-                .labelsHidden()
-                .pickerStyle(.segmented)
+                .frame(maxHeight: 280)
             }
-            if !controller.chapters.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Chapters").font(.headline)
+        }
+        .padding(12)
+        .frame(width: 320)
+    }
+}
+
+/// Queue popover for music albums, playlists, and multi-part audiobooks.
+struct QueuePopover: View {
+    let items: [Movie]
+    let currentItemId: String
+    let onSelect: (Movie) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Queue")
+                    .font(.headline)
+                    .foregroundStyle(.white)
+                Spacer()
+                Text(items.count == 1 ? "1 track" : "\(items.count) tracks")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(Theme.Colors.textSecondary)
+            }
+            .padding(.horizontal, 10)
+            .padding(.top, 2)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                        let isCurrent = item.id == currentItemId
+                        Button {
+                            if !isCurrent { onSelect(item) }
+                        } label: {
+                            HStack(spacing: 10) {
+                                Group {
+                                    if isCurrent {
+                                        Image(systemName: "speaker.wave.2.fill")
+                                            .font(.system(size: 10, weight: .semibold))
+                                            .foregroundStyle(.white)
+                                    } else {
+                                        Text("\(index + 1)")
+                                            .font(.system(size: 11.5, design: .monospaced))
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                                .frame(width: 20, alignment: .center)
+
+                                Text(item.displayTitle)
+                                    .font(.system(size: 13, weight: isCurrent ? .semibold : .regular))
+                                    .foregroundStyle(.white)
+                                    .lineLimit(1)
+
+                                Spacer(minLength: 8)
+
+                                if let duration = Self.trackDuration(item) {
+                                    Text(duration)
+                                        .font(.system(size: 12, design: .monospaced))
+                                        .foregroundStyle(isCurrent ? .white.opacity(0.9) : .secondary)
+                                }
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 7)
+                            .background(
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .fill(isCurrent ? Color.white.opacity(0.12) : .clear)
+                            )
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .frame(maxHeight: 280)
+        }
+        .padding(12)
+        .frame(width: 340)
+    }
+
+    private static func trackDuration(_ item: Movie) -> String? {
+        guard let ticks = item.runTimeTicks, ticks > 0 else { return nil }
+        return formatPlayerTime(Double(ticks) / ticksPerSecond)
+    }
+}
+
+/// Options window: speed, aspect ratio (video only), chapters (video only), and playback information.
+struct OptionsPopover: View {
+    @Bindable var controller: PlayerController
+    var isAudio = false
+    let close: () -> Void
+
+    private static let aspectOptions: [(label: String, value: String)] = [
+        ("Original", "-1"), ("16:9", "16:9"), ("2.35:1", "2.35:1"), ("Fill", "zoom")
+    ]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Speed")
+                    .font(.headline)
+                    .foregroundStyle(.white)
+                PopoverSegmentedBar(
+                    options: PlaybackSpeeds.all.map { (formatPlaybackSpeed($0), $0) },
+                    selection: controller.playbackSpeed,
+                    onSelect: { controller.setSpeed($0) }
+                )
+            }
+            if !isAudio {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Picture")
+                        .font(.headline)
+                        .foregroundStyle(.white)
+                    PopoverSegmentedBar(
+                        options: Self.aspectOptions,
+                        selection: controller.isZoomed ? "zoom" : controller.currentAspectRatio,
+                        onSelect: { value in
+                            if value == "zoom" {
+                                if !controller.isZoomed { controller.toggleZoom() }
+                            } else {
+                                controller.setAspectRatio(value)
+                            }
+                        }
+                    )
+                }
+            }
+            if !isAudio && !controller.chapters.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Chapters")
+                        .font(.headline)
+                        .foregroundStyle(.white)
                     ScrollView {
                         VStack(alignment: .leading, spacing: 2) {
                             ForEach(controller.chapters) { chapter in
@@ -748,10 +1002,13 @@ struct OptionsPopover: View {
                                     HStack {
                                         Text(chapter.title).lineLimit(1)
                                         Spacer()
-                                        Text(formatPlayerTime(chapter.timeSeconds)).monospacedDigit().foregroundStyle(.secondary)
+                                        Text(formatPlayerTime(chapter.timeSeconds))
+                                            .font(.system(size: 12, design: .monospaced))
+                                            .foregroundStyle(.secondary)
                                     }
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 5)
                                     .contentShape(Rectangle())
-                                    .padding(.vertical, 4)
                                 }
                                 .buttonStyle(.plain)
                             }
@@ -760,17 +1017,64 @@ struct OptionsPopover: View {
                     .frame(maxHeight: 200)
                 }
             }
-            Divider()
+            Divider().overlay(Theme.Colors.hairline)
             Button {
                 controller.showInfoSheet.toggle()
                 close()
             } label: {
-                Label("Playback information", systemImage: "info.circle")
+                Label("Stream details", systemImage: "info.circle")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 2)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
         }
         .padding(16)
         .frame(width: 340)
+    }
+}
+
+/// Monochrome Cinema Pure segmented selector that always fits cleanly inside its popover width
+/// without overflowing or clipping on macOS.
+private struct PopoverSegmentedBar<Value: Equatable>: View {
+    let options: [(label: String, value: Value)]
+    let selection: Value
+    let onSelect: (Value) -> Void
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(Array(options.enumerated()), id: \.offset) { _, option in
+                let isSelected = option.value == selection
+                Button {
+                    onSelect(option.value)
+                } label: {
+                    Text(option.label)
+                        .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
+                        .foregroundStyle(isSelected ? Color.black : Color.white.opacity(0.84))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                        .background(
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .fill(isSelected ? Color.white : Color.clear)
+                        )
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(3)
+        .background(
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .fill(Color.white.opacity(0.08))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.7)
+                )
+        )
     }
 }
 

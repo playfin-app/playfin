@@ -62,34 +62,35 @@ public struct AsyncArtwork<Content: View, Placeholder: View>: View {
     // MARK: - View body
 
     public var body: some View {
-        ZStack {
-            // Placeholder under the image (BlurHash or fallback view): fades out cleanly when the image is loaded
-            Group {
-                if let blurHashImage {
-                    content(Image(nsImage: blurHashImage))
-                } else {
-                    placeholder()
+        // `Color.clear` locks the container to the exact proposed frame so neither a differently-proportioned
+        // BlurHash nor a `.fill` image can inflate the layout or shift the final artwork.
+        Color.clear
+            .overlay(alignment: alignment) {
+                if !isLoaded {
+                    if let blurHashImage {
+                        content(Image(nsImage: blurHashImage))
+                    } else {
+                        placeholder()
+                    }
                 }
             }
-            .opacity(isLoaded ? 0.0 : 1.0)
-
-            // Final image loaded: soft opacity fade without changing the grid dimensions
-            if let loadedImage {
-                content(Image(nsImage: loadedImage))
-                    .opacity(isLoaded ? 1.0 : 0.0)
+            .overlay(alignment: alignment) {
+                if let loadedImage {
+                    content(Image(nsImage: loadedImage))
+                        .opacity(isLoaded ? 1.0 : 0.0)
+                }
             }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
-        .clipped()
-        // Fade from the BlurHash to the image (no effect if the image was already in memory at creation)
-        .animation(Theme.Motion.fade, value: isLoaded)
-        .task(id: url) {
-            await startLoading()
-        }
-        .onDisappear {
-            loadTask?.cancel()
-            loadTask = nil
-        }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
+            .clipped()
+            // Fade from the BlurHash to the image (no effect if the image was already in memory at creation)
+            .animation(Theme.Motion.fade, value: isLoaded)
+            .task(id: url) {
+                await startLoading()
+            }
+            .onDisappear {
+                loadTask?.cancel()
+                loadTask = nil
+            }
     }
 
     // MARK: - Loading logic

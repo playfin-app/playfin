@@ -54,34 +54,21 @@ struct SeriesDetailView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                // The title starts a little lower than the top, like Plex: the image breathes above it. Less than on
-                // a movie page (22 %): the episodes, below, stay visible without scrolling in a normal window.
-                Color.clear.frame(height: 1).containerRelativeFrame(.vertical) { height, _ in max(40, height * 0.12) }
+            VStack(alignment: .leading, spacing: 18) {
+                // Balanced top breathing room so the full-bleed backdrop shines while episodes stay visible below.
+                Color.clear.frame(height: 1).containerRelativeFrame(.vertical) { height, _ in max(72, height * 0.20) }
 
                 MovieLogoOrTitle(movie: currentSeries)
                     .frame(maxWidth: 580, alignment: .leading)
 
-                // Series · Year · Genres · Seasons · Rating · [format], then the ratings.
-                VStack(alignment: .leading, spacing: 10) {
-                    metadataRow
-                    DetailRatingsRow(movie: currentSeries)
+                // Single serene metadata line: Year · Seasons · Genre · Resolution · ★ Score.
+                metadataRow
+
+                if let overview = currentSeries.overview, !overview.isEmpty {
+                    ExpandableOverview(text: overview, lineLimit: 2, maxWidth: 600)
                 }
 
-                // Synopsis, then the episode that will be played: "S2:E3 · Title · 45 min · Direct play".
-                VStack(alignment: .leading, spacing: 14) {
-                    if let overview = currentSeries.overview, !overview.isEmpty {
-                        ExpandableOverview(text: overview)
-                    }
-                    if let next = nextEpisode {
-                        DetailInfoLine(
-                            parts: [next.episodeSubtitle, next.formattedDuration].compactMap { $0 },
-                            fileItemId: next.id
-                        )
-                    }
-                }
-
-                // Buttons on the left; Starring at the right edge, level with them.
+                // Buttons on the left; Starring cleanly right-aligned at the same baseline.
                 HStack(alignment: .bottom, spacing: 24) {
                     buttons
                     Spacer(minLength: 24)
@@ -89,13 +76,13 @@ struct SeriesDetailView: View {
                 }
                 .padding(.top, 4)
 
-                // A single season: no picker, its name is already the title of the episodes.
+                // A single season: no picker, its name is shown above the episodes.
                 if seasonsList.count > 1 { seasonPicker }
                 episodesSection
 
-                // About (file and languages of the episode that will be played), then the cast
-                DetailAboutSection(item: currentSeries, fileItemId: nextEpisode?.id)
                 CastCrewSection(movie: currentSeries)
+                    .padding(.top, 8)
+                DetailAboutSection(item: currentSeries, fileItemId: nextEpisode?.id)
 
                 Spacer().frame(height: 60)
             }
@@ -122,28 +109,36 @@ struct SeriesDetailView: View {
         }
     }
 
-    /// "Series · 2008 · Drama · 5 seasons · TV-14": the pieces of information that are known.
+    /// "2024 · 2 Seasons · Drama · 4K UHD": clean single metadata line.
     private var metadataParts: [String] {
-        var parts = ["Series"]
+        var parts: [String] = []
         if let year = currentSeries.productionYear { parts.append(String(year)) }
-        parts.append(contentsOf: currentSeries.genres.prefix(2))
         if !seasonsList.isEmpty {
-            parts.append(seasonsList.count > 1 ? "\(seasonsList.count) seasons" : "1 season")
+            parts.append(seasonsList.count > 1 ? "\(seasonsList.count) Seasons" : "1 Season")
         }
-        if let rating = currentSeries.officialRating, !rating.isEmpty { parts.append(rating) }
+        if let genre = currentSeries.genres.first { parts.append(genre) }
+        if let badge = nextEpisode?.resolutionBadge { parts.append(badge) }
         return parts
     }
 
     private var metadataRow: some View {
         HStack(spacing: 8) {
             ForEach(Array(metadataParts.enumerated()), id: \.offset) { index, part in
-                if index > 0 { Text("·").foregroundStyle(.white.opacity(0.5)) }
-                Text(part).foregroundStyle(.white.opacity(0.85))
+                if index > 0 { Text("·").foregroundStyle(Theme.Colors.textTertiary) }
+                Text(part).foregroundStyle(Theme.Colors.textSecondary)
             }
-            // Format of the episode that will be played, as on a movie page
-            if let badge = nextEpisode?.resolutionBadge { FormatBadge(text: badge) }
+            if let score = currentSeries.communityRating, score > 0 {
+                if !metadataParts.isEmpty { Text("·").foregroundStyle(Theme.Colors.textTertiary) }
+                HStack(spacing: 3) {
+                    Image(systemName: "star.fill")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                    Text(String(format: "%.1f", score))
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                }
+            }
         }
-        .font(.callout)
+        .font(.system(size: 14, weight: .medium))
         .lineLimit(1)
     }
 
@@ -183,32 +178,42 @@ struct SeriesDetailView: View {
         .fixedSize()
     }
 
-    /// The seasons wrap onto several lines when there are many (or long names): all of them stay visible.
+    /// Clean Cinema Pure season selector pills with episode count aligned on the right.
     private var seasonPicker: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Seasons")
-                .font(Theme.Typography.section)
-                .foregroundStyle(.white)
-
+        HStack(alignment: .center, spacing: 12) {
             FlowLayout(spacing: 10) {
                 ForEach(seasonsList, id: \.id) { season in
                     let isSelected = selectedSeason?.id == season.id
                     Button { select(season) } label: {
                         Text(season.name)
-                            .font(.subheadline.bold())
+                            .font(.system(size: 13.5, weight: .semibold))
                             .lineLimit(1)
-                            .padding(.horizontal, 14)
+                            .padding(.horizontal, 16)
                             .padding(.vertical, 8)
-                            .background(Capsule().fill(isSelected ? Color.white : Color.white.opacity(0.12)))
-                            .foregroundStyle(isSelected ? Color.black : Color.white)
+                            .background {
+                                if isSelected {
+                                    Capsule().fill(Theme.Colors.accent)
+                                } else {
+                                    Capsule()
+                                        .fill(Theme.Colors.surface)
+                                        .overlay(Capsule().strokeBorder(Theme.Colors.hairline, lineWidth: 0.8))
+                                }
+                            }
+                            .foregroundStyle(isSelected ? Theme.Colors.accentForeground : Theme.Colors.textPrimary)
                     }
                     .buttonStyle(PressableButtonStyle())
                     .accessibilityAddTraits(isSelected ? .isSelected : [])
                 }
             }
-            .padding(.vertical, 4)
+            Spacer(minLength: 12)
+            if !episodesList.isEmpty {
+                Text("\(episodesList.count) Episode\(episodesList.count > 1 ? "s" : "")")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.Colors.textSecondary)
+                    .fixedSize()
+            }
         }
-        .padding(.top, 8)
+        .padding(.top, 10)
     }
 
     /// Episodes of the selected season.
@@ -227,7 +232,7 @@ struct SeriesDetailView: View {
                         isOffline: model.isServerUnreachable,
                         offline: "Offline: the episodes of this season have not been saved on this Mac.",
                         online: "No episode available for this season."))
-                        .foregroundStyle(.white.opacity(0.6))
+                        .foregroundStyle(Theme.Colors.textSecondary)
                     Button("Try again") {
                         if let id = selectedSeasonId {
                             Task { await loadEpisodes(seasonId: id) }
@@ -238,8 +243,8 @@ struct SeriesDetailView: View {
                 }
                 .padding(.vertical, 16)
             case .episodes:
-                // The row goes to the edge of the window (margin cancelled), the title stays aligned.
-                Shelf(title: episodesTitle, titleColor: .white, isLazy: true) {
+                // When the season picker is visible above, omit the duplicate title row.
+                Shelf(title: seasonsList.count > 1 ? nil : episodesTitle, titleColor: .white, isLazy: true) {
                     ForEach(episodesList, id: \.id) { episode in
                         EpisodeRowCard(episode: episode)
                     }
@@ -372,61 +377,75 @@ struct EpisodeRowCard: View {
                             contentMode: .fill
                         )
                     }
-                    .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.small))
-
-                if isHovered {
-                    Color.black.opacity(0.35)
-                        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.small))
-                    Image(systemName: currentEpisode.resumeSeconds > 0 ? "play.circle.fill" : "play.fill")
-                        .font(.system(size: 34))
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
+                            .strokeBorder(
+                                isHovered ? Theme.Colors.accent.opacity(0.72) : Theme.Colors.hairline,
+                                lineWidth: isHovered ? 1.5 : 0.6
+                            )
+                    )
+            }
+            .overlay(alignment: .topTrailing) {
+                if currentEpisode.userData?.played == true {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 10, weight: .bold))
                         .foregroundStyle(.white)
+                        .frame(width: 22, height: 22)
+                        .background(
+                            Circle()
+                                .fill(Color.black.opacity(0.62))
+                                .overlay(Circle().strokeBorder(Color.white.opacity(0.24), lineWidth: 0.8))
+                        )
+                        .padding(8)
+                }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if isHovered {
+                    PlayOverlayButton(item: currentEpisode, size: 34)
+                        .padding(10)
+                        .transition(.opacity.combined(with: .scale(scale: 0.9)))
                 }
             }
             .overlay(alignment: .bottom) {
                 if let fraction = currentEpisode.playbackFraction {
-                    ProgressBar(fraction: fraction).padding(6)
+                    ProgressBar(fraction: fraction)
+                        .padding(.horizontal, 10)
+                        .padding(.bottom, 8)
                 }
             }
-            .overlay(alignment: .topLeading) { DownloadedBadge(itemId: currentEpisode.id).padding(6) }
-            .frame(width: 280, height: 158)
+            .overlay(alignment: .topLeading) { DownloadedBadge(itemId: currentEpisode.id).padding(8) }
+            .frame(width: 300, height: 169)
+            .scaleEffect(isHovered ? 1.025 : 1)
 
             HStack(spacing: 6) {
                 if let index = currentEpisode.indexNumber {
-                    Text("\(index).")
-                        .font(.subheadline.bold())
-                        .foregroundStyle(.white.opacity(0.75))
+                    Text("E\(index) ·")
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundStyle(Theme.Colors.textSecondary)
                 }
                 Text(currentEpisode.name)
-                    .font(.headline)
-                    .foregroundStyle(.white)
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(Theme.Colors.textPrimary)
                     .lineLimit(1)
-                if currentEpisode.userData?.played == true {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.caption)
-                        .foregroundStyle(Theme.Colors.watched)
-                }
-                Spacer(minLength: 0)
-                if let minutes = currentEpisode.durationMinutes, minutes > 0 {
-                    Text("\(minutes) min")
-                        .font(.caption)
-                        .foregroundStyle(.white.opacity(0.6))
+                Spacer(minLength: 4)
+                if let trailing = currentEpisode.remainingText ?? currentEpisode.durationMinutes.flatMap({ $0 > 0 ? "\($0)m" : nil }) {
+                    Text(trailing)
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                        .lineLimit(1)
                 }
             }
-            .frame(width: 280)
+            .frame(width: 300)
 
-            // Always 3 lines tall, even without a summary: every card of the row has the same height.
+            // Always 2 lines tall, even without a summary: every card of the row keeps the same height.
             Text(currentEpisode.overview ?? "")
-                .font(.caption)
-                .foregroundStyle(.white.opacity(0.7))
-                .lineLimit(3, reservesSpace: true)
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.Colors.textSecondary)
+                .lineLimit(2, reservesSpace: true)
                 .multilineTextAlignment(.leading)
-                .frame(width: 280, alignment: .leading)
+                .frame(width: 300, alignment: .leading)
         }
-        .padding(10)
-        .background(
-            RoundedRectangle(cornerRadius: Theme.Radius.card)
-                .fill(isHovered ? Color.white.opacity(0.08) : Color.white.opacity(0.03))
-        )
         .contentShape(Rectangle())
         .animation(Theme.Motion.hover, value: isHovered)
     }

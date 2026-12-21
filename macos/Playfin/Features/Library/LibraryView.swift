@@ -7,11 +7,10 @@ enum Route: Hashable {
     case person(id: String, name: String)
 }
 
-/// Main view organised around a sidebar (NavigationSplitView), PlxNative style.
+/// Chromeless Cinema Pure main view: full-bleed page stack topped by a floating Liquid Glass navigation pill.
 struct LibraryView: View {
     @Environment(AppModel.self) private var model
 
-    @State private var columnVisibility: NavigationSplitViewVisibility = .all
     /// Pages opened over the first page of the visible section, the last one on top (see `OpenedPage`).
     @State private var pages: [OpenedPage] = []
     /// Section on screen. It follows `model.selectedSection` with a fade.
@@ -24,86 +23,91 @@ struct LibraryView: View {
     @Environment(\.scenePhase) private var scenePhase
     /// The window is in full screen (see `FullScreenReader`).
     @State private var isFullScreen = false
-    /// Sidebar state before full screen, given back when leaving it.
-    @State private var columnVisibilityBeforeFullScreen: NavigationSplitViewVisibility?
 
     private var section: AppModel.SidebarSection { displayedSection ?? model.selectedSection }
 
     var body: some View {
-        NavigationSplitView(columnVisibility: $columnVisibility) {
-            SidebarView()
-                .environment(\.isWindowFullScreen, isFullScreen)
-        } detail: {
-            VStack(spacing: 0) {
-                if model.isServerUnreachable {
-                    OfflineBanner()
-                        .transition(.move(edge: .top).combined(with: .opacity))
-                }
+        ZStack(alignment: .top) {
+            // Another section: another stack, which fades in over the old one.
+            pageStack
+                .id(section)
+                .transition(.opacity)
 
-                ZStack {
-                    // Another section: another stack, which fades in over the old one.
-                    pageStack
-                        .id(section)
-                        .transition(.opacity)
+            // Floating Liquid Glass navigation bar aligned with the macOS traffic lights at the top edge.
+            if pages.isEmpty {
+                ZStack(alignment: .top) {
+                    // Subtle top veil only on scrolled grids (never darkening the Home hero banner).
+                    if section != .home {
+                        LinearGradient(
+                            colors: [Theme.Colors.background.opacity(0.75), Theme.Colors.background.opacity(0.25), .clear],
+                            startPoint: .top, endPoint: .bottom
+                        )
+                        .frame(height: 82)
+                        .allowsHitTesting(false)
+                    }
+
+                    VStack(spacing: 10) {
+                        FloatingNavBar(activeSection: section)
+                            .environment(\.isWindowFullScreen, isFullScreen)
+
+                        if model.isServerUnreachable {
+                            OfflineBanner()
+                                .transition(.move(edge: .top).combined(with: .opacity))
+                        }
+                    }
                 }
-            }
-            // Like the Apple TV app: no page title (the sidebar already says where one is) and no toolbar
-            // background (it showed as a dark band once a grid had scrolled under it). The window keeps its
-            // buttons and the sidebar button; in full screen, no toolbar at all (macOS gave it its own band).
-            // The Back button is in the pages (see `PageBackButton`).
-            .modifier(HiddenToolbarTitle(title: title))
-            .toolbarBackground(.hidden, for: .windowToolbar)
-            .toolbar(isFullScreen ? .hidden : .automatic, for: .windowToolbar)
-            .onAppear { displayedSection = model.selectedSection }
-            // The new section opens on its first page, with a fade.
-            .onChange(of: model.selectedSection) { _, newSection in
-                guard newSection != displayedSection else { return }
-                withAnimation(Theme.Motion.page) {
-                    displayedSection = newSection
-                    pages = []
-                }
-            }
-            // A click on the section already shown: back to its first page.
-            .onChange(of: model.sectionRootRequests) { _, _ in
-                guard model.selectedSection == section, !pages.isEmpty else { return }
-                withAnimation(Theme.Motion.page) { pages = [] }
-            }
-            .onChange(of: model.goBackRequests) { _, _ in
-                _ = goBack()
-            }
-            .onChange(of: model.openRequests) { _, _ in
-                if let route = model.requestedRoute { open(route) }
-            }
-            .animation(Theme.Motion.standard, value: model.isServerUnreachable)
-            // A single background for all screens: nothing changes tint while navigating.
-            .background(Theme.Colors.background.ignoresSafeArea())
-            .alert(
-                "Something went wrong",
-                isPresented: Binding(
-                    get: { model.offlineAlertMessage != nil },
-                    set: { if !$0 { model.offlineAlertMessage = nil } }
-                )
-            ) {
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text(model.offlineAlertMessage ?? "")
+                .ignoresSafeArea(edges: .top)
+                .transition(.opacity)
+                .zIndex(10)
+            } else if model.isServerUnreachable {
+                OfflineBanner()
+                    .padding(.top, 56)
+                    .ignoresSafeArea(edges: .top)
+                    .transition(.opacity)
+                    .zIndex(10)
             }
         }
-        // The page keeps its size when the sidebar shows over it (full screen, see below).
-        .navigationSplitViewStyle(.prominentDetail)
-        // Full screen: the sidebar is hidden, and shows over the page when the pointer reaches the left edge.
-        .onChange(of: isFullScreen) { _, fullScreen in
-            if fullScreen {
-                columnVisibilityBeforeFullScreen = columnVisibility
-                columnVisibility = .detailOnly
-            } else {
-                columnVisibility = columnVisibilityBeforeFullScreen ?? .all
-                columnVisibilityBeforeFullScreen = nil
+        .modifier(HiddenToolbarTitle(title: title))
+        .toolbarBackground(.hidden, for: .windowToolbar)
+        .toolbar(isFullScreen ? .hidden : .automatic, for: .windowToolbar)
+        .onAppear { displayedSection = model.selectedSection }
+        // The new section opens on its first page, with a fade.
+        .onChange(of: model.selectedSection) { _, newSection in
+            guard newSection != displayedSection else { return }
+            withAnimation(Theme.Motion.page) {
+                displayedSection = newSection
+                pages = []
             }
+        }
+        // A click on the section already shown: back to its first page.
+        .onChange(of: model.sectionRootRequests) { _, _ in
+            guard model.selectedSection == section, !pages.isEmpty else { return }
+            withAnimation(Theme.Motion.page) { pages = [] }
+        }
+        .onChange(of: model.goBackRequests) { _, _ in
+            _ = goBack()
+        }
+        .onChange(of: model.openRequests) { _, _ in
+            if let route = model.requestedRoute { open(route) }
+        }
+        .animation(Theme.Motion.standard, value: model.isServerUnreachable)
+        .animation(Theme.Motion.page, value: pages.isEmpty)
+        // A single OLED black background for all screens: nothing changes tint while navigating.
+        .background(Theme.Colors.background.ignoresSafeArea())
+        .background(WindowChromeConfigurator(appearance: model.appTheme.nsAppearance))
+        .alert(
+            "Something went wrong",
+            isPresented: Binding(
+                get: { model.offlineAlertMessage != nil },
+                set: { if !$0 { model.offlineAlertMessage = nil } }
+            )
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(model.offlineAlertMessage ?? "")
         }
         .background(FullScreenReader(isFullScreen: $isFullScreen))
-        // Escape, two-finger swipe, mouse back button: back to the previous page. Placed outside the columns:
-        // the detail column is rebuilt when pages change, and a view inside it could lose its window.
+        // Escape, two-finger swipe, mouse back button: back to the previous page.
         .background(GoBackMonitor(
             canGoBack: { canGoBack },
             goBack: { goBack() },
@@ -116,14 +120,10 @@ struct LibraryView: View {
     /// The first page of the section, then the opened pages over it. Only the top one is shown and can be used;
     /// the one under it shows while a page fades in (`showsPageBelow`) and during a swipe.
     private var pageStack: some View {
-        // The pages cover the column, under the toolbar and the sidebar too (like the page images). The margins
-        // they must keep clear are read here and given to each page: left to work them out in their own view,
-        // a hidden or new page had other margins for a moment, then moved into place.
         GeometryReader { safe in
             let safeFrame = safe.frame(in: .global)
             GeometryReader { full in
-                // Full screen: the sidebar shows over the page, which keeps its layout.
-                let margins = Self.margins(of: safeFrame, in: full.frame(in: .global), sidebarOverPage: isFullScreen)
+                let margins = Self.margins(of: safeFrame, in: full.frame(in: .global), sidebarOverPage: true)
                 ZStack {
                     page(id: rootPageID, depth: 0, margins: margins) { rootView }
                     ForEach(Array(pages.enumerated()), id: \.element.id) { index, page in
@@ -136,8 +136,8 @@ struct LibraryView: View {
         }
     }
 
-    /// Margins between the area pages may use (`safe`) and the whole column (`full`): toolbar, sidebar.
-    /// `sidebarOverPage`: no margin for the sidebar, which then shows over the page.
+    /// Margins between the area pages may use (`safe`) and the whole column (`full`).
+    /// `sidebarOverPage`: no leading margin for any sidebar, which then shows over the page.
     static func margins(of safe: CGRect, in full: CGRect, sidebarOverPage: Bool = false) -> EdgeInsets {
         EdgeInsets(
             top: max(0, safe.minY - full.minY),
@@ -156,7 +156,7 @@ struct LibraryView: View {
             isShown: isShown,
             swipe: swipe,
             content: content()
-                // An opened page has its Back button at the top left: it moves with the page during a swipe.
+                // An opened page has its floating Liquid Glass Back button at the top left.
                 .overlay(alignment: .topLeading) {
                     if depth > 0 { PageBackButton() }
                 }
@@ -166,15 +166,12 @@ struct LibraryView: View {
                 .environment(model)
                 .environment(\.isPageVisible, isTop)
                 .environment(\.pageMargins, margins)
-                // The window buttons and the sidebar button sit over the top left of the page when the sidebar is
-                // hidden (in a window: in full screen, there is no toolbar).
-                .environment(\.hasWindowControlsOverPage, !isFullScreen && margins.leading < 1)
+                .environment(\.isWindowFullScreen, isFullScreen)
+                .environment(\.hasWindowControlsOverPage, !isFullScreen)
                 .environment(\.scenePhase, scenePhase)
                 .tint(Theme.Colors.accent)
-                .safeAreaPadding(margins)
         )
-        // Only the fades are animated, never the page's size: a page appearing during an animation grew from
-        // nothing to its size, and its content moved into place in front of the user.
+        // Only the fades are animated, never the page's size.
         .transaction { $0.animation = nil }
         .allowsHitTesting(isTop && !swipe.isActive)
         .accessibilityHidden(!isTop)
@@ -209,14 +206,12 @@ struct LibraryView: View {
         }
     }
 
-    /// True when the visible section has a page to close. Allowed during playback: the player has its own window,
-    /// and `GoBackMonitor` only reacts to the events of the main window (the "Back" menu item stays disabled).
+    /// True when the visible section has a page to close.
     private var canGoBack: Bool {
         !pages.isEmpty && !swipe.isActive
     }
 
     /// Opens a page over the current one: it fades in, the current one staying drawn under it meanwhile.
-    /// Allowed during playback: the links are only in the main window, the player is in its own.
     private func open(_ route: Route) {
         guard !swipe.isActive else { return }
         showsPageBelow = true
@@ -254,7 +249,6 @@ struct LibraryView: View {
     private func routeContent(for route: Route) -> some View {
         switch route {
         case .movie(let id):
-            // `ItemLoaderView` is what reads the item: this page is not rebuilt each time the model changes.
             ItemLoaderView(id: id)
         case .person(let id, let name):
             PersonView(personId: id, name: name)
@@ -262,8 +256,7 @@ struct LibraryView: View {
     }
 }
 
-/// The window keeps its title (Window menu, Mission Control), but the toolbar does not show it. On macOS 14,
-/// which cannot hide it, the title is left empty.
+/// The window keeps its title (Window menu, Mission Control), but the toolbar does not show it.
 private struct HiddenToolbarTitle: ViewModifier {
     let title: String
 
@@ -319,6 +312,37 @@ private struct FullScreenReader: NSViewRepresentable {
     }
 }
 
+/// Ensures the macOS window uses a completely transparent title bar and OLED black backing color
+/// so content extends seamlessly behind the traffic lights with zero titlebar band.
+private struct WindowChromeConfigurator: NSViewRepresentable {
+    var appearance: NSAppearance?
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        DispatchQueue.main.async { [weak view] in
+            MainActor.assumeIsolated {
+                guard let window = view?.window else { return }
+                configure(window)
+            }
+        }
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        if let window = nsView.window { configure(window) }
+    }
+
+    @MainActor
+    private func configure(_ window: NSWindow) {
+        window.appearance = appearance
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.styleMask.insert(.fullSizeContentView)
+        window.backgroundColor = Theme.Colors.backgroundNS
+        window.toolbar = nil
+    }
+}
+
 /// Loads the record of an item that is not in memory yet, then shows the right page.
 struct ItemLoaderView: View {
     @Environment(AppModel.self) private var model
@@ -359,12 +383,9 @@ struct ItemLoaderView: View {
 
 extension EnvironmentValues {
     /// False when another page is opened over this one: a covered page stays alive (scroll position…, see
-    /// `OpenedPage`), so its periodic work must pause by itself. During playback, a page that works
-    /// periodically also reads `model.playback` (an environment value changed at the root would make the whole
-    /// interface walk through it at every open and close of the player).
+    /// `OpenedPage`), so its periodic work must pause by itself.
     @Entry var isPageVisible = true
-    /// Margins of the pages (sidebar, top of the window): for what goes under them on purpose, like the home
-    /// banner, while its text stays clear.
+    /// Margins of the pages (top of the window): for full-bleed pages whose content breathes under controls.
     @Entry var pageMargins = EdgeInsets()
     @Entry var hasWindowControlsOverPage = false
     /// The main window is in full screen (its toolbar and window buttons are hidden, see `LibraryView`).

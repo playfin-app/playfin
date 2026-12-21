@@ -28,15 +28,16 @@ struct PersonView: View {
                     }
                     .frame(width: 120, height: 120)
                     .clipShape(Circle())
+                    .overlay(Circle().strokeBorder(.white.opacity(0.16), lineWidth: 0.8))
                     VStack(alignment: .leading, spacing: 6) {
                         Text(name).font(Theme.Typography.detail).lineLimit(2)
                         if !isLoading {
                             Text(items.isEmpty ? "Nothing in your libraries" : "\(items.count) title\(items.count > 1 ? "s" : "") in your libraries")
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Theme.Colors.textSecondary)
                         }
                     }
                 }
-                .padding(.top, 24)
+                .padding(.top, 64)
 
                 if isLoading {
                     ProgressView().frame(maxWidth: .infinity).padding(.top, 40)

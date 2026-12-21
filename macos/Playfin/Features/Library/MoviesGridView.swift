@@ -45,20 +45,20 @@ enum CardSize: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
-    /// Minimum and maximum width of a column.
+    /// Minimum and maximum width of a column (calibrated to Apple TV macOS grid proportions).
     var columnRange: (min: CGFloat, max: CGFloat) {
         switch self {
-        case .small: return (110, 140)
-        case .medium: return (155, 200)
-        case .large: return (210, 270)
+        case .small: return (130, 160)
+        case .medium: return (168, 200)
+        case .large: return (215, 255)
         }
     }
 
     /// Image height requested from the server for this poster size (Retina screen: ×2).
     var imageHeight: UInt32 {
         switch self {
-        case .small: return 300
-        case .medium: return 450
+        case .small: return 360
+        case .medium: return 500
         case .large: return 650
         }
     }
@@ -163,7 +163,7 @@ struct MoviesGridView: View {
 
     private var columns: [GridItem] {
         let range = (CardSize(rawValue: cardSizeRaw) ?? .medium).columnRange
-        return [GridItem(.adaptive(minimum: range.min, maximum: range.max), spacing: 20)]
+        return [GridItem(.adaptive(minimum: range.min, maximum: range.max), spacing: 18)]
     }
 
     var body: some View {
@@ -171,6 +171,7 @@ struct MoviesGridView: View {
             ZStack(alignment: .trailing) {
                 VStack(spacing: 0) {
                     FilterToolbar(
+                        title: "Movies",
                         totalCount: model.movies.count,
                         filteredCount: filteredMovies.count,
                         sortOption: $sortOption,
@@ -191,7 +192,7 @@ struct MoviesGridView: View {
                             search = ""
                         },
                         search: $search,
-                        searchPrompt: "Search movies…"
+                        searchPrompt: "Filter…"
                     )
 
                     // Still loading with nothing to show: not "No matching movie" for a split second.
@@ -218,7 +219,7 @@ struct MoviesGridView: View {
                             if showsLetterSections {
                                 // A single grid with sections: a lazy grid inside a lazy stack could re-measure itself
                                 // endlessly and freeze the app.
-                                LazyVGrid(columns: columns, alignment: .leading, spacing: 24, pinnedViews: [.sectionHeaders]) {
+                                LazyVGrid(columns: columns, alignment: .leading, spacing: 22, pinnedViews: [.sectionHeaders]) {
                                     ForEach(groupedLetterSections, id: \.letter) { section in
                                         Section {
                                             ForEach(section.movies, id: \.id) { movie in
@@ -237,7 +238,7 @@ struct MoviesGridView: View {
                                 .padding(.trailing, 28) // room for the alphabet bar
                                 .padding(.vertical, 16)
                             } else {
-                                LazyVGrid(columns: columns, spacing: 24) {
+                                LazyVGrid(columns: columns, spacing: 22) {
                                     ForEach(filteredMovies, id: \.id) { movie in
                                         RouteLink(value: Route.movie(movie.id)) {
                                             PosterCard(movie: movie, imageHeight: (CardSize(rawValue: cardSizeRaw) ?? .medium).imageHeight)
@@ -263,6 +264,7 @@ struct MoviesGridView: View {
                 }
             }
         }
+        .background(Theme.Colors.background)
         .animation(Theme.Motion.fade, value: content == nil)
         .onAppear {
             if content == nil, let cached = model.gridCache["movies"], cached.query == gridQuery {
@@ -295,22 +297,23 @@ struct LetterSectionHeader: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(letter)
-                .font(.title2.bold())
-                .foregroundStyle(.primary)
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(Theme.Colors.textPrimary)
 
-            Text("(\(count))")
-                .font(.callout)
-                .foregroundStyle(.secondary)
+            Text("\(count)")
+                .font(.system(size: 13))
+                .foregroundStyle(Theme.Colors.textTertiary)
 
             Spacer()
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, 8)
         .background(Theme.Colors.background)
     }
 }
 
-/// Filter and options bar above the grid.
+/// Minimal Cinema Pure library header: bold title + count on the left, clean monochrome glass filter/sort pills on the right.
 struct FilterToolbar: View {
+    var title: String = "Library"
     let totalCount: Int
     let filteredCount: Int
     @Binding var sortOption: MovieSortOption
@@ -322,157 +325,249 @@ struct FilterToolbar: View {
     @Binding var search: String
     let searchPrompt: String
     @AppStorage("libraryCardSize") private var cardSizeRaw = CardSize.medium.rawValue
+    @State private var isSearchExpanded = false
 
     private var cardSize: CardSize { CardSize(rawValue: cardSizeRaw) ?? .medium }
-    @Environment(\.pageMargins) private var margins
-    @Environment(\.hasWindowControlsOverPage) private var hasWindowControlsOverPage
-
-    /// Width taken by the window buttons and the sidebar button at the top left when the sidebar is hidden.
-    private static let windowControlsWidth: CGFloat = 165
 
     var body: some View {
         HStack(spacing: 12) {
-            // Watch status
-            Menu {
-                ForEach(WatchFilter.allCases) { filter in
-                    Button {
-                        watchFilter = filter
-                    } label: {
-                        HStack {
-                            Text(filter.rawValue)
-                            if watchFilter == filter {
-                                Image(systemName: "checkmark")
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text(title)
+                    .font(.system(size: 26, weight: .bold))
+                    .foregroundStyle(Theme.Colors.textPrimary)
+                    .lineLimit(1)
+                if totalCount > 0 {
+                    Text(hasActiveFilters ? "\(filteredCount) / \(totalCount)" : "\(totalCount)")
+                        .font(.system(size: 21, weight: .regular))
+                        .foregroundStyle(Theme.Colors.textTertiary)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                }
+            }
+
+            Spacer(minLength: 16)
+
+            HStack(spacing: 8) {
+                quickPill("All", isSelected: watchFilter == .all && selectedGenre == nil) {
+                    watchFilter = .all
+                    selectedGenre = nil
+                }
+
+                quickPill("Unwatched", isSelected: watchFilter == .unwatched) {
+                    watchFilter = watchFilter == .unwatched ? .all : .unwatched
+                }
+
+                Menu {
+                    Section("Watch status") {
+                        ForEach(WatchFilter.allCases) { filter in
+                            Button {
+                                watchFilter = filter
+                            } label: {
+                                HStack {
+                                    Text(filter.rawValue)
+                                    if watchFilter == filter { Image(systemName: "checkmark") }
+                                }
                             }
                         }
                     }
-                }
-            } label: {
-                Label(watchFilter.rawValue, systemImage: watchFilter.icon)
-            }
-            .menuStyle(.borderedButton)
-            .fixedSize() // never a truncated label
-
-            // Genre
-            Menu {
-                Button {
-                    selectedGenre = nil
+                    if !genres.isEmpty {
+                        Section("Genre") {
+                            Button {
+                                selectedGenre = nil
+                            } label: {
+                                HStack {
+                                    Text("All genres")
+                                    if selectedGenre == nil { Image(systemName: "checkmark") }
+                                }
+                            }
+                            ForEach(genres, id: \.genre) { g in
+                                Button {
+                                    selectedGenre = g.genre
+                                } label: {
+                                    HStack {
+                                        Text("\(g.genre) (\(g.count))")
+                                        if selectedGenre == g.genre { Image(systemName: "checkmark") }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 } label: {
-                    HStack {
-                        Text("All genres")
-                        if selectedGenre == nil { Image(systemName: "checkmark") }
-                    }
+                    glassMenuLabel(
+                        selectedGenre ?? (watchFilter == .inProgress || watchFilter == .watched ? watchFilter.rawValue : "Genre"),
+                        isHighlighted: selectedGenre != nil || watchFilter == .inProgress || watchFilter == .watched
+                    )
                 }
-                Divider()
-                ForEach(genres, id: \.genre) { g in
-                    Button {
-                        selectedGenre = g.genre
-                    } label: {
-                        HStack {
-                            Text("\(g.genre) (\(g.count))")
-                            if selectedGenre == g.genre { Image(systemName: "checkmark") }
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .menuIndicator(.hidden)
+                .fixedSize()
+
+                Menu {
+                    ForEach(MovieSortOption.allCases) { option in
+                        Button {
+                            sortOption = option
+                        } label: {
+                            HStack {
+                                Text(option.rawValue)
+                                if sortOption == option { Image(systemName: "checkmark") }
+                            }
                         }
                     }
-                }
-            } label: {
-                Label(selectedGenre ?? "All genres", systemImage: "tag")
-            }
-            .menuStyle(.borderedButton)
-            .fixedSize() // never a truncated label
-
-            // Tri
-            Menu {
-                ForEach(MovieSortOption.allCases) { option in
-                    Button {
-                        sortOption = option
-                    } label: {
-                        HStack {
-                            Text(option.rawValue)
-                            if sortOption == option { Image(systemName: "checkmark") }
+                    Divider()
+                    Section("Poster size") {
+                        ForEach(CardSize.allCases) { size in
+                            Button {
+                                cardSizeRaw = size.rawValue
+                            } label: {
+                                HStack {
+                                    Text(size.rawValue)
+                                    if cardSize == size { Image(systemName: "checkmark") }
+                                }
+                            }
                         }
                     }
+                } label: {
+                    glassMenuLabel(shortSortLabel(sortOption), isHighlighted: sortOption != .titleAsc)
                 }
-            } label: {
-                Label(sortOption.rawValue, systemImage: sortOption.icon)
-            }
-            .menuStyle(.borderedButton)
-            .fixedSize() // never a truncated label
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .menuIndicator(.hidden)
+                .fixedSize()
 
-            // Poster size
-            Menu {
-                ForEach(CardSize.allCases) { size in
-                    Button {
-                        cardSizeRaw = size.rawValue
-                    } label: {
-                        HStack {
-                            Text(size.rawValue)
-                            if cardSize == size { Image(systemName: "checkmark") }
+                if isSearchExpanded || !search.isEmpty {
+                    GridSearchField(text: $search, prompt: searchPrompt, onCollapse: {
+                        withAnimation(Theme.Motion.standard) {
+                            search = ""
+                            isSearchExpanded = false
                         }
+                    })
+                    .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .trailing)))
+                } else {
+                    Button {
+                        withAnimation(Theme.Motion.standard) { isSearchExpanded = true }
+                    } label: {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(Theme.Colors.textSecondary)
+                            .frame(width: 30, height: 30)
+                            .background(CinemaGlassCircle(borderOpacity: 0.2, shadowRadius: 0))
                     }
+                    .buttonStyle(PressableButtonStyle())
+                    .help("Filter this library")
+                    .accessibilityLabel("Filter this library")
                 }
-            } label: {
-                Label(cardSize.rawValue, systemImage: cardSize.icon)
+
+                if hasActiveFilters {
+                    Button(action: onResetFilters) {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Theme.Colors.textSecondary)
+                            .frame(width: 28, height: 28)
+                            .background(CinemaGlassCircle(borderOpacity: 0.2, shadowRadius: 0))
+                    }
+                    .buttonStyle(PressableButtonStyle())
+                    .help("Reset filters")
+                    .accessibilityLabel("Reset filters")
+                }
             }
-            .menuStyle(.borderedButton)
-            .fixedSize()
-            .help("Poster size")
-
-            if hasActiveFilters {
-                Button("Reset", action: onResetFilters)
-                    .buttonStyle(.borderless)
-                    .foregroundStyle(.secondary)
-            }
-
-            Spacer()
-
-            // Item counter (disappears first when the window is narrow)
-            Text(hasActiveFilters ? "\(filteredCount) of \(totalCount)" : "\(totalCount) items")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .layoutPriority(-1)
-
-            GridSearchField(text: $search, prompt: searchPrompt)
         }
         .padding(.horizontal, Theme.Spacing.screenMargin)
-        // At the very top of the window, in the toolbar's place (it is empty there), clear of the window buttons
-        // when the sidebar is hidden. In full screen, there is no toolbar: simply at the top.
-        .padding(.leading, hasWindowControlsOverPage ? max(0, Self.windowControlsWidth - Theme.Spacing.screenMargin) : 0)
-        .frame(minHeight: margins.top > 0 ? margins.top : nil)
-        .padding(.vertical, margins.top > 0 ? 0 : 10)
-        .background(Theme.Colors.background)
-        .padding(.top, -margins.top)
-        // Over the grid: its scroll area reaches the top of the window too, and would take the clicks.
+        .padding(.top, Theme.Spacing.floatingNavTopInset)
+        .padding(.bottom, 16)
+        .background(alignment: .top) { CinemaAmbientTopWash() }
         .zIndex(1)
+    }
+
+    private func quickPill(_ title: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 12.5, weight: isSelected ? .semibold : .medium))
+                .foregroundStyle(isSelected ? Theme.Colors.textPrimary : Theme.Colors.textSecondary)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 6.5)
+                .background(
+                    Capsule()
+                        .fill(isSelected ? Theme.Colors.surfaceSelected : Theme.Colors.surface)
+                        .overlay(
+                            Capsule().strokeBorder(
+                                isSelected ? Theme.Colors.glassBorder : Theme.Colors.hairline,
+                                lineWidth: 0.8
+                            )
+                        )
+                )
+        }
+        .buttonStyle(PressableButtonStyle())
+    }
+
+    private func glassMenuLabel(_ title: String, isHighlighted: Bool) -> some View {
+        HStack(spacing: 5) {
+            Text(title)
+                .font(.system(size: 12.5, weight: isHighlighted ? .semibold : .medium))
+            Image(systemName: "chevron.down")
+                .font(.system(size: 9.5, weight: .semibold))
+        }
+        .foregroundStyle(isHighlighted ? Theme.Colors.textPrimary : Theme.Colors.textSecondary)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6.5)
+        .background(
+            Capsule()
+                .fill(isHighlighted ? Theme.Colors.surfaceSelected : Theme.Colors.surface)
+                .overlay(
+                    Capsule().strokeBorder(
+                        isHighlighted ? Theme.Colors.glassBorder : Theme.Colors.hairline,
+                        lineWidth: 0.8
+                    )
+                )
+        )
+    }
+
+    private func shortSortLabel(_ option: MovieSortOption) -> String {
+        switch option {
+        case .titleAsc: return "A–Z"
+        case .titleDesc: return "Z–A"
+        case .dateAdded: return "Recent"
+        case .yearDesc: return "Newest"
+        case .yearAsc: return "Oldest"
+        case .ratingDesc: return "Top rated"
+        case .durationDesc: return "Longest"
+        }
     }
 }
 
-/// Search field of the grids, at the right of their filter row.
+/// Sleek expandable frosted glass inline filter field for library grids.
 struct GridSearchField: View {
     @Binding var text: String
     let prompt: String
+    var onCollapse: (() -> Void)?
+    @FocusState private var isFocused: Bool
 
     var body: some View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass")
-                .foregroundStyle(.secondary)
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(Theme.Colors.textSecondary)
             TextField(prompt, text: $text)
                 .textFieldStyle(.plain)
-            if !text.isEmpty {
-                Button { text = "" } label: {
-                    Image(systemName: "xmark.circle.fill")
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
-                .help("Clear the search")
-                .accessibilityLabel("Clear the search")
+                .font(.system(size: 12.5))
+                .foregroundStyle(Theme.Colors.textPrimary)
+                .focused($isFocused)
+                .onAppear { isFocused = true }
+            Button {
+                if let onCollapse { onCollapse() } else { text = "" }
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 12))
             }
+            .buttonStyle(.plain)
+            .foregroundStyle(Theme.Colors.textSecondary)
+            .help("Close filter")
+            .accessibilityLabel("Close filter")
         }
-        .font(.callout)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5)
-        .frame(width: 240)
-        .background(Capsule().fill(Color.white.opacity(0.08)))
-        .overlay(Capsule().strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .frame(width: 168)
+        .background(CinemaGlassCapsule(borderOpacity: 0.24, shadowRadius: 8))
     }
 }
 

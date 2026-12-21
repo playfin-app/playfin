@@ -91,6 +91,13 @@ final class PlayerController {
     // Live metrics from libmpv
     var videoCodec: String = ""
     var audioCodec: String = ""
+    var audioCodecName: String = ""
+    var audioSampleRate: Int = 0
+    var audioChannelCount: Int = 0
+    var audioChannels: String = ""
+    var audioFormat: String = ""
+    var audioBitrate: Double = 0
+    var audioOutput: String = ""
     var videoResolution: String = ""
     var cacheDuration: Double = 0
     var hwdecCurrent: String = ""
@@ -134,6 +141,13 @@ final class PlayerController {
         selectedSubtitleId: Int?,
         videoCodec: String = "",
         audioCodec: String = "",
+        audioCodecName: String = "",
+        audioSampleRate: Int = 0,
+        audioChannelCount: Int = 0,
+        audioChannels: String = "",
+        audioFormat: String = "",
+        audioBitrate: Double = 0,
+        audioOutput: String = "",
         videoResolution: String = "",
         cacheDuration: Double = 0,
         hwdecCurrent: String = ""
@@ -166,6 +180,13 @@ final class PlayerController {
         if self.selectedSubtitleId != selectedSubtitleId { self.selectedSubtitleId = selectedSubtitleId }
         if !videoCodec.isEmpty, self.videoCodec != videoCodec { self.videoCodec = videoCodec }
         if !audioCodec.isEmpty, self.audioCodec != audioCodec { self.audioCodec = audioCodec }
+        if !audioCodecName.isEmpty, self.audioCodecName != audioCodecName { self.audioCodecName = audioCodecName }
+        if audioSampleRate > 0, self.audioSampleRate != audioSampleRate { self.audioSampleRate = audioSampleRate }
+        if audioChannelCount > 0, self.audioChannelCount != audioChannelCount { self.audioChannelCount = audioChannelCount }
+        if !audioChannels.isEmpty, self.audioChannels != audioChannels { self.audioChannels = audioChannels }
+        if !audioFormat.isEmpty, self.audioFormat != audioFormat { self.audioFormat = audioFormat }
+        if audioBitrate > 0, self.audioBitrate != audioBitrate { self.audioBitrate = audioBitrate }
+        if !audioOutput.isEmpty, self.audioOutput != audioOutput { self.audioOutput = audioOutput }
         if !videoResolution.isEmpty, self.videoResolution != videoResolution { self.videoResolution = videoResolution }
         if self.cacheDuration != cacheDuration { self.cacheDuration = cacheDuration }
         if !hwdecCurrent.isEmpty, self.hwdecCurrent != hwdecCurrent { self.hwdecCurrent = hwdecCurrent }
@@ -365,7 +386,38 @@ final class PlayerController {
         engine?.setPanScan(isZoomed ? 1.0 : 0.0)
     }
 
+    /// Position in `chapters` matching the current playback time (`nil` when there are no chapters).
+    var currentChapterIndex: Int? {
+        guard !chapters.isEmpty else { return nil }
+        return chapters.lastIndex { $0.timeSeconds <= displayedTime + 0.5 } ?? 0
+    }
+
+    var hasPreviousChapter: Bool {
+        guard let idx = currentChapterIndex else { return false }
+        return idx > 0
+    }
+
+    var hasNextChapter: Bool {
+        guard let idx = currentChapterIndex else { return false }
+        return idx + 1 < chapters.count
+    }
+
+    func previousChapter() {
+        guard let idx = currentChapterIndex, idx > 0 else { return }
+        jumpToChapter(chapters[idx - 1].index)
+    }
+
+    func nextChapter() {
+        guard let idx = currentChapterIndex, idx + 1 < chapters.count else { return }
+        jumpToChapter(chapters[idx + 1].index)
+    }
+
     func jumpToChapter(_ index: Int) {
+        if let chapter = chapters.first(where: { $0.index == index }) {
+            pendingSeekTarget = chapter.timeSeconds
+            pendingSeekDeadline = Date().addingTimeInterval(4)
+            currentTime = chapter.timeSeconds
+        }
         engine?.jumpToChapter(index)
     }
 
@@ -411,6 +463,13 @@ final class PlayerController {
         initialTrackChoice = nil
         videoCodec = ""
         audioCodec = ""
+        audioCodecName = ""
+        audioSampleRate = 0
+        audioChannelCount = 0
+        audioChannels = ""
+        audioFormat = ""
+        audioBitrate = 0
+        audioOutput = ""
         videoResolution = ""
         dynamicRange = ""
         showInfoSheet = false

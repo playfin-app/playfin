@@ -54,7 +54,7 @@ struct LibraryGridView: View {
 
     private var columns: [GridItem] {
         let range = cardSize.columnRange
-        return [GridItem(.adaptive(minimum: range.min, maximum: range.max), spacing: 20)]
+        return [GridItem(.adaptive(minimum: range.min, maximum: range.max), spacing: 18)]
     }
 
     var body: some View {
@@ -62,6 +62,7 @@ struct LibraryGridView: View {
             ZStack(alignment: .trailing) {
                 VStack(spacing: 0) {
                     FilterToolbar(
+                        title: model.libraries.first(where: { $0.id == libraryId })?.name ?? "Library",
                         totalCount: Int(model.libraryTotalCount > 0 ? model.libraryTotalCount : UInt32(model.libraryItems.count)),
                         filteredCount: filteredItems.count,
                         sortOption: $sortOption,
@@ -75,7 +76,7 @@ struct LibraryGridView: View {
                             search = ""
                         },
                         search: $search,
-                        searchPrompt: "Search this library…"
+                        searchPrompt: "Filter…"
                     )
 
                     if content == nil {
@@ -116,7 +117,7 @@ struct LibraryGridView: View {
                             if showsLetterSections {
                                 // A single grid with sections: a lazy grid inside a lazy stack could re-measure itself
                                 // endlessly and freeze the app.
-                                LazyVGrid(columns: columns, alignment: .leading, spacing: 24, pinnedViews: [.sectionHeaders]) {
+                                LazyVGrid(columns: columns, alignment: .leading, spacing: 22, pinnedViews: [.sectionHeaders]) {
                                     ForEach(groupedLetterSections, id: \.letter) { section in
                                         Section {
                                             ForEach(section.movies, id: \.id) { movie in
@@ -132,7 +133,7 @@ struct LibraryGridView: View {
                                 .padding(.trailing, 28) // room for the alphabet bar
                                 .padding(.vertical, 16)
                             } else {
-                                LazyVGrid(columns: columns, spacing: 24) {
+                                LazyVGrid(columns: columns, spacing: 22) {
                                     ForEach(filteredItems, id: \.id) { movie in
                                         gridItemCard(for: movie)
                                     }
@@ -172,6 +173,7 @@ struct LibraryGridView: View {
                 }
             }
         }
+        .background(Theme.Colors.background)
         // First visit: the grid fades in instead of popping up.
         .animation(Theme.Motion.fade, value: content == nil)
         // Back to a library: its last grid at once (before the first frame), refreshed below.

@@ -50,7 +50,14 @@ extension AppModel {
         if latestByLibrary.isEmpty {
             var cached: [LibraryLatest] = []
             for view in views {
-                let items = await client.cachedLatestInLibrary(parentId: view.id)
+                let items: [Movie]
+                if view.collectionType?.lowercased() == "books" {
+                    // Never flash raw MP3 chapters from `/Items/Latest`: use cached top-level folders first.
+                    let folders = await client.cachedLibraryItems(parentId: view.id)
+                    items = Array(folders.sorted { ($0.dateCreated ?? "") > ($1.dateCreated ?? "") }.prefix(20))
+                } else {
+                    items = await client.cachedLatestInLibrary(parentId: view.id)
+                }
                 if !items.isEmpty { cached.append(LibraryLatest(library: view, items: items)) }
             }
             if self.client === client, !cached.isEmpty {
@@ -60,7 +67,11 @@ extension AppModel {
         }
         let fresh = await withTaskGroup(of: (Int, [Movie]).self) { group in
             for (index, view) in views.enumerated() {
-                group.addTask { (index, (try? await client.latestInLibrary(parentId: view.id, limit: 20)) ?? []) }
+                if view.collectionType?.lowercased() == "books" {
+                    group.addTask { (index, await Self.latestAudiobooks(in: view.id, client: client)) }
+                } else {
+                    group.addTask { (index, (try? await client.latestInLibrary(parentId: view.id, limit: 20)) ?? []) }
+                }
             }
             var results: [(Int, [Movie])] = []
             for await result in group { results.append(result) }
@@ -72,6 +83,48 @@ extension AppModel {
             remember(rows.flatMap(\.items))
             latestByLibrary = rows
         }
+    }
+
+    /// Jellyfin's `/Items/Latest` does not group multi-file audiobooks: it returns individual MP3 chapters.
+    /// Instead, walk the library's top-level folders (authors or books) and collect the actual audiobooks
+    /// (book folders or standalone `.m4b` files), sorted by newest `DateCreated` first.
+    private static func latestAudiobooks(in libraryId: String, client: JellyfinClient) async -> [Movie] {
+        guard let page = try? await client.libraryItems(
+            parentId: libraryId, startIndex: 0, limit: 200,
+            sortBy: "DateCreated", sortOrder: "Descending", includeItemTypes: nil
+        ) else { return [] }
+
+        let topLevel = page.items
+        guard !topLevel.isEmpty else { return [] }
+
+        let resolved: [Movie] = await withTaskGroup(of: [Movie].self) { group in
+            for item in topLevel {
+                if !item.isContainer {
+                    group.addTask { [item] }
+                    continue
+                }
+                group.addTask {
+                    let sub = (try? await client.libraryItems(
+                        parentId: item.id, startIndex: 0, limit: 200,
+                        sortBy: "DateCreated", sortOrder: "Descending", includeItemTypes: nil
+                    ))?.items ?? []
+                    return AudiobookGrouping.books(inside: item, children: sub)
+                }
+            }
+            var all: [Movie] = []
+            for await batch in group { all.append(contentsOf: batch) }
+            return all
+        }
+
+        var seen = Set<String>()
+        let unique = resolved.filter { seen.insert($0.id).inserted }
+        let sorted = unique.sorted {
+            let lhs = $0.dateCreated ?? ""
+            let rhs = $1.dateCreated ?? ""
+            if lhs != rhs { return lhs > rhs }
+            return $0.effectiveSortName.localizedStandardCompare($1.effectiveSortName) == .orderedAscending
+        }
+        return Array(sorted.prefix(20))
     }
 
     /// Loads the items of a library in pages with sorting.
@@ -209,6 +262,12 @@ extension AppModel {
         } catch {
             logger.error("Failed to load the content of a folder: \(error.localizedDescription, privacy: .private)")
         }
+        let audioTracks = all.filter(\.isAudio)
+        if !audioTracks.isEmpty {
+            for track in audioTracks {
+                audioSiblingsByItemId[track.id] = audioTracks
+            }
+        }
         return all
     }
 
@@ -323,5 +382,37 @@ extension AppModel {
         loadedLibraryId = nil
         libraryLoadedAt = nil
         moviesLoadedAt = nil
+    }
+}
+
+/// Resolves a top-level Audiobooks folder into the actual audiobooks inside it, without ever
+/// leaking individual chapter MP3 files into the Home "Recently added" shelf.
+enum AudiobookGrouping {
+    /// Minimum duration (90 minutes) for multiple files inside one folder to be treated as
+    /// distinct standalone audiobooks (e.g. multiple `.m4b` books by the same author) rather than chapters.
+    private static let standaloneBookMinTicks: Int64 = 90 * 60 * 10_000_000
+
+    static func books(inside folder: Movie, children: [Movie]) -> [Movie] {
+        guard !children.isEmpty else { return [folder] }
+        // Author / series folder containing book subfolders (plus any single-file books): return those books.
+        if children.contains(where: \.isContainer) {
+            return children
+        }
+        // Author folder with a single audiobook file (e.g. `Albert Camus / La peste.m4b`): return the book itself.
+        if children.count == 1 {
+            return children
+        }
+        // Multiple audio files in one folder: only expand if every file looks like a full standalone audiobook.
+        let looksLikeChapters = children.contains { item in
+            let trimmed = item.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            let startsWithNumber = trimmed.first?.isNumber == true
+            let hasChapterSuffix = trimmed.range(of: #"[-–]\s*\d+\s*$"#, options: .regularExpression) != nil
+            return startsWithNumber || hasChapterSuffix || item.indexNumber != nil
+        }
+        let allLongBooks = children.allSatisfy { ($0.runTimeTicks ?? 0) >= standaloneBookMinTicks }
+        if !looksLikeChapters && allLongBooks {
+            return children
+        }
+        return [folder]
     }
 }

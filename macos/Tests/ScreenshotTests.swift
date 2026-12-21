@@ -438,6 +438,48 @@ final class ScreenshotTests: XCTestCase {
             }.environment(model),
             size: CGSize(width: 960, height: 140), name: "check-music-minibar-light", to: dir, scheme: .light
         )
+        // Expanded audio player with a real BlurHash (verifies header `<` and bottom dock stay 100% inside window!).
+        if var activeMusic = model.musicPlayback {
+            var hashedSong = activeMusic.movie
+            hashedSong.primaryBlurHash = "LEHV6nWB2yk8pyo0adR*.7kCMdnj"
+            activeMusic = Playback(
+                movie: hashedSong, url: activeMusic.url, httpHeader: "",
+                startSeconds: activeMusic.startSeconds, subtitles: []
+            )
+            if let url = model.imageURL(hashedSong, .primary, height: 700) {
+                ImageCache.shared.store(
+                    image: demoImage(4, size: CGSize(width: 400, height: 400), title: ""),
+                    forKey: ImageCache.shared.cacheKey(for: url)
+                )
+            }
+            try render(
+                ExpandedMusicPlayerView(playback: activeMusic)
+                    .environment(model),
+                size: CGSize(width: 1280, height: 800), name: "check-expanded-audio-player", to: dir, scheme: .dark
+            )
+        }
+        // Audiobook chaptered mini-bar render.
+        var miniBook = movies[0]
+        miniBook.id = "mini-book-1"
+        miniBook.name = "La peste"
+        miniBook.itemType = "AudioBook"
+        model.musicQueue = [miniBook]
+        model.musicPlayback = Playback(movie: miniBook, url: "http://127.0.0.1/book", httpHeader: "", startSeconds: 0, subtitles: [])
+        model.musicController.duration = 28_000
+        model.musicController.currentTime = 500
+        model.musicController.chapters = [
+            ChapterItem(index: 0, title: "Chapitre 1", timeSeconds: 0),
+            ChapterItem(index: 1, title: "Chapitre 2", timeSeconds: 471),
+            ChapterItem(index: 2, title: "Chapitre 3", timeSeconds: 2174)
+        ]
+        try render(
+            ZStack(alignment: .bottom) {
+                Theme.Colors.background
+                MusicMiniBar()
+            }.environment(model),
+            size: CGSize(width: 960, height: 140), name: "check-audiobook-minibar-dark", to: dir, scheme: .dark
+        )
+        model.musicController.chapters = []
         model.stopMusic()
 
         // FilterToolbar with expanded inline search on tight width (verifies zero pill wrapping) + custom library profiles.

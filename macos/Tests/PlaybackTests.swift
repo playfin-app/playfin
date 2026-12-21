@@ -16,10 +16,15 @@ final class PlaybackTests: AppTestCase {
 
         let model = makeLibraryModel(server: server, tempDir: tempDir)
         model.play(makeItem(id: "book-1", type: "AudioBook"))
-        XCTAssertTrue(try XCTUnwrap(model.playback).url.contains("/Audio/book-1/stream"))
+        XCTAssertNil(model.playback, "audiobooks play inline in the floating mini bar")
+        XCTAssertTrue(try XCTUnwrap(model.musicPlayback).url.contains("/Audio/book-1/stream"))
 
-        model.playback = nil
+        // Jumping to a chapter on the same playing audiobook seeks without reopening a new window.
+        model.play(makeItem(id: "book-1", type: "AudioBook"), startSeconds: 471)
+        XCTAssertEqual(model.musicController.currentTime, 471)
+
         model.play(makeItem(id: "film-1", type: "Movie"))
+        XCTAssertNil(model.musicPlayback, "starting a movie stops inline audio")
         XCTAssertTrue(try XCTUnwrap(model.playback).url.contains("/Videos/film-1/stream"))
     }
 
@@ -64,6 +69,9 @@ final class PlaybackTests: AppTestCase {
         func waitForPlayback(_ id: String) async {
             for _ in 0..<100 where model.playback?.movie.id != id { try? await Task.sleep(nanoseconds: 50_000_000) }
         }
+        func waitForAudioPlayback(_ id: String) async {
+            for _ in 0..<100 where model.musicPlayback?.movie.id != id { try? await Task.sleep(nanoseconds: 50_000_000) }
+        }
 
         model.play(item("serie-1", "Series"))
         await waitForPlayback("ep-2")
@@ -71,11 +79,12 @@ final class PlaybackTests: AppTestCase {
 
         model.playback = nil
         model.play(item("author-1", "Folder"))
-        await waitForPlayback("book-1")
-        XCTAssertEqual(model.playback?.movie.id, "book-1", "a folder or an author plays its first book")
-        XCTAssertTrue(model.playback?.url.contains("/Audio/") ?? false, "livre audio : flux audio")
+        await waitForAudioPlayback("book-1")
+        XCTAssertNil(model.playback, "audiobooks play inline in the mini bar")
+        XCTAssertEqual(model.musicPlayback?.movie.id, "book-1", "a folder or an author plays its first book")
+        XCTAssertTrue(model.musicPlayback?.url.contains("/Audio/") ?? false, "livre audio : flux audio")
 
-        model.playback = nil
+        model.stopMusic()
         model.play(item("movie-1", "Movie"))
         XCTAssertEqual(model.playback?.movie.id, "movie-1", "a movie starts right away")
 

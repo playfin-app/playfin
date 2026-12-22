@@ -260,6 +260,65 @@ impl JellyfinClient {
         Ok(response.items)
     }
 
+    /// Most recent albums of an artist (at most 5): one of them lends its cover to an artist without a picture.
+    /// `include_appearances`: the albums of others on which the artist plays too (compilations, guests).
+    pub async fn artist_albums(
+        &self,
+        artist_id: String,
+        include_appearances: bool,
+    ) -> Result<Vec<Movie>, JellyfinError> {
+        let user_id = self.user_id()?;
+        let filter = if include_appearances {
+            "artistIds"
+        } else {
+            "albumArtistIds"
+        };
+        let response: ItemsResponse<Movie> = self
+            .get_json(
+                "/Items",
+                &[
+                    ("userId", user_id.as_str()),
+                    (filter, artist_id.as_str()),
+                    ("includeItemTypes", "MusicAlbum"),
+                    ("recursive", "true"),
+                    ("limit", "5"),
+                    ("enableTotalRecordCount", "false"),
+                    ("sortBy", "PremiereDate,SortName"),
+                    ("sortOrder", "Descending"),
+                    ("fields", "ImageBlurHashes,Type"),
+                ],
+            )
+            .await?;
+        Ok(response.items)
+    }
+
+    /// Chapters of an item as known by the server (empty if it has none).
+    pub async fn chapters(&self, item_id: String) -> Result<Vec<ItemChapter>, JellyfinError> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "PascalCase")]
+        struct Item {
+            #[serde(default)]
+            chapters: Option<Vec<ItemChapter>>,
+        }
+        let user_id = self.user_id()?;
+        let response: ItemsResponse<Item> = self
+            .get_json(
+                "/Items",
+                &[
+                    ("userId", user_id.as_str()),
+                    ("ids", item_id.as_str()),
+                    ("fields", "Chapters"),
+                ],
+            )
+            .await?;
+        Ok(response
+            .items
+            .into_iter()
+            .next()
+            .and_then(|i| i.chapters)
+            .unwrap_or_default())
+    }
+
     /// Full record of an item (with the cast, absent from the lists to keep them light).
     pub async fn item_details(&self, item_id: String) -> Result<Movie, JellyfinError> {
         let user_id = self.user_id()?;

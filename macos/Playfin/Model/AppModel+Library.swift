@@ -25,8 +25,9 @@ extension AppModel {
         } catch {
             // offline mode: keep the cached libraries
         }
-        await loadLatestByLibrary(client)
-        await loadFavorites(client)
+        async let latest: Void = loadLatestByLibrary(client)
+        async let favorites: Void = loadFavorites(client)
+        _ = await (latest, favorites)
     }
 
     /// "Favourites" row: the copy first, then the server.
@@ -65,7 +66,19 @@ extension AppModel {
                 latestByLibrary = cached
             }
         }
-        let fresh = await withTaskGroup(of: (Int, [Movie]).self) { group in
+        // The audiobooks take many requests: the other rows do not wait for them.
+        func publish(_ fresh: [Int: [Movie]]) {
+            guard self.client === client else { return }
+            let rows = views.enumerated().compactMap { index, view -> LibraryLatest? in
+                let items = fresh[index] ?? latestByLibrary.first { $0.library.id == view.id }?.items ?? []
+                return items.isEmpty ? nil : LibraryLatest(library: view, items: items)
+            }
+            guard !rows.isEmpty else { return }
+            remember(rows.flatMap(\.items))
+            latestByLibrary = rows
+        }
+        let quickRows = views.filter { $0.collectionType?.lowercased() != "books" }.count
+        await withTaskGroup(of: (Int, [Movie]).self) { group in
             for (index, view) in views.enumerated() {
                 if view.collectionType?.lowercased() == "books" {
                     group.addTask { (index, await Self.latestAudiobooks(in: view.id, client: client)) }
@@ -73,15 +86,12 @@ extension AppModel {
                     group.addTask { (index, (try? await client.latestInLibrary(parentId: view.id, limit: 20)) ?? []) }
                 }
             }
-            var results: [(Int, [Movie])] = []
-            for await result in group { results.append(result) }
-            return results.sorted { $0.0 < $1.0 }
-        }
-        guard self.client === client else { return }
-        let rows = fresh.compactMap { index, items in items.isEmpty ? nil : LibraryLatest(library: views[index], items: items) }
-        if !rows.isEmpty {
-            remember(rows.flatMap(\.items))
-            latestByLibrary = rows
+            var fresh: [Int: [Movie]] = [:]
+            for await (index, items) in group {
+                fresh[index] = items
+                let quickDone = fresh.keys.filter { views[$0].collectionType?.lowercased() != "books" }.count
+                if quickDone == quickRows { publish(fresh) }
+            }
         }
     }
 
@@ -97,24 +107,15 @@ extension AppModel {
         let topLevel = page.items
         guard !topLevel.isEmpty else { return [] }
 
-        let resolved: [Movie] = await withTaskGroup(of: [Movie].self) { group in
-            for item in topLevel {
-                if !item.isContainer {
-                    group.addTask { [item] }
-                    continue
-                }
-                group.addTask {
-                    let sub = (try? await client.libraryItems(
-                        parentId: item.id, startIndex: 0, limit: 200,
-                        sortBy: "DateCreated", sortOrder: "Descending", includeItemTypes: nil
-                    ))?.items ?? []
-                    return AudiobookGrouping.books(inside: item, children: sub)
-                }
-            }
-            var all: [Movie] = []
-            for await batch in group { all.append(contentsOf: batch) }
-            return all
-        }
+        // One request per folder, a few at a time: up to 200 at once kept the server (and the posters) waiting.
+        let resolved = await topLevel.concurrentMap(limit: 6) { item -> [Movie] in
+            guard item.isContainer else { return [item] }
+            let sub = (try? await client.libraryItems(
+                parentId: item.id, startIndex: 0, limit: 200,
+                sortBy: "DateCreated", sortOrder: "Descending", includeItemTypes: nil
+            ))?.items ?? []
+            return AudiobookGrouping.books(inside: item, children: sub)
+        }.flatMap { $0 }
 
         var seen = Set<String>()
         let unique = resolved.filter { seen.insert($0.id).inserted }
@@ -189,9 +190,10 @@ extension AppModel {
         }
         isLoadingMoreLibraryItems = false
 
-        // Reloading the same list in the same order: we keep the old one displayed (no jump of
-        // the grid) and replace it all at once at the end. Otherwise we show the pages as they come.
-        let publishProgressively = isSwitchingLibrary || sortChanged || libraryItems.isEmpty
+        // A list already displayed in this order (the same library, or the saved copy of a new one) stays as it is and is
+        // replaced all at once at the end: the grid neither jumps nor shrinks to the first page. Otherwise we show the
+        // pages as they come.
+        let publishProgressively = (sortChanged && !isSwitchingLibrary) || libraryItems.isEmpty
         libraryLoadError = nil
 
         let types = includeItemTypes(forLibrary: libraryId)
@@ -220,7 +222,8 @@ extension AppModel {
                 }
                 let done = page.items.isEmpty || received >= Int(page.totalRecordCount)
                 if publishProgressively || done {
-                    libraryItems = loaded
+                    // Nothing new since the saved copy: the grid is not built again.
+                    if libraryItems != loaded { libraryItems = loaded }
                     libraryTotalCount = max(page.totalRecordCount, UInt32(loaded.count))
                     isLoadingLibrary = false
                 }
@@ -418,5 +421,28 @@ enum AudiobookGrouping {
             return children
         }
         return [folder]
+    }
+}
+
+extension Array where Element: Sendable {
+    /// Transforms every element, at most `limit` at the same time. The order is kept.
+    func concurrentMap<T: Sendable>(limit: Int, _ transform: @escaping @Sendable (Element) async -> T) async -> [T] {
+        await withTaskGroup(of: (Int, T).self) { group in
+            var next = 0
+            func startNext() {
+                guard next < count else { return }
+                let index = next
+                let element = self[index]
+                next += 1
+                group.addTask { (index, await transform(element)) }
+            }
+            for _ in 0..<Swift.max(1, limit) { startNext() }
+            var results: [(Int, T)] = []
+            for await result in group {
+                results.append(result)
+                startNext()
+            }
+            return results.sorted { $0.0 < $1.0 }.map(\.1)
+        }
     }
 }

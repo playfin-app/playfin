@@ -203,6 +203,10 @@ final class AppModel {
     }
     var fallbackArtwork: [String: FallbackArtwork] = [:]
     @ObservationIgnored var fallbackArtworkRequested: Set<String> = []
+    /// Items waiting for a cover, covers found but not shown yet, and searches in progress (see `requestFallbackArtwork`).
+    @ObservationIgnored var fallbackArtworkQueue: [Movie] = []
+    @ObservationIgnored var fallbackArtworkFound: [String: FallbackArtwork] = [:]
+    @ObservationIgnored var fallbackArtworkWorkers = 0
 
     /// Embedded chapters fetched from Jellyfin or probed via `libmpv` for single-file audiobooks (`.m4b`, `.mp3`, etc.).
     var audiobookChaptersCache: [String: [AudiobookChapter]] = [:]

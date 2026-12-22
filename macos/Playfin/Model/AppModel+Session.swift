@@ -400,6 +400,8 @@ extension AppModel {
         known = [:]
         fallbackArtwork = [:]
         fallbackArtworkRequested = []
+        fallbackArtworkQueue = []
+        fallbackArtworkFound = [:]
         audiobookChaptersCache = [:]
         chapterTasks.values.forEach { $0.cancel() }
         chapterTasks = [:]

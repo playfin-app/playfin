@@ -82,6 +82,7 @@
 		C5666F937C0A9AFEA8F72DF5 /* LibraryGridView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82529771F8F5F1211A3A015C /* LibraryGridView.swift */; };
 		CB7A0A9A9FE449FE95215844 /* PlayerSettingsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6AE6097305B7E6E17B4140C1 /* PlayerSettingsTests.swift */; };
 		D1FCA971E896EC809D33998E /* ProfileStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69C979CA70350D1CB0DC0BBD /* ProfileStore.swift */; };
+		DF259989511E19D4C201C1F9 /* PosterGrid.swift in Sources */ = {isa = PBXBuildFile; fileRef = 450695CB377784CBBB832EC7 /* PosterGrid.swift */; };
 		E37CD8BC39C24AEB8B9BC14A /* MusicDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 028FE8B64FA9C6A108B37498 /* MusicDetailView.swift */; };
 		E53F8FE13425B2D97DF414CA /* ScreenshotTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAFF8B091E41AF4DD9D530DA /* ScreenshotTests.swift */; };
 		E75BB63AD6F7EF35B00A19F6 /* SessionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A72BE815237B2884DD298016 /* SessionTests.swift */; };
@@ -151,6 +152,7 @@
 		3FD5631F0A206F517E39EC98 /* PlaybackTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackTests.swift; sourceTree = "<group>"; };
 		4009EF06EFD86E13F92D2126 /* LibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryView.swift; sourceTree = "<group>"; };
 		42A7934A080D8E2CDF5333C2 /* Network.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Network.framework; path = System/Library/Frameworks/Network.framework; sourceTree = SDKROOT; };
+		450695CB377784CBBB832EC7 /* PosterGrid.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PosterGrid.swift; sourceTree = "<group>"; };
 		4CCC98ED8386F42DAB114601 /* PlayerWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerWindow.swift; sourceTree = "<group>"; };
 		4D71B24705D3EC482DBECE75 /* AsyncArtworkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AsyncArtworkTests.swift; sourceTree = "<group>"; };
 		55A94C2F7FC7D1FF1B263CF4 /* MockHttpServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MockHttpServer.swift; sourceTree = "<group>"; };
@@ -375,6 +377,7 @@
 				82529771F8F5F1211A3A015C /* LibraryGridView.swift */,
 				4009EF06EFD86E13F92D2126 /* LibraryView.swift */,
 				DF810868582ADC6807EF58F9 /* MoviesGridView.swift */,
+				450695CB377784CBBB832EC7 /* PosterGrid.swift */,
 			);
 			path = Library;
 			sourceTree = "<group>";
@@ -648,6 +651,7 @@
 				F2CE18E8FCD63DB27EAD91C6 /* PlayerWindow.swift in Sources */,
 				F5B403A2394C602BFBDBED11 /* PlayfinApp.swift in Sources */,
 				ED5A96524368A4200A440B07 /* PosterCard.swift in Sources */,
+				DF259989511E19D4C201C1F9 /* PosterGrid.swift in Sources */,
 				D1FCA971E896EC809D33998E /* ProfileStore.swift in Sources */,
 				710404F872262F5FB4F5EBD2 /* ProfileSwitcher.swift in Sources */,
 				564E603840AF4638AA2A05F2 /* ProfilesSettingsTab.swift in Sources */,

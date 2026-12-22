@@ -11,6 +11,11 @@ struct PosterCard: View {
     var aspectRatio: Double? = nil
     @State private var isHovered = false
 
+    private static let captionSpacing: CGFloat = 8
+    private static let titleHeight: CGFloat = 16
+    /// Everything under the image: fixed, so that a grid can work out its height (see `PosterGridLayout`).
+    static let captionHeight = captionSpacing + titleHeight
+
     private var cardRatio: Double {
         aspectRatio ?? movie.cardAspectRatio
     }
@@ -34,7 +39,7 @@ struct PosterCard: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Self.captionSpacing) {
             ZStack {
                 Color.clear
                     .aspectRatio(cardRatio, contentMode: .fit)
@@ -101,14 +106,11 @@ struct PosterCard: View {
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Theme.Colors.textPrimary)
                 .lineLimit(1)
+                .frame(height: Self.titleHeight)
         }
         .contentShape(Rectangle())
         .onHover { isHovered = $0 }
-        .task(id: movie.id) {
-            if movie.imageTag(.primary) == nil, movie.isMusicArtist || (movie.isContainer && !movie.isSeries) {
-                await model.ensureFallbackArtwork(for: movie)
-            }
-        }
+        .onAppear { model.requestFallbackArtwork(for: movie) }
         .contextMenu {
             Button(movie.resumeSeconds > 0 ? "Resume playback" : "Play", systemImage: "play.fill") {
                 model.play(movie, fromStart: false)

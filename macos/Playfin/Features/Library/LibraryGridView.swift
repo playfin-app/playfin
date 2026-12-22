@@ -26,18 +26,17 @@ struct LibraryGridView: View {
     }
 
     private var showsLetterSections: Bool {
-        LibraryPreferences.showsLetterSections(
-            sort: sortOption, search: search, genre: selectedGenre, itemCount: filteredItems.count)
+        LibraryPreferences.showsLetterSections(sort: sortOption, search: search, genre: selectedGenre)
     }
 
     private var sortParameters: (sortBy: String, sortOrder: String) { sortOption.serverParameters }
 
     /// Content computed outside `body` (see `GridContentBuilder`); `nil` until the first computation is done.
     @State private var content: GridContent?
+    @State private var gridScroller = PosterGridScroller()
 
     private var allGenresWithCounts: [(genre: String, count: Int)] { content?.genres ?? [] }
     private var filteredItems: [Movie] { content?.filtered ?? [] }
-    private var groupedLetterSections: [(letter: String, movies: [Movie])] { content?.sections ?? [] }
     private var activeLetters: Set<String> { content?.activeLetters ?? [] }
 
     private var library: UserView? {
@@ -69,128 +68,99 @@ struct LibraryGridView: View {
 
     private var cardSize: CardSize { CardSize(rawValue: cardSizeRaw) ?? .medium }
 
-    private var columns: [GridItem] {
-        let range = cardSize.columnRange
-        return [GridItem(.adaptive(minimum: range.min, maximum: range.max), spacing: 18)]
-    }
-
     var body: some View {
-        ScrollViewReader { proxy in
-            ZStack(alignment: .trailing) {
-                VStack(spacing: 0) {
-                    FilterToolbar(
-                        title: library?.name ?? "Library",
-                        filterProfile: filterProfile,
-                        totalCount: Int(model.libraryTotalCount > 0 ? model.libraryTotalCount : UInt32(model.libraryItems.count)),
-                        filteredCount: filteredItems.count,
-                        sortOption: $sortOption,
-                        watchFilter: $watchFilter,
-                        selectedGenre: $selectedGenre,
-                        genres: allGenresWithCounts,
-                        hasActiveFilters: hasActiveFilters,
-                        onResetFilters: {
-                            watchFilter = .all
-                            selectedGenre = nil
-                            search = ""
-                        },
-                        search: $search,
-                        searchPrompt: "Filter…"
+        ZStack(alignment: .trailing) {
+            VStack(spacing: 0) {
+                FilterToolbar(
+                    title: library?.name ?? "Library",
+                    filterProfile: filterProfile,
+                    totalCount: Int(model.libraryTotalCount > 0 ? model.libraryTotalCount : UInt32(model.libraryItems.count)),
+                    filteredCount: filteredItems.count,
+                    sortOption: $sortOption,
+                    watchFilter: $watchFilter,
+                    selectedGenre: $selectedGenre,
+                    genres: allGenresWithCounts,
+                    hasActiveFilters: hasActiveFilters,
+                    onResetFilters: {
+                        watchFilter = .all
+                        selectedGenre = nil
+                        search = ""
+                    },
+                    search: $search,
+                    searchPrompt: "Filter…"
+                )
+
+                if content == nil {
+                    LoadingStateView(message: "Loading the library…")
+                } else if let error = model.libraryLoadError, model.libraryItems.isEmpty {
+                    ErrorStateView(
+                        title: model.isServerUnreachable ? "Library not saved" : "Unable to load",
+                        message: model.isServerUnreachable
+                            ? "The server is unreachable and this library has not been saved on this Mac yet."
+                            : error,
+                        systemImage: model.isServerUnreachable ? "wifi.slash" : "exclamationmark.triangle",
+                        retry: { Task { await reloadWithSort(force: true) } }
                     )
-
-                    if content == nil {
-                        LoadingStateView(message: "Loading the library…")
-                    } else if let error = model.libraryLoadError, model.libraryItems.isEmpty {
-                        ErrorStateView(
-                            title: model.isServerUnreachable ? "Library not saved" : "Unable to load",
-                            message: model.isServerUnreachable
-                                ? "The server is unreachable and this library has not been saved on this Mac yet."
-                                : error,
-                            systemImage: model.isServerUnreachable ? "wifi.slash" : "exclamationmark.triangle",
-                            retry: { Task { await reloadWithSort(force: true) } }
+                } else if filteredItems.isEmpty {
+                    ContentUnavailableView {
+                        Label(
+                            hasActiveFilters ? "No matching item" : "Empty library",
+                            systemImage: hasActiveFilters ? "line.3.horizontal.decrease.circle" : "folder"
                         )
-                    } else if filteredItems.isEmpty {
-                        ContentUnavailableView {
-                            Label(
-                                hasActiveFilters ? "No matching item" : "Empty library",
-                                systemImage: hasActiveFilters ? "line.3.horizontal.decrease.circle" : "folder"
-                            )
-                        } description: {
-                            Text(
-                                hasActiveFilters
-                                    ? "Change your filters or try another keyword."
-                                    : "This library contains no item on the server."
-                            )
-                        } actions: {
-                            if hasActiveFilters {
-                                Button("Reset filters") {
-                                    watchFilter = .all
-                                    selectedGenre = nil
-                                    search = ""
-                                }
+                    } description: {
+                        Text(
+                            hasActiveFilters
+                                ? "Change your filters or try another keyword."
+                                : "This library contains no item on the server."
+                        )
+                    } actions: {
+                        if hasActiveFilters {
+                            Button("Reset filters") {
+                                watchFilter = .all
+                                selectedGenre = nil
+                                search = ""
                             }
                         }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    } else {
-                        ScrollView {
-                            if showsLetterSections {
-                                // A single grid with sections: a lazy grid inside a lazy stack could re-measure itself
-                                // endlessly and freeze the app.
-                                LazyVGrid(columns: columns, alignment: .leading, spacing: 22, pinnedViews: [.sectionHeaders]) {
-                                    ForEach(groupedLetterSections, id: \.letter) { section in
-                                        Section {
-                                            ForEach(section.movies, id: \.id) { movie in
-                                                gridItemCard(for: movie)
-                                            }
-                                        } header: {
-                                            LetterSectionHeader(letter: section.letter, count: section.movies.count)
-                                                .id("letter_\(section.letter)")
-                                        }
-                                    }
-                                }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    ScrollView {
+                        if let content {
+                            PosterGrid(content: content, showsLetterSections: showsLetterSections, cardSize: cardSize,
+                                       scroller: gridScroller)
                                 .padding(.horizontal, Theme.Spacing.screenMargin)
-                                .padding(.trailing, 28) // room for the alphabet bar
+                                .padding(.trailing, showsLetterSections ? 28 : 0) // room for the alphabet bar
                                 .padding(.vertical, 16)
-                            } else {
-                                LazyVGrid(columns: columns, spacing: 22) {
-                                    ForEach(filteredItems, id: \.id) { movie in
-                                        gridItemCard(for: movie)
-                                    }
-                                }
-                                .padding(.horizontal, Theme.Spacing.screenMargin)
-                                .padding(.vertical, 16)
-                            }
+                        }
 
-                            // Loading indicator for the next page
-                            if model.isLoadingMoreLibraryItems {
-                                HStack(spacing: 8) {
-                                    ProgressView()
-                                        .controlSize(.small)
-                                    Text("Loading more…")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                                .padding(.vertical, 20)
-                            } else if model.libraryItems.count >= Int(model.libraryTotalCount) && model.libraryTotalCount > 0 {
-                                Text("\(model.libraryTotalCount) items in total")
+                        // Loading indicator for the next page
+                        if model.isLoadingMoreLibraryItems {
+                            HStack(spacing: 8) {
+                                ProgressView()
+                                    .controlSize(.small)
+                                Text("Loading more…")
                                     .font(.caption)
-                                    .foregroundStyle(.tertiary)
-                                    .padding(.vertical, 24)
+                                    .foregroundStyle(.secondary)
                             }
-
-                            MusicMiniBarBottomSpacer()
+                            .padding(.vertical, 20)
+                        } else if model.libraryItems.count >= Int(model.libraryTotalCount) && model.libraryTotalCount > 0 {
+                            Text("\(model.libraryTotalCount) items in total")
+                                .font(.caption)
+                                .foregroundStyle(.tertiary)
+                                .padding(.vertical, 24)
                         }
+
+                        MusicMiniBarBottomSpacer()
                     }
                 }
+            }
 
-                // Vertical alphabet bar for quick jumping
-                if showsLetterSections {
-                    AlphabetJumpBar(activeLetters: activeLetters) { letter in
-                        withAnimation(Theme.Motion.standard) {
-                            proxy.scrollTo("letter_\(letter)", anchor: .top)
-                        }
-                    }
-                    .padding(.trailing, 6)
+            // Vertical alphabet bar for quick jumping
+            if showsLetterSections {
+                AlphabetJumpBar(activeLetters: activeLetters) { letter in
+                    gridScroller.scroll(to: letter)
                 }
+                .padding(.trailing, 6)
             }
         }
         .background(Theme.Colors.background)
@@ -240,14 +210,6 @@ struct LibraryGridView: View {
         let loadedLibraryId: String?
         /// End of a load that left the list empty (an empty library): built then, not stuck on "Loading…".
         let isLoading: Bool
-    }
-
-    @ViewBuilder
-    private func gridItemCard(for movie: Movie) -> some View {
-        RouteLink(value: Route.movie(movie.id)) {
-            PosterCard(movie: movie, imageHeight: cardSize.imageHeight, aspectRatio: content?.cardAspectRatio)
-        }
-        .buttonStyle(CardButtonStyle())
     }
 
     private func normalizeFiltersForProfile() {

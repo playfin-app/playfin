@@ -96,9 +96,6 @@ struct LibraryPreferences: Equatable {
     var watchFilter: WatchFilter = .all
     var genre: String?
 
-    /// Below this number of items, no letter sections: they would hold one or two posters each.
-    static let minimumItemsForLetterSections = 50
-
     private static func key(_ libraryId: String, _ name: String) -> String { "library.\(libraryId).\(name)" }
 
     @MainActor static func load(libraryId: String, from defaults: UserDefaults = AppModel.userDefaults) -> LibraryPreferences {
@@ -115,9 +112,9 @@ struct LibraryPreferences: Equatable {
         defaults.set(genre, forKey: Self.key(libraryId, "genre"))
     }
 
-    /// Letter sections and A–Z bar: title order, no search or genre, and enough items to be worth it.
-    static func showsLetterSections(sort: MovieSortOption, search: String, genre: String?, itemCount: Int) -> Bool {
-        sort == .titleAsc && search.isEmpty && genre == nil && itemCount >= minimumItemsForLetterSections
+    /// Letter sections and A–Z bar: title order, no search or genre. The same in every library, whatever its size.
+    static func showsLetterSections(sort: MovieSortOption, search: String, genre: String?) -> Bool {
+        sort == .titleAsc && search.isEmpty && genre == nil
     }
 }
 
@@ -131,10 +128,10 @@ struct MoviesGridView: View {
     @State private var selectedGenre: String? = nil
 
     @State private var content: GridContent?
+    @State private var gridScroller = PosterGridScroller()
 
     private var allGenresWithCounts: [(genre: String, count: Int)] { content?.genres ?? [] }
     private var filteredMovies: [Movie] { content?.filtered ?? [] }
-    private var groupedLetterSections: [(letter: String, movies: [Movie])] { content?.sections ?? [] }
     private var activeLetters: Set<String> { content?.activeLetters ?? [] }
 
     private var gridQuery: GridQuery {
@@ -158,112 +155,77 @@ struct MoviesGridView: View {
     @AppStorage("libraryCardSize") private var cardSizeRaw = CardSize.medium.rawValue
 
     private var showsLetterSections: Bool {
-        LibraryPreferences.showsLetterSections(sort: sortOption, search: search, genre: nil, itemCount: filteredMovies.count)
-    }
-
-    private var columns: [GridItem] {
-        let range = (CardSize(rawValue: cardSizeRaw) ?? .medium).columnRange
-        return [GridItem(.adaptive(minimum: range.min, maximum: range.max), spacing: 18)]
+        LibraryPreferences.showsLetterSections(sort: sortOption, search: search, genre: selectedGenre ?? model.selectedGenreFilter)
     }
 
     var body: some View {
-        ScrollViewReader { proxy in
-            ZStack(alignment: .trailing) {
-                VStack(spacing: 0) {
-                    FilterToolbar(
-                        title: "Movies",
-                        totalCount: model.movies.count,
-                        filteredCount: filteredMovies.count,
-                        sortOption: $sortOption,
-                        watchFilter: $watchFilter,
-                        selectedGenre: Binding(
-                            get: { selectedGenre ?? model.selectedGenreFilter },
-                            set: { newValue in
-                                selectedGenre = newValue
-                                model.selectedGenreFilter = newValue
-                            }
-                        ),
-                        genres: allGenresWithCounts,
-                        hasActiveFilters: hasActiveFilters,
-                        onResetFilters: {
-                            watchFilter = .all
-                            selectedGenre = nil
-                            model.selectedGenreFilter = nil
-                            search = ""
-                        },
-                        search: $search,
-                        searchPrompt: "Filter…"
-                    )
-
-                    // Still loading with nothing to show: not "No matching movie" for a split second.
-                    if content == nil {
-                        LoadingStateView()
-                    } else if filteredMovies.isEmpty {
-                        ContentUnavailableView {
-                            Label("No matching movie", systemImage: "film.stack")
-                        } description: {
-                            Text("Change your filters or try another search term.")
-                        } actions: {
-                            if hasActiveFilters {
-                                Button("Reset filters") {
-                                    watchFilter = .all
-                                    selectedGenre = nil
-                                    model.selectedGenreFilter = nil
-                                    search = ""
-                                }
-                            }
+        ZStack(alignment: .trailing) {
+            VStack(spacing: 0) {
+                FilterToolbar(
+                    title: "Movies",
+                    totalCount: model.movies.count,
+                    filteredCount: filteredMovies.count,
+                    sortOption: $sortOption,
+                    watchFilter: $watchFilter,
+                    selectedGenre: Binding(
+                        get: { selectedGenre ?? model.selectedGenreFilter },
+                        set: { newValue in
+                            selectedGenre = newValue
+                            model.selectedGenreFilter = newValue
                         }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    } else {
-                        ScrollView {
-                            if showsLetterSections {
-                                // A single grid with sections: a lazy grid inside a lazy stack could re-measure itself
-                                // endlessly and freeze the app.
-                                LazyVGrid(columns: columns, alignment: .leading, spacing: 22, pinnedViews: [.sectionHeaders]) {
-                                    ForEach(groupedLetterSections, id: \.letter) { section in
-                                        Section {
-                                            ForEach(section.movies, id: \.id) { movie in
-                                                RouteLink(value: Route.movie(movie.id)) {
-                                                    PosterCard(movie: movie, imageHeight: (CardSize(rawValue: cardSizeRaw) ?? .medium).imageHeight)
-                                                }
-                                                .buttonStyle(CardButtonStyle())
-                                            }
-                                        } header: {
-                                            LetterSectionHeader(letter: section.letter, count: section.movies.count)
-                                                .id("letter_\(section.letter)")
-                                        }
-                                    }
-                                }
-                                .padding(.horizontal, Theme.Spacing.screenMargin)
-                                .padding(.trailing, 28) // room for the alphabet bar
-                                .padding(.vertical, 16)
-                            } else {
-                                LazyVGrid(columns: columns, spacing: 22) {
-                                    ForEach(filteredMovies, id: \.id) { movie in
-                                        RouteLink(value: Route.movie(movie.id)) {
-                                            PosterCard(movie: movie, imageHeight: (CardSize(rawValue: cardSizeRaw) ?? .medium).imageHeight)
-                                        }
-                                        .buttonStyle(CardButtonStyle())
-                                    }
-                                }
-                                .padding(.horizontal, Theme.Spacing.screenMargin)
-                                .padding(.vertical, 16)
-                            }
+                    ),
+                    genres: allGenresWithCounts,
+                    hasActiveFilters: hasActiveFilters,
+                    onResetFilters: {
+                        watchFilter = .all
+                        selectedGenre = nil
+                        model.selectedGenreFilter = nil
+                        search = ""
+                    },
+                    search: $search,
+                    searchPrompt: "Filter…"
+                )
 
-                            MusicMiniBarBottomSpacer()
+                // Still loading with nothing to show: not "No matching movie" for a split second.
+                if content == nil {
+                    LoadingStateView()
+                } else if filteredMovies.isEmpty {
+                    ContentUnavailableView {
+                        Label("No matching movie", systemImage: "film.stack")
+                    } description: {
+                        Text("Change your filters or try another search term.")
+                    } actions: {
+                        if hasActiveFilters {
+                            Button("Reset filters") {
+                                watchFilter = .all
+                                selectedGenre = nil
+                                model.selectedGenreFilter = nil
+                                search = ""
+                            }
                         }
                     }
-                }
-
-                // Vertical alphabet bar (PlxNative / Plex style)
-                if showsLetterSections {
-                    AlphabetJumpBar(activeLetters: activeLetters) { letter in
-                        withAnimation(Theme.Motion.standard) {
-                            proxy.scrollTo("letter_\(letter)", anchor: .top)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    ScrollView {
+                        if let content {
+                            PosterGrid(content: content, showsLetterSections: showsLetterSections,
+                                       cardSize: CardSize(rawValue: cardSizeRaw) ?? .medium, scroller: gridScroller)
+                                .padding(.horizontal, Theme.Spacing.screenMargin)
+                                .padding(.trailing, showsLetterSections ? 28 : 0) // room for the alphabet bar
+                                .padding(.vertical, 16)
                         }
+
+                        MusicMiniBarBottomSpacer()
                     }
-                    .padding(.trailing, 6)
                 }
+            }
+
+            // Vertical alphabet bar (PlxNative / Plex style)
+            if showsLetterSections {
+                AlphabetJumpBar(activeLetters: activeLetters) { letter in
+                    gridScroller.scroll(to: letter)
+                }
+                .padding(.trailing, 6)
             }
         }
         .background(Theme.Colors.background)
@@ -293,6 +255,9 @@ struct MoviesGridView: View {
 
 /// Header pinned while scrolling, for each letter.
 struct LetterSectionHeader: View {
+    /// Fixed, so that the grid can work out its height (see `PosterGridLayout`).
+    static let height: CGFloat = 38
+
     let letter: String
     let count: Int
 
@@ -308,7 +273,7 @@ struct LetterSectionHeader: View {
 
             Spacer()
         }
-        .padding(.vertical, 8)
+        .frame(height: Self.height)
         .background(Theme.Colors.background)
     }
 }

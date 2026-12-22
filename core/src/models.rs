@@ -116,6 +116,17 @@ pub struct Movie {
     pub parent_backdrop_image_tags: Vec<String>,
 }
 
+/// Chapter of an item, as listed by the server.
+#[derive(Debug, Clone, Deserialize, uniffi::Record)]
+#[serde(rename_all = "PascalCase")]
+pub struct ItemChapter {
+    /// Often missing: the app then numbers the chapters.
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub start_position_ticks: i64,
+}
+
 /// Tag of an image: used to refresh the cache when the image changes on the server.
 #[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
 pub struct ImageTag {

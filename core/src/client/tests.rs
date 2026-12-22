@@ -26,7 +26,8 @@ fn movie() -> Movie {
 
 #[test]
 fn parent_id_parses_and_survives_the_disk_cache() {
-    let song: Movie = serde_json::from_str(r#"{"Id":"s1","Name":"Song","ParentId":"album-1"}"#).unwrap();
+    let song: Movie =
+        serde_json::from_str(r#"{"Id":"s1","Name":"Song","ParentId":"album-1"}"#).unwrap();
     assert_eq!(song.parent_id.as_deref(), Some("album-1"));
     let back: Movie = serde_json::from_str(&serde_json::to_string(&song).unwrap()).unwrap();
     assert_eq!(back.parent_id.as_deref(), Some("album-1"));
@@ -732,4 +733,88 @@ fn favorite_flag_parses_and_defaults_to_false() {
     assert!(fav.user_data.unwrap().is_favorite);
     // Old cache, written before the favourites: no required field.
     assert!(!movie().user_data.unwrap().is_favorite);
+}
+
+/// A signed-in client talking to a fake server.
+fn client_of(server: &wiremock::MockServer) -> (JellyfinClient, PathBuf) {
+    let (client, dir) = client("srv-http", "user-http");
+    client.set_server_url(&server.uri());
+    (client, dir)
+}
+
+#[tokio::test]
+async fn artist_albums_asks_for_the_right_albums_and_reads_their_cover() {
+    use wiremock::matchers::{method, path, query_param};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/Items"))
+        .and(query_param("albumArtistIds", "artist-1"))
+        .and(query_param("includeItemTypes", "MusicAlbum"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(
+            r#"{"Items":[{"Id":"empty","Name":"No cover","ImageTags":{}},
+                {"Id":"ok","Name":"Album","ImageTags":{"Primary":"tag1"},"ImageBlurHashes":{"Primary":{"tag1":"HASH"}}}]}"#,
+        ))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/Items"))
+        .and(query_param("artistIds", "artist-1"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(r#"{"Items":[]}"#))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let (client, dir) = client_of(&server);
+    let albums = client
+        .artist_albums("artist-1".into(), false)
+        .await
+        .unwrap();
+    assert_eq!(albums.len(), 2);
+    assert!(albums[0].image_tags.is_empty());
+    assert_eq!(albums[1].image_tags[0].tag, "tag1");
+    assert_eq!(albums[1].primary_blur_hash.as_deref(), Some("HASH"));
+    assert!(
+        client
+            .artist_albums("artist-1".into(), true)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn chapters_are_read_and_may_be_missing() {
+    use wiremock::matchers::{method, path, query_param};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+    let server = MockServer::start().await;
+    for (id, body) in [
+        (
+            "book",
+            r#"{"Items":[{"Id":"book","Chapters":[{"StartPositionTicks":0,"Name":"Prologue"},{"StartPositionTicks":6000000000}]}]}"#,
+        ),
+        ("none", r#"{"Items":[{"Id":"none"}]}"#),
+        ("null", r#"{"Items":[{"Id":"null","Chapters":null}]}"#),
+        ("gone", r#"{"Items":[]}"#),
+    ] {
+        Mock::given(method("GET"))
+            .and(path("/Items"))
+            .and(query_param("ids", id))
+            .and(query_param("fields", "Chapters"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(body))
+            .mount(&server)
+            .await;
+    }
+    let (client, dir) = client_of(&server);
+    let chapters = client.chapters("book".into()).await.unwrap();
+    assert_eq!(chapters.len(), 2);
+    assert_eq!(chapters[0].name.as_deref(), Some("Prologue"));
+    assert_eq!(chapters[1].name, None);
+    assert_eq!(chapters[1].start_position_ticks, 6_000_000_000);
+    for id in ["none", "null", "gone"] {
+        assert!(client.chapters(id.into()).await.unwrap().is_empty(), "{id}");
+    }
+    let _ = std::fs::remove_dir_all(dir);
 }

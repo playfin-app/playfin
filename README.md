@@ -19,7 +19,7 @@ Movies, shows, music and audiobooks, one click away.
 
 | | |
 |:---:|:---:|
-| ![A library shown as a grid of posters](docs/screenshots/movies.png) | ![The page of a movie, over one of its scenes](docs/screenshots/movie.png) |
+| ![A library shown as a grid of posters](docs/screenshots/movies.png) | ![The page of a movie, with its cast, over one of its scenes](docs/screenshots/movie.png) |
 | **Your libraries**, sorted and filtered the way you like | **Movie pages** with the essentials, over the artwork |
 | ![The video player with its controls](docs/screenshots/player.png) | ![The page of an audiobook, its chapters and the mini player](docs/screenshots/audiobook.png) |
 | **A player** that handles nearly every format | **Audiobooks and music**, which keep playing while you browse |

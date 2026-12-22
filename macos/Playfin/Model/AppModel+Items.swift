@@ -195,40 +195,62 @@ extension AppModel {
 
     /// Registers a fallback cover for a parent (e.g. artist without an image) from its already-loaded children.
     func registerFallbackArtwork(for parentId: String, from candidates: [Movie]) {
-        guard fallbackArtwork[parentId] == nil else { return }
-        let preferred = candidates.first { $0.isMusicAlbum && $0.imageTag(.primary) != nil }
-            ?? candidates.first { $0.imageTag(.primary) != nil }
-        guard let pick = preferred else { return }
-        fallbackArtwork[parentId] = FallbackArtwork(
-            itemId: pick.id,
-            tag: pick.imageTag(.primary),
-            blurHash: pick.primaryBlurHash
-        )
+        guard fallbackArtwork[parentId] == nil, let cover = Self.fallbackCover(from: candidates) else { return }
+        fallbackArtwork[parentId] = cover
     }
 
-    /// Resolves a fallback album/child cover once for any artist or non-series container missing a primary image.
-    func ensureFallbackArtwork(for item: Movie) async {
+    private static func fallbackCover(from candidates: [Movie]) -> FallbackArtwork? {
+        let pick = candidates.first { $0.isMusicAlbum && $0.imageTag(.primary) != nil }
+            ?? candidates.first { $0.imageTag(.primary) != nil }
+        return pick.map { FallbackArtwork(itemId: $0.id, tag: $0.imageTag(.primary), blurHash: $0.primaryBlurHash) }
+    }
+
+    /// Asks for an album/child cover, once, for any artist or non-series container missing a primary image.
+    /// The search does not belong to the card: a quick scroll cancelled it, and the cover then never came.
+    func requestFallbackArtwork(for item: Movie) {
         guard item.imageTag(.primary) == nil,
               item.isMusicArtist || (item.isContainer && !item.isSeries),
               fallbackArtwork[item.id] == nil,
-              !fallbackArtworkRequested.contains(item.id),
-              client != nil, !isServerUnreachable else { return }
-        fallbackArtworkRequested.insert(item.id)
+              client != nil, !isServerUnreachable,
+              fallbackArtworkRequested.insert(item.id).inserted else { return }
+        fallbackArtworkQueue.append(item)
+        // A few at a time: a page of artists asked for all its covers at once.
+        guard fallbackArtworkWorkers < 3 else { return }
+        fallbackArtworkWorkers += 1
+        Task {
+            // The last ones asked for first: they are the ones on screen.
+            while let next = fallbackArtworkQueue.popLast() {
+                let client = self.client
+                let cover = await findFallbackArtwork(for: next)
+                if let cover, self.client === client { publishFallbackArtwork(cover, for: next.id) }
+            }
+            fallbackArtworkWorkers -= 1
+        }
+    }
+
+    /// Covers arriving close together are shown together: each change draws again every card without an image.
+    private func publishFallbackArtwork(_ cover: FallbackArtwork, for id: String) {
+        fallbackArtworkFound[id] = cover
+        guard fallbackArtworkFound.count == 1 else { return }
+        Task {
+            try? await Task.sleep(for: .milliseconds(200))
+            let found = fallbackArtworkFound
+            fallbackArtworkFound = [:]
+            if !found.isEmpty { fallbackArtwork.merge(found) { current, _ in current } }
+        }
+    }
+
+    private func findFallbackArtwork(for item: Movie) async -> FallbackArtwork? {
+        // An artist: one light request is nearly always enough.
+        if item.isMusicArtist, let cover = await fetchArtistAlbumArtwork(artistId: item.id, filter: "AlbumArtistIds") { return cover }
 
         let directChildren = await children(of: item.id, sortBy: "PremiereDate,ProductionYear,SortName")
-        registerFallbackArtwork(for: item.id, from: directChildren)
-        if fallbackArtwork[item.id] != nil { return }
-
-        if item.isMusicArtist, let albumFallback = await fetchArtistAlbumArtwork(artistId: item.id) {
-            fallbackArtwork[item.id] = albumFallback
-            return
-        }
+        if let cover = Self.fallbackCover(from: directChildren) { return cover }
+        if item.isMusicArtist, let cover = await fetchArtistAlbumArtwork(artistId: item.id, filter: "ArtistIds") { return cover }
 
         // One extra hop for nested folders (e.g. author folder → collection folder → book with cover).
-        if let firstSub = directChildren.first(where: \.isContainer) {
-            let nested = await children(of: firstSub.id, sortBy: "SortName")
-            registerFallbackArtwork(for: item.id, from: nested)
-        }
+        guard let firstSub = directChildren.first(where: \.isContainer) else { return nil }
+        return Self.fallbackCover(from: await children(of: firstSub.id, sortBy: "SortName"))
     }
 
     /// Fetches embedded chapter markers for a single-file audiobook:
@@ -310,11 +332,11 @@ extension AppModel {
         id.isEmpty || libraries.contains { $0.id == id }
     }
 
-    private func fetchArtistAlbumArtwork(artistId: String) async -> FallbackArtwork? {
+    private func fetchArtistAlbumArtwork(artistId: String, filter: String) async -> FallbackArtwork? {
         guard let client, let session = client.sessionInfo() else { return nil }
         let base = session.serverUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         let path = "\(base)/Users/\(session.userId)/Items"
-            + "?ArtistIds=\(artistId)&IncludeItemTypes=MusicAlbum&Recursive=true&Limit=5&SortBy=PremiereDate,SortName&SortOrder=Descending"
+            + "?\(filter)=\(artistId)&IncludeItemTypes=MusicAlbum&Recursive=true&Limit=5&SortBy=PremiereDate,SortName&SortOrder=Descending"
         guard let url = URL(string: path) else { return nil }
         var request = URLRequest(url: url)
         request.setValue(session.accessToken, forHTTPHeaderField: "X-Emby-Token")

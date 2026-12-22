@@ -17,6 +17,8 @@ struct GridContent: Sendable {
     var genres: [(genre: String, count: Int)] = []
     /// Shape of every card of the grid (from the whole library: it does not change with the filters).
     var cardAspectRatio: Double = 2.0 / 3.0
+    /// The items letter by letter, in the order of `sections`.
+    var sectioned: [Movie] = []
     var filteredIds: [String] { filtered.map(\.id) }
 }
 
@@ -55,8 +57,9 @@ enum GridContentBuilder {
             grouped[letter, default: []].append(movie)
         }
         let letters = grouped.keys.sorted { a, b in
-            if a == "#" { return false }
-            if b == "#" { return true }
+            // Digits and symbols first, as in the A–Z bar and in the server's order.
+            if a == "#" { return b != "#" }
+            if b == "#" { return false }
             return a < b
         }
 
@@ -68,7 +71,8 @@ enum GridContentBuilder {
             sections: letters.map { ($0, grouped[$0] ?? []) },
             activeLetters: Set(letters),
             genres: counts.keys.sorted().map { ($0, counts[$0] ?? 0) },
-            cardAspectRatio: Movie.commonCardAspectRatio(of: items)
+            cardAspectRatio: Movie.commonCardAspectRatio(of: items),
+            sectioned: letters.flatMap { grouped[$0] ?? [] }
         )
     }
 

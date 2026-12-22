@@ -10,7 +10,8 @@ import AppKit
 /// 4. Asynchronous image decoding off the main thread (zero interface stutter).
 /// 5. Task cancellation when scrolling off screen (`onDisappear`).
 /// 6. Two new attempts after a passing failure (`ImageRetry`).
-/// 7. Smooth cross-fade (fade-in transition) when the image appears.
+/// 7. Smooth cross-fade when the image took a while to come (a quick one, from the disk, shows at once: fading every
+///    poster of a grid was close to half of the work of scrolling).
 public struct AsyncArtwork<Content: View, Placeholder: View>: View {
     let url: URL?
     let blurHash: String?
@@ -25,6 +26,8 @@ public struct AsyncArtwork<Content: View, Placeholder: View>: View {
     @State private var loadedURL: URL?
     @State private var loadTask: Task<Void, Never>?
     @State private var isLoaded: Bool = false
+    /// The image came late enough for the BlurHash to be noticed: it then fades in.
+    @State private var fadesIn = false
 
     // MARK: - Main initialiser with custom builders
 
@@ -82,8 +85,7 @@ public struct AsyncArtwork<Content: View, Placeholder: View>: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
             .clipped()
-            // Fade from the BlurHash to the image (no effect if the image was already in memory at creation)
-            .animation(Theme.Motion.fade, value: isLoaded)
+            .animation(fadesIn ? Theme.Motion.fade : nil, value: isLoaded)
             .task(id: url) {
                 await startLoading()
             }
@@ -134,11 +136,13 @@ public struct AsyncArtwork<Content: View, Placeholder: View>: View {
         // 3. Asynchronous task (disk then network). A passing failure (slow remote network, busy server)
         //    is tried again twice; otherwise the placeholder stays.
         loadTask?.cancel()
+        let started = ContinuousClock.now
         let currentTask = Task {
             for attempt in 0...ImageRetry.delays.count {
                 do {
                     guard let image = try await ImageCache.shared.loadImage(forKey: key, from: url),
                           !Task.isCancelled else { return }
+                    self.fadesIn = ContinuousClock.now - started > ArtworkFade.minimumWait
                     self.loadedImage = image
                     self.loadedURL = url
                     self.isLoaded = true
@@ -161,6 +165,11 @@ extension AsyncArtwork {
         copy.alignment = alignment
         return copy
     }
+}
+
+enum ArtworkFade {
+    /// Below this wait, an image replaces its placeholder without a fade.
+    static let minimumWait: Duration = .milliseconds(200)
 }
 
 // MARK: - Convenience initialisers

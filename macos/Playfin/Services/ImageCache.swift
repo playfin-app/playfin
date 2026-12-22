@@ -208,7 +208,7 @@ public final class ImageCache: @unchecked Sendable {
 
     /// Loads an image asynchronously (Memory -> Disk -> Network).
     /// Decodes the image off the main thread and shares concurrent requests.
-    public func loadImage(forKey key: String, from url: URL?) async throws -> NSImage? {
+    public func loadImage(forKey key: String, from url: URL?, priority: TaskPriority = .userInitiated) async throws -> NSImage? {
         // 1. Memory (instant)
         if let cached = memoryCache.object(forKey: key as NSString) {
             return cached
@@ -223,7 +223,7 @@ public final class ImageCache: @unchecked Sendable {
             }
 
             let id = UUID()
-            let newTask = Task<NSImage?, Error>.detached(priority: .userInitiated) { [weak self] () -> NSImage? in
+            let newTask = Task<NSImage?, Error>.detached(priority: priority) { [weak self] () -> NSImage? in
                 guard let self else { return nil }
                 // The task removes itself from the table when done: the caller that started it may have given up.
                 defer {

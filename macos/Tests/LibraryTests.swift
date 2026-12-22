@@ -161,6 +161,10 @@ final class LibraryTests: AppTestCase {
         XCTAssertEqual(all.filtered.map(\.name), ["Alien", "Avatar", "Brazil"])
         XCTAssertEqual(all.sections.map(\.letter), ["A", "B"])
         XCTAssertEqual(all.activeLetters, ["A", "B"])
+        // Digits first, as in the A–Z bar; the grid shows the same order as the list.
+        let digits = GridContentBuilder.build(items: items + [tinyMovie("4", name: "1917")], query: GridQuery(localSort: .titleAsc))
+        XCTAssertEqual(digits.sections.map(\.letter), ["#", "A", "B"])
+        XCTAssertEqual(digits.sectioned.map(\.id), digits.filtered.map(\.id))
         XCTAssertEqual(all.genres.first { $0.genre == "Drama" }?.count, 2)
 
         let action = GridContentBuilder.build(items: items, query: GridQuery(genre: "Action"))
@@ -199,6 +203,42 @@ final class LibraryTests: AppTestCase {
         XCTAssertEqual(cached.count, total)
     }
 
+    /// The saved copy stays whole while the server answers: it must never shrink to the first page (the grid jumped).
+    @MainActor
+    func testSavedCopyDoesNotShrinkWhileTheServerAnswers() async throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("jn-lib-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let total = 1200
+        let secondPage = AsyncStream<Void>.makeStream()
+        let release = DispatchSemaphore(value: 0)
+        let server = try await MockHttpServer.start(handler: { request in
+            let line = request.components(separatedBy: "\r\n").first ?? ""
+            let start = line.components(separatedBy: "startIndex=").dropFirst().first
+                .flatMap { Int($0.prefix { $0.isNumber }) } ?? 0
+            if start == 500 {
+                secondPage.continuation.yield()
+                _ = release.wait(timeout: .now() + 10)
+            }
+            let items = (start..<min(start + 500, total)).map { #"{"Id":"i-\#($0)","Name":"Film \#($0)"}"# }
+            return (200, #"{"Items":[\#(items.joined(separator: ","))],"TotalRecordCount":\#(total)}"#)
+        })
+        defer { server.stop() }
+
+        let model = makeLibraryModel(server: server, tempDir: tempDir)
+        let saved = (0..<900).map { tinyMovie("i-\($0)", name: "Film \($0)") }
+        await model.client?.storeLibraryItems(parentId: "lib-movies", items: saved)
+
+        let load = Task { await model.loadLibraryItems(libraryId: "lib-movies") }
+        // The second page is asked for: the first one has been received and handled.
+        for await _ in secondPage.stream { break }
+        XCTAssertEqual(model.libraryItems.count, 900, "the saved copy, not the first page")
+        release.signal()
+        await load.value
+        XCTAssertEqual(model.libraryItems.count, total)
+    }
+
     @MainActor
     func testSlowResponseFromPreviousLibraryDoesNotOverwriteCurrentLibrary() async throws {
         let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("jn-lib-\(UUID().uuidString)")
@@ -226,6 +266,58 @@ final class LibraryTests: AppTestCase {
     }
 }
 
+final class PosterGridTests: AppTestCase {
+    /// 6 columns of 190 pt: rows of 285 + 24 pt, 22 pt apart.
+    private func layout(_ count: Int, sections: [Int]? = nil, width: CGFloat = 6 * 190 + 5 * 18) -> PosterGridLayout {
+        PosterGridLayout(width: width, columnRange: (168, 200), cardAspectRatio: 2.0 / 3.0, captionHeight: 24,
+                         headerHeight: 38, itemCount: count, sections: sections)
+    }
+
+    func testEveryCardAndHeaderHasItsPlace() {
+        let flat = layout(13)
+        XCTAssertEqual(flat.columns, 6)
+        XCTAssertEqual(flat.height, 3 * 309 + 2 * 22, accuracy: 0.01)
+        XCTAssertEqual(flat.frame(ofItem: 7), CGRect(x: 208, y: 331, width: 190, height: 309))
+
+        // 7 cards (two rows), then 1 under the next header.
+        let letters = layout(8, sections: [7, 1])
+        XCTAssertEqual(letters.frame(ofItem: 0).minY, 60, "under its header")
+        XCTAssertEqual(letters.headerFrame(ofSection: 1).minY, 60 + 2 * 331, accuracy: 0.01)
+        XCTAssertEqual(letters.frame(ofItem: 7).origin, CGPoint(x: 0, y: 60 + 2 * 331 + 60), "a new letter starts a new row")
+        XCTAssertEqual(letters.height, letters.frame(ofItem: 7).maxY, accuracy: 0.01)
+    }
+
+    func testNothingBeforeTheWidthIsKnownOrWithoutItems() {
+        XCTAssertEqual(layout(100, width: 0).items(near: CGRect(x: 0, y: 0, width: 0, height: 700)), 0..<0)
+        XCTAssertEqual(layout(0).height, 0)
+        XCTAssertEqual(layout(0, sections: []).items(near: CGRect(x: 0, y: 0, width: 1230, height: 700)), 0..<0)
+    }
+
+    /// Whatever the position: every card on screen exists, few others do, and they come in a few at a time.
+    func testCardsOnScreenExistAndComeInGradually() {
+        let sections = [62, 3, 1, 140, 7, 88]
+        let grid = layout(sections.reduce(0, +), sections: sections)
+        var previous = grid.items(near: CGRect(x: 0, y: 0, width: 1230, height: 700))
+        for y in Swift.stride(from: CGFloat(0), through: grid.height - 700, by: 10) {
+            let visible = CGRect(x: 0, y: y, width: 1230, height: 700)
+            let mounted = grid.items(near: visible)
+            let shown = (0..<301).filter { grid.frame(ofItem: $0).intersects(visible) }
+            XCTAssertTrue(shown.allSatisfy(mounted.contains), "missing card at \(y)")
+            XCTAssertLessThanOrEqual(mounted.count, 42)
+            XCTAssertLessThanOrEqual(mounted.upperBound - previous.upperBound, 2, "a whole row at once at \(y)")
+            previous = mounted
+        }
+        XCTAssertEqual(previous.upperBound, 301, "the last card is reached")
+    }
+
+    func testPreloadingFollowsTheScroll() {
+        XCTAssertEqual(PosterPreloader.positions(from: 0..<10, to: 0..<12, ahead: 3, count: 100), [12, 13, 14])
+        XCTAssertEqual(PosterPreloader.positions(from: 80..<97, to: 82..<99, ahead: 3, count: 100), [99], "stops at the end")
+        XCTAssertEqual(PosterPreloader.positions(from: 82..<99, to: 84..<100, ahead: 3, count: 100), [])
+        XCTAssertEqual(PosterPreloader.positions(from: 10..<20, to: 2..<18, ahead: 3, count: 100), [1, 0], "going up")
+    }
+}
+
 @MainActor
 final class LibraryPreferencesTests: AppTestCase {
     func testSortAndFiltersAreRememberedPerLibrary() {
@@ -239,11 +331,59 @@ final class LibraryPreferencesTests: AppTestCase {
         XCTAssertNil(LibraryPreferences.load(libraryId: "movies").genre, "\"All genres\" is remembered too")
     }
 
-    func testSmallLibrariesHaveNoLetterSections() {
-        XCTAssertFalse(LibraryPreferences.showsLetterSections(sort: .titleAsc, search: "", genre: nil, itemCount: 19),
-                       "19 series: one poster per letter otherwise")
-        XCTAssertTrue(LibraryPreferences.showsLetterSections(sort: .titleAsc, search: "", genre: nil, itemCount: 301))
-        XCTAssertFalse(LibraryPreferences.showsLetterSections(sort: .dateAdded, search: "", genre: nil, itemCount: 301))
-        XCTAssertFalse(LibraryPreferences.showsLetterSections(sort: .titleAsc, search: "a", genre: nil, itemCount: 301))
+    /// Every library is sorted into letters, even a small one.
+    func testLetterSectionsFollowTheSortAndTheFilters() {
+        XCTAssertTrue(LibraryPreferences.showsLetterSections(sort: .titleAsc, search: "", genre: nil))
+        XCTAssertFalse(LibraryPreferences.showsLetterSections(sort: .dateAdded, search: "", genre: nil))
+        XCTAssertFalse(LibraryPreferences.showsLetterSections(sort: .titleAsc, search: "a", genre: nil))
+        XCTAssertFalse(LibraryPreferences.showsLetterSections(sort: .titleAsc, search: "", genre: "Drama"))
+    }
+}
+
+@MainActor
+final class RequestLimitTests: AppTestCase {
+    func testConcurrentMapKeepsTheOrderAndTheLimit() async {
+        let running = OSAllocatedUnfairLock(initialState: (now: 0, most: 0))
+        let result = await Array(0..<40).concurrentMap(limit: 6) { value -> Int in
+            running.withLock { $0.now += 1; $0.most = max($0.most, $0.now) }
+            try? await Task.sleep(for: .milliseconds(value % 3 == 0 ? 8 : 2))
+            running.withLock { $0.now -= 1 }
+            return value * 2
+        }
+        XCTAssertEqual(result, (0..<40).map { $0 * 2 })
+        XCTAssertLessThanOrEqual(running.withLock { $0.most }, 6)
+        let none = await [Int]().concurrentMap(limit: 6) { $0 }
+        XCTAssertEqual(none, [])
+    }
+
+    /// An artist without an image: one light request each, whatever the number of times its card appears.
+    func testArtistCoversTakeOneRequestEach() async throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("jn-cover-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        let requests = OSAllocatedUnfairLock(initialState: [String]())
+        let server = try await MockHttpServer.start(handler: { request in
+            requests.withLock { $0.append(request.components(separatedBy: "\r\n").first ?? "") }
+            return (200, #"{"Items":[{"Id":"album","ImageTags":{"Primary":"cover"}}],"TotalRecordCount":1}"#)
+        })
+        defer { server.stop() }
+        let model = AppModel()
+        model.client = JellyfinClient.restore(
+            info: SessionInfo(serverUrl: "http://127.0.0.1:\(server.port)", serverId: "srv", userId: "u", accessToken: "t"),
+            cacheDir: tempDir.path)
+
+        let artists = (0..<12).map { index -> Movie in
+            var artist = tinyMovie("artist-\(index)", name: "Artist \(index)")
+            artist.itemType = "MusicArtist"
+            return artist
+        }
+        for artist in artists + artists { model.requestFallbackArtwork(for: artist) }
+        XCTAssertLessThanOrEqual(model.fallbackArtworkWorkers, 3)
+
+        let deadline = Date().addingTimeInterval(5)
+        while model.fallbackArtwork.count < artists.count, Date() < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(model.fallbackArtwork.count, artists.count)
+        XCTAssertEqual(model.fallbackArtwork["artist-3"]?.itemId, "album")
+        XCTAssertEqual(requests.withLock { $0.count }, artists.count)
     }
 }

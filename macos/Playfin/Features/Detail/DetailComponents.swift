@@ -40,6 +40,23 @@ struct DetailRatingsRow: View {
     }
 }
 
+/// Bottom of a page, built just after the page has opened: the opening only has the top to build, and stays smooth.
+struct AfterPageChange<Content: View>: View {
+    @ViewBuilder let content: Content
+    @State private var isShown = false
+
+    var body: some View {
+        if isShown {
+            content.transition(.opacity)
+        } else {
+            Color.clear.frame(height: 1).task {
+                guard (try? await Task.sleep(for: .milliseconds(320))) != nil else { return }
+                withAnimation(Theme.Motion.fade) { isShown = true }
+            }
+        }
+    }
+}
+
 /// "Cast & Crew" section (round avatars), shared by the detail pages. A person opens their page.
 /// A `Shelf` like every other row of the app: arrows when it overflows, mouse wheel scrolls sideways.
 struct CastCrewSection: View {

@@ -165,6 +165,7 @@ struct Shelf<Content: View>: View {
                     }
                 }
                 .environment(\.shelfCardWidth, fit?.cardWidth)
+                .coordinateSpace(name: ShelfCardPlace.space)
                 .padding(.horizontal, horizontalPadding)
                 // Room for the hover zoom, otherwise the row clips it.
                 .padding(.vertical, 10)
@@ -376,12 +377,65 @@ extension EnvironmentValues {
 }
 
 /// A card of a fitted `Shelf`: gives the width chosen by the row (or the usual one before the row is measured).
+///
+/// The home holds a hundred cards and shows about fifteen: those on screen are built at once, the ones beside them a
+/// moment later (after the page change), the others when the scroll comes near. A card stays once built.
 struct ShelfCard<Content: View>: View {
     let base: CGFloat
     @ViewBuilder let content: (CGFloat) -> Content
     @Environment(\.shelfCardWidth) private var width
+    @State private var isBuilt = false
+    @State private var place = ShelfCardPlace.far
 
-    var body: some View { content(width ?? base) }
+    var body: some View {
+        if isBuilt {
+            content(width ?? base)
+        } else {
+            // Its width only: the first card of the row, always built, gives the height.
+            Color.clear
+                .frame(width: width ?? base, height: 1)
+                .onGeometryChange(for: ShelfCardPlace.self, of: { proxy in
+                    ShelfCardPlace(
+                        x: proxy.frame(in: .named(ShelfCardPlace.space)).minX,
+                        row: proxy.bounds(of: .scrollView(axis: .horizontal)), page: proxy.bounds(of: .scrollView(axis: .vertical))
+                    )
+                }, action: {
+                    place = $0
+                    if $0 == .visible { isBuilt = true }
+                })
+                .task(id: place) {
+                    // Not all in the same frame.
+                    guard place == .near, (try? await Task.sleep(for: .milliseconds(.random(in: 400...900)))) != nil else { return }
+                    isBuilt = true
+                }
+        }
+    }
+}
+
+/// Where a card that is not built yet is, compared with the screen (pure function, tested).
+enum ShelfCardPlace: Equatable {
+    case visible, near, far
+
+    static let space = "shelf"
+
+    /// `x`: place in the row. `row` and `page`: what the row and the page show, seen from the card (nil without a scroll
+    /// view: everything is shown).
+    init(x: CGFloat, row: CGRect?, page: CGRect?) {
+        let across = row.map { Self.distance(from: 0, to: $0.minX...$0.maxX) } ?? 0
+        let down = page.map { Self.distance(from: 0, to: $0.minY...$0.maxY) } ?? 0
+        if x < 1 || (across <= 0 && down <= 0) {
+            self = .visible
+        } else if across <= (row?.width ?? 0) * 0.5, down <= (page?.height ?? 0) * 0.5 {
+            self = .near
+        } else {
+            self = .far
+        }
+    }
+
+    /// 0 inside the range. A card starting before the range may still show: a card's width is let through.
+    private static func distance(from point: CGFloat, to range: ClosedRange<CGFloat>) -> CGFloat {
+        max(0, max(range.lowerBound - 400 - point, point - range.upperBound))
+    }
 }
 
 /// Conversion of the mouse wheel into horizontal scrolling of the rows (pure function, tested).

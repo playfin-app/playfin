@@ -87,9 +87,11 @@ struct SeriesDetailView: View {
                 if seasonsList.count > 1 { seasonPicker }
                 episodesSection
 
-                CastCrewSection(movie: currentSeries)
-                    .padding(.top, 8)
-                DetailAboutSection(item: currentSeries, fileItemId: nextEpisode?.id)
+                AfterPageChange {
+                    CastCrewSection(movie: currentSeries)
+                        .padding(.top, 8)
+                    DetailAboutSection(item: currentSeries, fileItemId: nextEpisode?.id)
+                }
 
                 Spacer().frame(height: 60)
             }

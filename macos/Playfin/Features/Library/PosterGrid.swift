@@ -1,46 +1,74 @@
 import AppKit
 import SwiftUI
 
-/// The posters of a library, in one grid or under a header per letter. Shared by the library and Movies screens,
-/// which place it in their own `ScrollView`.
+/// Every grid of posters of the app: libraries (in one grid or under a header per letter), favourites, search results,
+/// people, folders. It goes in a vertical `ScrollView`, alone or among other views.
 ///
 /// Not a `LazyVGrid`: it guesses the place of the rows it has not shown yet, and corrects itself when they come in. The
 /// view then jumped up or down in the middle of a scroll. Every card has the same known size here, so each one has its
 /// exact place from the start (`PosterGridLayout`), and only those near the screen exist.
 struct PosterGrid: View {
     @Environment(AppModel.self) private var model
-    let content: GridContent
-    let showsLetterSections: Bool
-    let cardSize: CardSize
-    let scroller: PosterGridScroller
+    private let items: [Movie]
+    /// Header of each group of cards, with their number: they follow one another in `items`.
+    private let letters: [(letter: String, count: Int)]?
+    private let columnRange: (min: CGFloat, max: CGFloat)
+    private let aspectRatio: Double
+    private let imageHeight: UInt32
+    private let isCentered: Bool
+    private let scroller: PosterGridScroller?
+    private let route: (Movie) -> Route
+
+    /// A library.
+    init(content: GridContent, showsLetterSections: Bool, cardSize: CardSize, scroller: PosterGridScroller) {
+        items = showsLetterSections ? content.sectioned : content.filtered
+        letters = showsLetterSections ? content.sections.map { ($0.letter, $0.movies.count) } : nil
+        columnRange = cardSize.columnRange
+        aspectRatio = content.cardAspectRatio
+        imageHeight = cardSize.imageHeight
+        isCentered = !showsLetterSections
+        self.scroller = scroller
+        route = { .movie($0.id) }
+    }
+
+    /// Any other list. The cards all take the most common shape among them.
+    init(items: [Movie], columnRange: (min: CGFloat, max: CGFloat) = (Theme.Layout.posterWidth, Theme.Layout.posterWidth),
+         route: @escaping (Movie) -> Route = { .movie($0.id) }) {
+        self.items = items
+        letters = nil
+        self.columnRange = columnRange
+        aspectRatio = Movie.commonCardAspectRatio(of: items)
+        imageHeight = 600
+        isCentered = false
+        scroller = nil
+        self.route = route
+    }
 
     @State private var width: CGFloat = 0
     /// The cards that exist, by their place in `items`.
     @State private var mounted: Range<Int> = 0..<0
     @State private var preloader = PosterPreloader()
 
-    private var items: [Movie] { showsLetterSections ? content.sectioned : content.filtered }
-
     var body: some View {
-        let items = items
         let layout = PosterGridLayout(
-            width: width, columnRange: cardSize.columnRange, cardAspectRatio: content.cardAspectRatio,
+            width: width, columnRange: columnRange, cardAspectRatio: aspectRatio,
             captionHeight: PosterCard.captionHeight, headerHeight: LetterSectionHeader.height,
-            itemCount: items.count, sections: showsLetterSections ? content.sections.map(\.movies.count) : nil
+            itemCount: items.count, sections: letters?.map(\.count), isCentered: isCentered
         )
+        let cells = mounted.clamped(to: items.indices).map { Cell(index: $0, movie: items[$0]) }
         ExactPlacement(height: layout.height) {
-            ForEach(mounted.clamped(to: items.indices).map { Cell(index: $0, movie: items[$0]) }) { cell in
-                RouteLink(value: Route.movie(cell.movie.id)) {
-                    PosterCard(movie: cell.movie, imageHeight: cardSize.imageHeight, aspectRatio: content.cardAspectRatio)
+            ForEach(cells) { cell in
+                RouteLink(value: route(cell.movie)) {
+                    PosterCard(movie: cell.movie, imageHeight: imageHeight, aspectRatio: aspectRatio)
                 }
                 .buttonStyle(CardButtonStyle())
                 .layoutValue(key: PlacementKey.self, value: layout.frame(ofItem: cell.index))
             }
-            if showsLetterSections, width > 0 {
-                ForEach(Array(content.sections.enumerated()), id: \.element.letter) { index, section in
+            if let letters, width > 0 {
+                ForEach(Array(letters.enumerated()), id: \.element.letter) { index, section in
                     let frame = layout.headerFrame(ofSection: index)
                     let travel = layout.headerTravel(ofSection: index)
-                    LetterSectionHeader(letter: section.letter, count: section.movies.count)
+                    LetterSectionHeader(letter: section.letter, count: section.count)
                         // Stays at the top of the screen as long as its section is there.
                         .visualEffect { header, proxy in
                             header.offset(y: min(max(0, -proxy.frame(in: .scrollView).minY), travel))
@@ -50,8 +78,8 @@ struct PosterGrid: View {
                 }
             }
         }
-        .background(PosterGridAnchor(scroller: scroller, letterTops: letterTops(layout)))
-        .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width = $0 }
+        .background { if let scroller { PosterGridAnchor(scroller: scroller, letterTops: letterTops(layout)) } }
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.width }, action: { width = $0 })
         .onGeometryChange(for: Range<Int>.self) { proxy in
             layout.items(near: proxy.bounds(of: .scrollView) ?? .zero)
         } action: { range in
@@ -62,8 +90,8 @@ struct PosterGrid: View {
     }
 
     private func letterTops(_ layout: PosterGridLayout) -> [String: CGFloat] {
-        guard showsLetterSections, width > 0 else { return [:] }
-        return Dictionary(uniqueKeysWithValues: content.sections.enumerated().map { ($1.letter, layout.headerFrame(ofSection: $0).minY) })
+        guard let letters, width > 0 else { return [:] }
+        return Dictionary(uniqueKeysWithValues: letters.enumerated().map { ($1.letter, layout.headerFrame(ofSection: $0).minY) })
     }
 
     private struct Cell: Identifiable {
@@ -75,7 +103,7 @@ struct PosterGrid: View {
     /// The posters of the next two rows are read and decoded before their cards exist.
     private func preload(from old: Range<Int>, to new: Range<Int>, columns: Int) {
         let positions = PosterPreloader.positions(from: old, to: new, ahead: columns * 2, count: items.count)
-        preloader.load(positions.compactMap { model.imageURL(items[$0], .primary, height: cardSize.imageHeight) })
+        preloader.load(positions.compactMap { model.imageURL(items[$0], .primary, height: imageHeight) })
     }
 }
 
@@ -155,7 +183,7 @@ struct PosterGridLayout: Equatable {
         let rowsTop: CGFloat
         let bottom: CGFloat
         let firstItem: Int
-        let count: Int
+        let isEmpty: Bool
     }
 
     /// Distance from one row to the next.
@@ -163,7 +191,7 @@ struct PosterGridLayout: Equatable {
 
     /// `sections`: number of cards under each header, nil for a grid without headers.
     init(width: CGFloat, columnRange: (min: CGFloat, max: CGFloat), cardAspectRatio: Double, captionHeight: CGFloat,
-         headerHeight: CGFloat, itemCount: Int, sections: [Int]?) {
+         headerHeight: CGFloat, itemCount: Int, sections: [Int]?, isCentered: Bool = false) {
         // As many columns of the minimum width as possible, then widened to fill the row.
         let columns = max(1, Int((width + Self.columnSpacing) / (columnRange.min + Self.columnSpacing)))
         let cardWidth = max(0, min(columnRange.max, (width - CGFloat(columns - 1) * Self.columnSpacing) / CGFloat(columns)))
@@ -178,7 +206,7 @@ struct PosterGridLayout: Equatable {
             let rowsTop = sections == nil ? y : y + headerHeight + Self.rowSpacing
             let rows = (count + columns - 1) / columns
             let bottom = rowsTop + CGFloat(rows) * (size.height + Self.rowSpacing) - Self.rowSpacing
-            blocks.append(Block(top: y, rowsTop: rowsTop, bottom: bottom, firstItem: first, count: count))
+            blocks.append(Block(top: y, rowsTop: rowsTop, bottom: bottom, firstItem: first, isEmpty: count < 1))
             first += count
             y = bottom + Self.rowSpacing
         }
@@ -187,12 +215,12 @@ struct PosterGridLayout: Equatable {
         self.headerHeight = headerHeight
         self.blocks = blocks
         self.itemCount = width > 0 ? itemCount : 0
-        leading = sections == nil ? max(0, (width - used) / 2) : 0
+        leading = isCentered ? max(0, (width - used) / 2) : 0
         height = width > 0 && itemCount > 0 ? max(0, y - Self.rowSpacing) : 0
     }
 
     func frame(ofItem index: Int) -> CGRect {
-        guard let block = blocks.last(where: { $0.firstItem <= index && $0.count > 0 }) else { return .zero }
+        guard let block = blocks.last(where: { $0.firstItem <= index && !$0.isEmpty }) else { return .zero }
         let (row, column) = (index - block.firstItem).quotientAndRemainder(dividingBy: columns)
         return CGRect(
             origin: CGPoint(x: leading + CGFloat(column) * (cardSize.width + Self.columnSpacing), y: block.rowsTop + CGFloat(row) * stride),
@@ -227,7 +255,7 @@ struct PosterGridLayout: Equatable {
         var low = 0, high = itemCount
         while low < high {
             let middle = (low + high) / 2
-            guard let block = blocks.last(where: { $0.firstItem <= middle && $0.count > 0 }) else { return low }
+            guard let block = blocks.last(where: { $0.firstItem <= middle && !$0.isEmpty }) else { return low }
             if condition(frame(ofItem: middle), (middle - block.firstItem) % columns) { high = middle } else { low = middle + 1 }
         }
         return low

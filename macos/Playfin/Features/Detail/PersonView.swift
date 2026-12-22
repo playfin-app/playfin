@@ -48,17 +48,7 @@ struct PersonView: View {
                     ForEach(sections, id: \.title) { section in
                         VStack(alignment: .leading, spacing: 14) {
                             Text(section.title).font(Theme.Typography.section)
-                            LazyVGrid(
-                                columns: [GridItem(.adaptive(minimum: Theme.Layout.posterWidth, maximum: Theme.Layout.posterWidth), spacing: 20)],
-                                alignment: .leading, spacing: 24
-                            ) {
-                                ForEach(section.items, id: \.id) { item in
-                                    RouteLink(value: Route.movie(item.id)) {
-                                        PosterCard(movie: item)
-                                    }
-                                    .buttonStyle(CardButtonStyle())
-                                }
-                            }
+                            PosterGrid(items: section.items)
                         }
                     }
                 }

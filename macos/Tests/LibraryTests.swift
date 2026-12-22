@@ -310,6 +310,20 @@ final class PosterGridTests: AppTestCase {
         XCTAssertEqual(previous.upperBound, 301, "the last card is reached")
     }
 
+    func testShelfCardsAreBuiltFromTheScreenOutwards() {
+        // What the row (1200 pt wide) and the page (800 pt high) show, seen from a card.
+        func place(x: CGFloat, cardX: CGFloat, cardY: CGFloat) -> ShelfCardPlace {
+            ShelfCardPlace(x: x, row: CGRect(x: -cardX, y: 0, width: 1200, height: 300), page: CGRect(x: 0, y: -cardY, width: 1200, height: 800))
+        }
+        XCTAssertEqual(place(x: 400, cardX: 448, cardY: 500), .visible)
+        XCTAssertEqual(place(x: 1400, cardX: 1448, cardY: 500), .near, "just after the right edge")
+        XCTAssertEqual(place(x: 3000, cardX: 3048, cardY: 500), .far)
+        XCTAssertEqual(place(x: 400, cardX: 448, cardY: 1000), .near, "just under the screen")
+        XCTAssertEqual(place(x: 400, cardX: 448, cardY: 2000), .far)
+        XCTAssertEqual(place(x: 0, cardX: 48, cardY: 5000), .visible, "the first card gives its height to the row")
+        XCTAssertEqual(ShelfCardPlace(x: 900, row: nil, page: nil), .visible, "no scroll view")
+    }
+
     func testPreloadingFollowsTheScroll() {
         XCTAssertEqual(PosterPreloader.positions(from: 0..<10, to: 0..<12, ahead: 3, count: 100), [12, 13, 14])
         XCTAssertEqual(PosterPreloader.positions(from: 80..<97, to: 82..<99, ahead: 3, count: 100), [99], "stops at the end")
@@ -356,6 +370,24 @@ final class RequestLimitTests: AppTestCase {
         XCTAssertEqual(none, [])
     }
 
+    func testRequestGateLimitsWithoutLosingAnyone() async {
+        let gate = RequestGate(limit: 3)
+        let running = OSAllocatedUnfairLock(initialState: (now: 0, most: 0, done: 0))
+        await withTaskGroup(of: Void.self) { group in
+            for _ in 0..<20 {
+                group.addTask {
+                    await gate.run {
+                        running.withLock { $0.now += 1; $0.most = max($0.most, $0.now) }
+                        try? await Task.sleep(for: .milliseconds(3))
+                        running.withLock { $0.now -= 1; $0.done += 1 }
+                    }
+                }
+            }
+        }
+        XCTAssertEqual(running.withLock { $0.done }, 20)
+        XCTAssertLessThanOrEqual(running.withLock { $0.most }, 3)
+    }
+
     /// An artist without an image: one light request each, whatever the number of times its card appears.
     func testArtistCoversTakeOneRequestEach() async throws {
         let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("jn-cover-\(UUID().uuidString)")
@@ -364,7 +396,7 @@ final class RequestLimitTests: AppTestCase {
         let requests = OSAllocatedUnfairLock(initialState: [String]())
         let server = try await MockHttpServer.start(handler: { request in
             requests.withLock { $0.append(request.components(separatedBy: "\r\n").first ?? "") }
-            return (200, #"{"Items":[{"Id":"album","ImageTags":{"Primary":"cover"}}],"TotalRecordCount":1}"#)
+            return (200, #"{"Items":[{"Id":"album","Name":"Album","ImageTags":{"Primary":"cover"}}],"TotalRecordCount":1}"#)
         })
         defer { server.stop() }
         let model = AppModel()

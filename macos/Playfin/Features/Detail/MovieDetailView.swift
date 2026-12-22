@@ -46,9 +46,11 @@ struct MovieDetailView: View {
                 }
                 .padding(.top, 6)
 
-                CastCrewSection(movie: currentMovie)
-                    .padding(.top, 12)
-                DetailAboutSection(item: currentMovie, fileItemId: currentMovie.id)
+                AfterPageChange {
+                    CastCrewSection(movie: currentMovie)
+                        .padding(.top, 12)
+                    DetailAboutSection(item: currentMovie, fileItemId: currentMovie.id)
+                }
             }
             .padding(.horizontal, Theme.Spacing.screenMargin)
             .padding(.top, 24)

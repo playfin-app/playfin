@@ -475,41 +475,16 @@ final class ModelTests: AppTestCase {
         XCTAssertEqual(video.sortOptions, MovieSortOption.allCases)
     }
 
-    func testAudiobookChapterParserExtractsTimestampsAndDurations() {
-        let json = """
-        {
-            "RunTimeTicks": 18000000000,
-            "Chapters": [
-                { "StartPositionTicks": 0, "Name": "Prologue" },
-                { "StartPositionTicks": 6000000000, "Name": "" },
-                { "StartPositionTicks": 12000000000, "Name": "Epilogue" }
-            ]
-        }
-        """
-        let chapters = AudiobookChapter.parse(from: Data(json.utf8))
-        XCTAssertEqual(chapters.count, 3)
-        XCTAssertEqual(chapters[0].name, "Prologue")
-        XCTAssertEqual(chapters[0].startSeconds, 0, accuracy: 0.01)
-        XCTAssertEqual(chapters[0].durationSeconds ?? 0, 600, accuracy: 0.01)
-        XCTAssertEqual(chapters[1].name, "Chapter 2")
-        XCTAssertEqual(chapters[1].startSeconds, 600, accuracy: 0.01)
-        XCTAssertEqual(chapters[2].name, "Epilogue")
-        XCTAssertEqual(chapters[2].durationSeconds ?? 0, 600, accuracy: 0.01)
-    }
-
-    func testFallbackArtworkParserPicksFirstAlbumWithPrimaryTag() {
-        let json = """
-        {
-            "Items": [
-                { "Id": "alb-empty", "ImageTags": {} },
-                { "Id": "alb-ok", "ImageTags": { "Primary": "tag123" }, "ImageBlurHashes": { "Primary": { "tag123": "L6PZfSi_" } } }
-            ]
-        }
-        """
-        let fallback = FallbackArtworkParser.firstPrimary(from: Data(json.utf8))
-        XCTAssertEqual(fallback?.itemId, "alb-ok")
-        XCTAssertEqual(fallback?.tag, "tag123")
-        XCTAssertEqual(fallback?.blurHash, "L6PZfSi_")
+    func testServerChaptersGetNamesAndDurations() {
+        let chapters = AudiobookChapter.fromServer([
+            ItemChapter(name: "Prologue", startPositionTicks: 0),
+            ItemChapter(name: nil, startPositionTicks: 6_000_000_000),
+            ItemChapter(name: "Epilogue", startPositionTicks: 12_000_000_000)
+        ], totalDurationSeconds: 1800)
+        XCTAssertEqual(chapters.map(\.name), ["Prologue", "Chapter 2", "Epilogue"])
+        XCTAssertEqual(chapters.map(\.startSeconds), [0, 600, 1200])
+        XCTAssertEqual(chapters.map(\.durationSeconds), [600, 600, 600])
+        XCTAssertEqual(AudiobookChapter.fromServer([]), [])
     }
 
     @MainActor

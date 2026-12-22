@@ -31,15 +31,14 @@ struct FavoritesView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
-                    LazyVGrid(
-                        columns: [GridItem(.adaptive(minimum: Theme.Layout.posterWidth, maximum: Theme.Layout.posterWidth), spacing: 20)],
-                        alignment: .leading, spacing: 24
-                    ) {
-                        ForEach(model.favorites, id: \.id) { item in
-                            RouteLink(value: Route.movie(item.id)) {
-                                PosterCard(movie: item)
+                    // By type, as in the search: posters and square covers each keep their shape.
+                    let sections = SearchGrouping.sections(from: model.favorites)
+                    VStack(alignment: .leading, spacing: 28) {
+                        ForEach(sections) { section in
+                            VStack(alignment: .leading, spacing: 14) {
+                                if sections.count > 1 { Text(section.title).font(Theme.Typography.section) }
+                                PosterGrid(items: section.items)
                             }
-                            .buttonStyle(CardButtonStyle())
                         }
                     }
                     .padding(.horizontal, Theme.Spacing.screenMargin)

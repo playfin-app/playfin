@@ -192,19 +192,8 @@ struct SearchView: View {
                                 .buttonStyle(CardButtonStyle())
                             }
                         } else {
-                            let ratio = Movie.commonCardAspectRatio(of: section.items)
                             // Fixed width: a card keeps the same size whether there are one or twenty results.
-                            LazyVGrid(
-                                columns: [GridItem(.adaptive(minimum: Theme.Layout.posterWidth, maximum: Theme.Layout.posterWidth), spacing: 20)],
-                                alignment: .leading, spacing: 24
-                            ) {
-                                ForEach(section.items, id: \.id) { item in
-                                    RouteLink(value: searchRoute(for: item)) {
-                                        PosterCard(movie: item, aspectRatio: ratio)
-                                    }
-                                    .buttonStyle(CardButtonStyle())
-                                }
-                            }
+                            PosterGrid(items: section.items, route: searchRoute)
                         }
                     }
                 }

@@ -242,15 +242,20 @@ extension AppModel {
 
     private func findFallbackArtwork(for item: Movie) async -> FallbackArtwork? {
         // An artist: one light request is nearly always enough.
-        if item.isMusicArtist, let cover = await fetchArtistAlbumArtwork(artistId: item.id, filter: "AlbumArtistIds") { return cover }
+        if item.isMusicArtist, let cover = await albumCover(ofArtist: item.id, includeAppearances: false) { return cover }
 
         let directChildren = await children(of: item.id, sortBy: "PremiereDate,ProductionYear,SortName")
         if let cover = Self.fallbackCover(from: directChildren) { return cover }
-        if item.isMusicArtist, let cover = await fetchArtistAlbumArtwork(artistId: item.id, filter: "ArtistIds") { return cover }
+        if item.isMusicArtist, let cover = await albumCover(ofArtist: item.id, includeAppearances: true) { return cover }
 
         // One extra hop for nested folders (e.g. author folder → collection folder → book with cover).
         guard let firstSub = directChildren.first(where: \.isContainer) else { return nil }
         return Self.fallbackCover(from: await children(of: firstSub.id, sortBy: "SortName"))
+    }
+
+    private func albumCover(ofArtist id: String, includeAppearances: Bool) async -> FallbackArtwork? {
+        let albums = try? await client?.artistAlbums(artistId: id, includeAppearances: includeAppearances)
+        return Self.fallbackCover(from: albums ?? [])
     }
 
     /// Fetches embedded chapter markers for a single-file audiobook:
@@ -264,7 +269,12 @@ extension AppModel {
 
         let task = Task<[AudiobookChapter], Never> { @MainActor in
             let totalSeconds = item.runTimeTicks.map { Double($0) / 10_000_000.0 }
-            let serverChapters = await fetchJellyfinChapters(itemId: item.id, totalDurationSeconds: totalSeconds)
+            // A few at a time: an author's page asks for the chapters of all their books.
+            let known: [ItemChapter] = await Self.chapterRequests.run { [client, isServerUnreachable] in
+                guard let client, !isServerUnreachable else { return [] }
+                return (try? await client.chapters(itemId: item.id)) ?? []
+            }
+            let serverChapters = AudiobookChapter.fromServer(known, totalDurationSeconds: totalSeconds)
             if !serverChapters.isEmpty {
                 audiobookChaptersCache[item.id] = serverChapters
                 return serverChapters
@@ -289,26 +299,13 @@ extension AppModel {
         return result
     }
 
+    private static let chapterRequests = RequestGate(limit: 3)
+
     /// Stores chapters already discovered by `MPVPlayerView` during active playback so detail pages display instantly.
     func cacheChapters(from mpvChapters: [ChapterItem], duration: Double, for itemId: String) {
         guard !mpvChapters.isEmpty else { return }
         let total = duration > 0 ? duration : (known[itemId]?.runTimeTicks.map { Double($0) / 10_000_000.0 })
         audiobookChaptersCache[itemId] = AudiobookChapter.fromMPVChapters(mpvChapters, totalDurationSeconds: total)
-    }
-
-    private func fetchJellyfinChapters(itemId: String, totalDurationSeconds: Double?) async -> [AudiobookChapter] {
-        guard let client, let session = client.sessionInfo(), !isServerUnreachable else { return [] }
-        let base = session.serverUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        guard let url = URL(string: "\(base)/Users/\(session.userId)/Items/\(itemId)?Fields=Chapters") else {
-            return []
-        }
-        var request = URLRequest(url: url)
-        request.setValue(session.accessToken, forHTTPHeaderField: "X-Emby-Token")
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.timeoutInterval = 10
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
-              let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return [] }
-        return AudiobookChapter.parse(from: data, totalDurationSeconds: totalDurationSeconds)
     }
 
     /// Artist page of a song or an album, by going up the library: song → album → artist, album → artist.
@@ -330,21 +327,6 @@ extension AppModel {
 
     private func isLibraryRoot(_ id: String) -> Bool {
         id.isEmpty || libraries.contains { $0.id == id }
-    }
-
-    private func fetchArtistAlbumArtwork(artistId: String, filter: String) async -> FallbackArtwork? {
-        guard let client, let session = client.sessionInfo() else { return nil }
-        let base = session.serverUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        let path = "\(base)/Users/\(session.userId)/Items"
-            + "?\(filter)=\(artistId)&IncludeItemTypes=MusicAlbum&Recursive=true&Limit=5&SortBy=PremiereDate,SortName&SortOrder=Descending"
-        guard let url = URL(string: path) else { return nil }
-        var request = URLRequest(url: url)
-        request.setValue(session.accessToken, forHTTPHeaderField: "X-Emby-Token")
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.timeoutInterval = 10
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
-              let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return nil }
-        return FallbackArtworkParser.firstPrimary(from: data)
     }
 
     /// 16:9 thumbnail of an episode: its own image if it has one, otherwise its series' background.
@@ -374,19 +356,13 @@ struct AudiobookChapter: Identifiable, Equatable, Hashable {
 
     var id: Int { index }
 
-    static func parse(from data: Data, totalDurationSeconds: Double? = nil) -> [AudiobookChapter] {
-        guard let payload = try? JSONDecoder().decode(AudiobookItemPayload.self, from: data),
-              let raw = payload.chapters, !raw.isEmpty else { return [] }
-        let total = totalDurationSeconds ?? payload.runTimeTicks.map { Double($0) / 10_000_000.0 }
-        let starts = raw.map { max(0, Double($0.startPositionTicks ?? 0) / 10_000_000.0) }
-        return raw.enumerated().map { idx, chapter in
-            let trimmed = chapter.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            let title = trimmed.isEmpty ? "Chapter \(idx + 1)" : trimmed
-            let start = starts[idx]
-            let end: Double? = (idx + 1 < starts.count) ? starts[idx + 1] : total
-            let duration = end.flatMap { $0 > start ? $0 - start : nil }
-            return AudiobookChapter(index: idx, name: title, startSeconds: start, durationSeconds: duration)
-        }
+    static func fromServer(_ chapters: [ItemChapter], totalDurationSeconds: Double? = nil) -> [AudiobookChapter] {
+        fromMPVChapters(
+            chapters.enumerated().map {
+                ChapterItem(index: $0, title: $1.name ?? "", timeSeconds: Double($1.startPositionTicks) / ticksPerSecond)
+            },
+            totalDurationSeconds: totalDurationSeconds
+        )
     }
 
     static func fromMPVChapters(_ items: [ChapterItem], totalDurationSeconds: Double? = nil) -> [AudiobookChapter] {
@@ -399,56 +375,5 @@ struct AudiobookChapter: Identifiable, Equatable, Hashable {
             let duration = end.flatMap { $0 > start ? $0 - start : nil }
             return AudiobookChapter(index: idx, name: title, startSeconds: start, durationSeconds: duration)
         }
-    }
-}
-
-private struct AudiobookItemPayload: Decodable {
-    let chapters: [AudiobookChapterPayload]?
-    let runTimeTicks: Int64?
-
-    enum CodingKeys: String, CodingKey {
-        case chapters = "Chapters"
-        case runTimeTicks = "RunTimeTicks"
-    }
-}
-
-private struct AudiobookChapterPayload: Decodable {
-    let startPositionTicks: Int64?
-    let name: String?
-
-    enum CodingKeys: String, CodingKey {
-        case startPositionTicks = "StartPositionTicks"
-        case name = "Name"
-    }
-}
-
-/// Parses the first item with a Primary image from a Jellyfin `/Items` response (pure & testable).
-enum FallbackArtworkParser {
-    static func firstPrimary(from data: Data) -> AppModel.FallbackArtwork? {
-        guard let decoded = try? JSONDecoder().decode(FallbackItemsResponse.self, from: data) else { return nil }
-        for item in decoded.items {
-            if let tag = item.imageTags?["Primary"], !tag.isEmpty {
-                let hash = item.imageBlurHashes?["Primary"]?[tag]
-                return AppModel.FallbackArtwork(itemId: item.id, tag: tag, blurHash: hash)
-            }
-        }
-        return nil
-    }
-}
-
-private struct FallbackItemsResponse: Decodable {
-    let items: [FallbackArtworkItem]
-    enum CodingKeys: String, CodingKey { case items = "Items" }
-}
-
-private struct FallbackArtworkItem: Decodable {
-    let id: String
-    let imageTags: [String: String]?
-    let imageBlurHashes: [String: [String: String]]?
-
-    enum CodingKeys: String, CodingKey {
-        case id = "Id"
-        case imageTags = "ImageTags"
-        case imageBlurHashes = "ImageBlurHashes"
     }
 }

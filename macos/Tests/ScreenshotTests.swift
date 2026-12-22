@@ -21,7 +21,8 @@ final class ScreenshotTests: XCTestCase {
         window.appearance = host.appearance
         window.contentView = host
         host.layoutSubtreeIfNeeded()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        // Long enough for what comes just after a page has opened (cast, cards beside the screen).
+        RunLoop.main.run(until: Date().addingTimeInterval(1))
         guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return XCTFail("rendering impossible") }
         host.cacheDisplay(in: host.bounds, to: rep)
         let png = try XCTUnwrap(rep.representation(using: .png, properties: [:]))

@@ -98,10 +98,12 @@ struct DownloadsView: View {
     }
 
     private func shelf(_ title: String, items: [Movie]) -> some View {
-        Shelf(title: title, horizontalPadding: 0, cardWidth: Theme.Layout.posterWidth) {
+        // One shape for the row: its first card gives it its height.
+        let ratio = Movie.commonCardAspectRatio(of: items)
+        return Shelf(title: title, horizontalPadding: 0, cardWidth: Theme.Layout.posterWidth) {
             ForEach(items, id: \.id) { item in
                 RouteLink(value: Route.movie(item.id)) {
-                    ShelfCard(base: Theme.Layout.posterWidth) { PosterCard(movie: item).frame(width: $0) }
+                    ShelfCard(base: Theme.Layout.posterWidth) { PosterCard(movie: item, aspectRatio: ratio).frame(width: $0) }
                 }
                 .buttonStyle(CardButtonStyle())
                 .contextMenu {

@@ -151,16 +151,9 @@ struct MusicArtistDetailView: View {
             return lhs.effectiveSortName.localizedStandardCompare(rhs.effectiveSortName) == .orderedAscending
         }
 
-        let loaded: [AlbumEntry] = await withTaskGroup(of: (Int, AlbumEntry).self) { group in
-            for (index, album) in orderedAlbums.enumerated() {
-                group.addTask {
-                    let tracks = await model.children(of: album.id, sortBy: "ParentIndexNumber,IndexNumber,SortName")
-                    return (index, AlbumEntry(album: album, tracks: tracks.filter(\.isAudio)))
-                }
-            }
-            var pairs: [(Int, AlbumEntry)] = []
-            for await pair in group { pairs.append(pair) }
-            return pairs.sorted { $0.0 < $1.0 }.map(\.1)
+        let loaded = await orderedAlbums.concurrentMap(limit: 6) { album in
+            let tracks = await model.children(of: album.id, sortBy: "ParentIndexNumber,IndexNumber,SortName")
+            return AlbumEntry(album: album, tracks: tracks.filter(\.isAudio))
         }
 
         albums = loaded

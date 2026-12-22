@@ -446,3 +446,19 @@ extension Array where Element: Sendable {
         }
     }
 }
+
+/// Lets at most `limit` requests run at the same time; the others wait their turn, in order.
+actor RequestGate {
+    private var free: Int
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    init(limit: Int) { free = max(1, limit) }
+
+    func run<T: Sendable>(_ request: @Sendable () async -> T) async -> T {
+        if free > 0 { free -= 1 } else { await withCheckedContinuation { waiting.append($0) } }
+        let result = await request()
+        // The place goes straight to the next one waiting.
+        if waiting.isEmpty { free += 1 } else { waiting.removeFirst().resume() }
+        return result
+    }
+}

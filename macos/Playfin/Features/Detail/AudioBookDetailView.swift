@@ -228,15 +228,7 @@ struct FolderDetailView: View {
     }
 
     private var genericPosterGrid: some View {
-        let ratio = Movie.commonCardAspectRatio(of: children)
-        return LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 190), spacing: 20, alignment: .top)], spacing: 24) {
-            ForEach(children, id: \.id) { child in
-                RouteLink(value: Route.movie(child.id)) {
-                    PosterCard(movie: child, aspectRatio: ratio)
-                }
-                .buttonStyle(CardButtonStyle())
-            }
-        }
+        PosterGrid(items: children, columnRange: (150, 190))
     }
 
     @ViewBuilder
@@ -289,18 +281,7 @@ struct FolderDetailView: View {
                             .foregroundStyle(Theme.Colors.textTertiary)
                             .monospacedDigit()
                     }
-                    let ratio = Movie.commonCardAspectRatio(of: shelf.ebooks)
-                    LazyVGrid(
-                        columns: [GridItem(.adaptive(minimum: Theme.Layout.posterWidth, maximum: Theme.Layout.posterWidth), spacing: 20)],
-                        alignment: .leading, spacing: 24
-                    ) {
-                        ForEach(shelf.ebooks, id: \.id) { item in
-                            RouteLink(value: Route.movie(item.id)) {
-                                PosterCard(movie: item, aspectRatio: ratio)
-                            }
-                            .buttonStyle(CardButtonStyle())
-                        }
-                    }
+                    PosterGrid(items: shelf.ebooks)
                 }
                 .padding(.top, 8)
             }
@@ -351,6 +332,14 @@ struct FolderDetailView: View {
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
+    /// Content of each folder, by folder id: a few requests at a time.
+    private func contents(of folders: [Movie]) async -> [String: [Movie]] {
+        let loaded = await folders.concurrentMap(limit: 6) { folder in
+            (folder.id, await model.children(of: folder.id, sortBy: "ParentIndexNumber,IndexNumber,SortName"))
+        }
+        return Dictionary(loaded, uniquingKeysWith: { first, _ in first })
+    }
+
     private func reloadChildren() async {
         isLoading = true
         selectedCollectionId = nil
@@ -364,38 +353,11 @@ struct FolderDetailView: View {
 
         if shouldInspectAudio && !loaded.isEmpty {
             // Load direct children of subfolders in parallel so we distinguish Collections vs Multi-part Books.
-            let containerChildren = loaded.filter(\.isContainer)
-            var subById: [String: [Movie]] = [:]
-            if !containerChildren.isEmpty {
-                subById = await withTaskGroup(of: (String, [Movie]).self) { group in
-                    for child in containerChildren {
-                        group.addTask {
-                            let items = await model.children(of: child.id, sortBy: "ParentIndexNumber,IndexNumber,SortName")
-                            return (child.id, items)
-                        }
-                    }
-                    var map: [String: [Movie]] = [:]
-                    for await (id, items) in group { map[id] = items }
-                    return map
-                }
-            }
+            var subById = await contents(of: loaded.filter(\.isContainer))
 
             // If a collection itself contains multi-file book subfolders, preload their parts too.
-            let nestedBookFolders = subById.values.flatMap { $0 }.filter(\.isContainer)
-            if !nestedBookFolders.isEmpty {
-                let nestedMap: [String: [Movie]] = await withTaskGroup(of: (String, [Movie]).self) { group in
-                    for bookFolder in nestedBookFolders {
-                        group.addTask {
-                            let items = await model.children(of: bookFolder.id, sortBy: "ParentIndexNumber,IndexNumber,SortName")
-                            return (bookFolder.id, items)
-                        }
-                    }
-                    var map: [String: [Movie]] = [:]
-                    for await (id, items) in group { map[id] = items }
-                    return map
-                }
-                subById.merge(nestedMap) { _, new in new }
-            }
+            let nested = await contents(of: subById.values.flatMap { $0 }.filter(\.isContainer))
+            subById.merge(nested) { _, new in new }
 
             let built = AudiobookShelfBuilder.build(
                 folder: current,

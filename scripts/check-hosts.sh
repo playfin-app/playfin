@@ -99,6 +99,9 @@ ALLOWED_EXACT_DOMAINS = {
     "git-scm.com",
     "conventionalcommits.org",
     "www.conventionalcommits.org",
+    # Credits of the README screenshots
+    "creativecommons.org",
+    "blender.org",
 }
 
 BINARY_EXTENSIONS = (

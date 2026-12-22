@@ -1,42 +1,30 @@
+<div align="center">
+
+<img src="docs/icon.png" width="112" alt="">
+
 # Playfin
 
-**A fast, native macOS app for watching your Jellyfin library.**
+**Your Jellyfin library, in a fast and native Mac app.**
 
-![Home](docs/screenshots/home.png)
+Movies, shows, music and audiobooks, one click away.
 
-Playfin connects to your [Jellyfin](https://jellyfin.org) server and lets you browse and play your movies and shows like you would on a TV: a large artwork at the top, rows of posters below, and playback one click away. It is an independent open-source project, not affiliated with the Jellyfin team.
+[Download](https://github.com/playfin-app/playfin/releases/latest) · [Install with Homebrew](#install) · [Report a bug](https://github.com/playfin-app/playfin/issues)
 
-## What it does
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/home-light.png">
+  <img src="docs/screenshots/home.png" alt="Home: a large banner for a movie, then the movies in progress and the ones recently added">
+</picture>
 
-**It opens instantly.** Your home screen, libraries and episodes are kept in a local cache, so they appear right away and refresh quietly in the background.
-
-**It plays almost anything.** Playback uses mpv with hardware decoding, so most files play directly without the server having to convert them. HDR10 and HLG are shown in real HDR on screens that support it, and 5.1 / 7.1 sound can go straight to your amplifier. You also get audio and subtitle menus sorted by language, adjustable subtitles, "Skip intro" and "Skip credits" buttons, automatic next episode, and picture in picture.
-
-**It fits in with macOS.** The play/pause keys and the Now Playing widget control the player, and most actions have a keyboard shortcut (press ⇧⌘/ to see them all).
-
-**It works at home and away.** You can give a server several addresses, for example one for your home network and one for outside. Playfin tries them all and uses the one that answers, and switches by itself when you change networks.
-
-**It works offline.** Download a movie or a whole season and watch it without a connection. Downloads resume after a crash or a restart, and what you watched offline is synced to the server once you are back online.
-
-**It handles several people.** Each profile has its own server, account, cache and downloads. You can switch between them from the Profiles menu.
-
-There is also search across all your libraries and a Favourites tab.
+</div>
 
 | | |
-|---|---|
-| ![Movie](docs/screenshots/movie.png) | ![Player](docs/screenshots/player.png) |
-| ![Profiles](docs/screenshots/settings-profiles.png) | ![Player cache](docs/screenshots/settings-player-cache.png) |
-
-*The screenshots use demo data, not a real server.*
-
-## Requirements
-
-- A Mac with macOS 14 Sonoma or later (Apple silicon or Intel).
-- A Jellyfin server, version 10.9 or later. "Skip intro" needs 10.10 or later.
+|:---:|:---:|
+| ![A library shown as a grid of posters](docs/screenshots/movies.png) | ![The page of a movie, over one of its scenes](docs/screenshots/movie.png) |
+| **Your libraries**, sorted and filtered the way you like | **Movie pages** with the essentials, over the artwork |
+| ![The video player with its controls](docs/screenshots/player.png) | ![The page of an audiobook, its chapters and the mini player](docs/screenshots/audiobook.png) |
+| **A player** that handles nearly every format | **Audiobooks and music**, which keep playing while you browse |
 
 ## Install
-
-### With Homebrew
 
 ```bash
 brew tap playfin-app/tap
@@ -44,9 +32,26 @@ brew trust playfin-app/tap
 brew install --cask playfin
 ```
 
-The `trust` line is only needed once, on recent versions of Homebrew. To update later, run `brew upgrade --cask playfin`.
+You need a Mac with macOS 14 or later (Apple silicon or Intel) and a [Jellyfin](https://jellyfin.org) server, version 10.9 or later. [Other ways to install](#install-by-hand)
 
-### By hand
+## What it does
+
+- **Opens instantly.** Your home and libraries are kept in a local cache, and refresh quietly in the background.
+- **Plays almost anything.** Playback uses mpv with hardware decoding, so most files play without the server converting them. HDR10 and HLG show in real HDR on screens that support it, and 5.1 / 7.1 sound can go straight to your amplifier.
+- **Knows how you watch.** Audio and subtitles sorted by language, "Skip intro" and "Skip credits", automatic next episode, picture in picture.
+- **Plays music and audiobooks too.** A mini player stays at the bottom of the window while you browse. Audiobooks have their chapters and remember where you stopped.
+- **Works offline.** Download a movie or a whole season. What you watched offline is synced once you are back.
+- **Works at home and away.** Give a server several addresses: Playfin uses the one that answers, and switches when you change networks.
+- **Fits in with macOS.** Dark and light themes, media keys, Now Playing, and a keyboard shortcut for most actions (press ⇧⌘/ to see them).
+- **Handles several people.** Each profile has its own server, account, cache and downloads.
+
+Playfin is an independent open-source project, not affiliated with the Jellyfin team.
+
+## More about installing
+
+With Homebrew, the `trust` line is only needed once, on recent versions. To update later, run `brew upgrade --cask playfin`. "Skip intro" needs Jellyfin 10.10 or later.
+
+### Install by hand
 
 Download `Playfin-macOS.zip` from the [Releases page](https://github.com/playfin-app/playfin/releases), unzip it and move `Playfin.app` to your Applications folder.
 
@@ -83,3 +88,13 @@ Bug reports and ideas are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) to get
 ## Licence
 
 Playfin is released under the [Mozilla Public License 2.0](LICENSE). It includes mpv and FFmpeg (LGPL build). The full list of third-party components is in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) and in the app under Settings → About.
+
+### Artwork in the screenshots
+
+The screenshots show the real app with a demo library made of free films and books:
+
+- *Sintel*, *Tears of Steel* and *Big Buck Bunny*: © Blender Foundation, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), from [studio.blender.org](https://studio.blender.org/films/).
+- *Cosmos Laundromat* (poster by Andy Goralczyk) and *Sprite Fright*: © Blender Foundation / Blender Studio, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- The posters and stills of the older films, and the cover of *Dracula* (1897), are listed as public domain on Wikimedia Commons.
+
+The images were cropped and resized. Their authors do not endorse Playfin.

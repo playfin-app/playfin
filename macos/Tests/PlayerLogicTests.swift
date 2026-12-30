@@ -188,6 +188,15 @@ final class SegmentSkipTests: XCTestCase {
         XCTAssertNil(SegmentSkip.offer(at: 100, in: []))
     }
 
+    /// The "Next episode" card and "Skip credits" take the same corner: the card shows from the start of the credits.
+    func testTheNextEpisodeCardShowsAtTheCreditsOrInTheLastSeconds() {
+        XCTAssertFalse(UpNextRule.isShown(at: 1999, duration: 2110, segments: segments))
+        XCTAssertTrue(UpNextRule.isShown(at: 2000, duration: 2110, segments: segments))
+        XCTAssertFalse(UpNextRule.isShown(at: 2000, duration: 2110, segments: []))
+        XCTAssertTrue(UpNextRule.isShown(at: 2080, duration: 2110, segments: []))
+        XCTAssertFalse(UpNextRule.isShown(at: 40, duration: 50, segments: []), "too short")
+    }
+
     func testVolumeIsKeptInSettingsAndClamped() throws {
         var settings = defaultSettings()
         XCTAssertEqual(settings.playerVolume, 100)

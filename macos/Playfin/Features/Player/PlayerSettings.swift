@@ -18,14 +18,12 @@ enum PlayerOptions {
     }
 }
 
-/// Resume rule: under 5% we restart from the beginning, beyond 90% the item is considered finished.
+/// Where to resume, and what counts as finished: the rule is in the core (`progress.rs`), shared with the reports
+/// made offline. It depends on the type: an audiobook does not follow the percentages of a movie.
 enum ResumeRule {
-    static func startSeconds(positionTicks: Int64, runTimeTicks: Int64?) -> Double {
+    static func startSeconds(positionTicks: Int64, runTimeTicks: Int64?, itemType: String?) -> Double {
+        // Not started (most items of a grid): no need to ask the core.
         guard positionTicks > 0 else { return 0 }
-        if let total = runTimeTicks, total > 0 {
-            let fraction = Double(positionTicks) / Double(total)
-            if fraction < 0.05 || fraction > 0.90 { return 0 }
-        }
-        return Double(positionTicks) / ticksPerSecond
+        return Double(resumePositionTicks(positionTicks: positionTicks, runTimeTicks: runTimeTicks, itemType: itemType)) / ticksPerSecond
     }
 }

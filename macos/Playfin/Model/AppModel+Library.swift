@@ -9,6 +9,7 @@ extension AppModel {
         guard let client = client ?? self.client else { return }
         if libraries.isEmpty {
             let cached = await client.cachedUserViews()
+            guard self.client === client else { return }
             if !cached.isEmpty && libraries.isEmpty {
                 self.libraries = cached
                 if selectedLibraryId == nil {
@@ -18,11 +19,13 @@ extension AppModel {
         }
         do {
             let fresh = try await client.userViews()
+            guard self.client === client else { return }
             self.libraries = fresh
             if selectedLibraryId == nil || !fresh.contains(where: { $0.id == selectedLibraryId }) {
                 selectedLibraryId = fresh.first?.id
             }
         } catch {
+            if isSessionExpired(error) { fail(error, for: client); return }
             // offline mode: keep the cached libraries
         }
         async let latest: Void = loadLatestByLibrary(client)
@@ -181,7 +184,7 @@ extension AppModel {
             let cached = isDefaultSort ? await client.cachedLibraryItems(parentId: libraryId) : []
             guard generation == libraryLoadGeneration else { return }
             remember(cached) // without this, opening a page from the cached list would do nothing
-            libraryItems = cached
+            libraryItems = cached.map(downloads.withPendingPosition)
             libraryTotalCount = UInt32(cached.count)
             isLoadingLibrary = cached.isEmpty
         } else {
@@ -241,7 +244,7 @@ extension AppModel {
             isLoadingMoreLibraryItems = false
             // A saved copy stays displayed; without a copy, we explain instead of showing "empty library".
             if libraryItems.isEmpty { libraryLoadError = message(for: error) }
-            if isSessionExpired(error) { fail(error) }
+            if isSessionExpired(error) { fail(error, for: client) }
         }
     }
 
@@ -257,14 +260,16 @@ extension AppModel {
                     parentId: parentId, startIndex: UInt32(received), limit: 500,
                     sortBy: sortBy, sortOrder: "Ascending", includeItemTypes: nil
                 )
-                remember(page.items)
+                remember(page.items, from: client)
                 received += page.items.count
                 for item in page.items where seen.insert(item.id).inserted { all.append(item) }
                 if page.items.isEmpty || received >= Int(page.totalRecordCount) { break }
             }
         } catch {
             logger.error("Failed to load the content of a folder: \(error.localizedDescription, privacy: .private)")
+            if isSessionExpired(error) { fail(error, for: client) }
         }
+        guard self.client === client else { return all }
         let audioTracks = all.filter(\.isAudio)
         if !audioTracks.isEmpty {
             for track in audioTracks {
@@ -291,9 +296,10 @@ extension AppModel {
         guard let client else { return [] }
         do {
             let list = try await client.seasons(seriesId: seriesId)
-            remember(list)
+            remember(list, from: client)
             return list
         } catch {
+            if isSessionExpired(error) { fail(error, for: client) }
             return []
         }
     }
@@ -303,9 +309,10 @@ extension AppModel {
         guard let client else { return [] }
         do {
             let list = try await client.episodes(seriesId: seriesId, seasonId: seasonId)
-            remember(list)
+            remember(list, from: client)
             return list
         } catch {
+            if isSessionExpired(error) { fail(error, for: client) }
             return []
         }
     }
@@ -332,7 +339,7 @@ extension AppModel {
                 moviesLoadedAt = Date()
             }
         } catch {
-            if self.client === client, isSessionExpired(error) { fail(error) }
+            if isSessionExpired(error) { fail(error, for: client) }
         }
     }
 
@@ -344,9 +351,10 @@ extension AppModel {
             setHome(home)
             isServerUnreachable = false
             stopBackgroundProber()
+            await sendOfflineReports(client)
         } catch {
             guard self.client === client else { return }
-            if isSessionExpired(error) { fail(error); return }
+            if isSessionExpired(error) { fail(error, for: client); return }
             let outcome = handleAsyncOperationError(error, for: client) {
                 isServerUnreachable = true
                 startBackgroundProber()
@@ -366,8 +374,10 @@ extension AppModel {
     }
 
     func setHome(_ home: Home) {
-        resume = home.resume
-        nextUp = home.nextUp
+        // What was finished offline is no longer to be continued, even if the server does not know it yet.
+        resume = home.resume.map(downloads.withPendingPosition)
+            .filter { downloads.pendingPositions[$0.id] == nil || !$0.isWatched }
+        nextUp = home.nextUp.map(downloads.withPendingPosition)
         latest = home.latest
         remember(home.resume + home.nextUp + home.latest)
     }

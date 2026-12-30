@@ -298,6 +298,39 @@ final class PlaybackTests: AppTestCase {
         XCTAssertEqual(model.nextMusicTrack?.id, "s3")
     }
 
+    /// "Restart" of a book in several parts: from the very beginning, even if its first part was started.
+    @MainActor
+    func testRestartingABookBeginsAtItsFirstSecond() {
+        let model = AppModel()
+        model.client = JellyfinClient.restore(
+            info: SessionInfo(serverUrl: "http://127.0.0.1:9", serverId: "s", userId: "u", accessToken: "t"),
+            cacheDir: FileManager.default.temporaryDirectory.path
+        )
+        var first = makeItem(id: "p1", type: "AudioBook")
+        first.runTimeTicks = ticks(3600)
+        first.userData = UserData(playbackPositionTicks: ticks(1800), played: false, playedPercentage: 50)
+        let parts = [first, makeItem(id: "p2", type: "AudioBook")]
+        model.playAudioQueue(parts, startingAt: 0)
+        XCTAssertEqual(model.musicPlayback?.startSeconds, 1800, "resumed")
+        model.playAudioQueue(parts, startingAt: 0, fromStart: true)
+        XCTAssertEqual(model.musicPlayback?.startSeconds, 0)
+        model.reset()
+    }
+
+    /// The arrows of the queue move past the waiting neighbour, whatever sits between the two in the whole list.
+    func testTheArrowsOfTheQueueSkipFinishedDownloads() {
+        func info(_ id: String, _ state: DownloadState) -> DownloadInfo {
+            DownloadInfo(itemId: id, title: id, state: state, position: 0, totalBytes: 0, downloadedBytes: 0, bytesPerSecond: 0,
+                         etaSeconds: nil, connections: 0, rangesSupported: true, error: nil, localPath: nil, createdAt: 0)
+        }
+        let items = [info("a", .queued), info("done", .completed), info("b", .paused), info("failed", .failed), info("c", .queued)]
+        XCTAssertEqual(DownloadQueue.index(of: "b", movedBy: -1, in: items), 0)
+        XCTAssertEqual(DownloadQueue.index(of: "b", movedBy: 1, in: items), 4)
+        XCTAssertNil(DownloadQueue.index(of: "a", movedBy: -1, in: items))
+        XCTAssertNil(DownloadQueue.index(of: "c", movedBy: 1, in: items))
+        XCTAssertNil(DownloadQueue.index(of: "done", movedBy: 1, in: items))
+    }
+
     /// End-to-end download with a fake server (without byte ranges: one connection), then playback
     /// from disk, including offline, and playback report kept for later.
     @MainActor

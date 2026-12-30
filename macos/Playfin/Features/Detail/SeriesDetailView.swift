@@ -29,14 +29,17 @@ struct SeriesDetailView: View {
         if let upcoming = (model.resume + model.nextUp).first(where: { $0.seriesId == series.id }) {
             return model.movie(id: upcoming.id) ?? upcoming
         }
-        return episodesList.first(where: { $0.userData?.played != true }) ?? episodesList.first
+        return currentEpisodes.first(where: { !$0.isWatched }) ?? currentEpisodes.first
     }
+
+    /// The episodes shown, with what changed since they were loaded (one marked as watched…).
+    private var currentEpisodes: [Movie] { episodesList.map { model.movie(id: $0.id) ?? $0 } }
 
     /// Episode shown first in the row: the one to watch (in progress or next), otherwise the first unwatched
     /// of the season; a season fully watched starts at its first episode.
     private var startEpisodeIndex: Int {
         if let next = nextEpisode, let index = episodesList.firstIndex(where: { $0.id == next.id }) { return index }
-        return episodesList.firstIndex(where: { $0.userData?.played != true }) ?? 0
+        return currentEpisodes.firstIndex(where: { !$0.isWatched }) ?? 0
     }
 
     /// Season to open: that of the next episode, otherwise the first real season (not "Specials").

@@ -40,7 +40,7 @@ extension AppModel {
             case .Unauthorized:
                 logger.error("Session expired (401 Unauthorized), signing out...")
                 logout()
-                loginError = "Your session has expired. Please sign in again."
+                loginError = Self.sessionExpiredMessage
                 return .terminal
             case .ServerMismatch(let msg):
                 logger.error("Unexpected server (mismatch): \(msg, privacy: .private)")
@@ -110,17 +110,11 @@ extension AppModel {
             stopBackgroundProber()
             return
         }
-        let profile: ServerProfile?
-        do {
-            profile = try ProfileStore.primaryProfile()
-        } catch {
-            logger.error("Error reading the profile during a network change: \(error.localizedDescription, privacy: .private)")
-            profile = nil
-        }
-        if let profile, profile.serverId == client.serverId(), !profile.addresses.isEmpty {
+        if let session = client.sessionInfo(), let profile = savedProfile(of: session), !profile.addresses.isEmpty {
             do {
+                // Checked even for a single address: on another network, it can be another server.
                 if let selected = try await client.onNetworkChanged(
-                    addresses: profile.addresses,
+                    addresses: profile.usableAddresses,
                     expectedServerId: profile.serverId
                 ) {
                     guard self.client === client else { return }
@@ -163,26 +157,48 @@ extension AppModel {
         }
     }
 
+    /// Saved profile of a session: the one that is open, not the primary one (they can be on different servers).
+    func savedProfile(of session: SessionInfo) -> ServerProfile? {
+        do {
+            let sameServer = try ProfileStore.loadAll().filter { $0.serverId == session.serverId }
+            return sameServer.first { $0.userId == session.userId } ?? sameServer.first
+        } catch {
+            logger.error("Error reading the profile of the session: \(error.localizedDescription, privacy: .private)")
+            return nil
+        }
+    }
+
+    /// Chooses the address of a session among the saved ones: the forced one, otherwise the best that answers. The core
+    /// checks that it is the right server. Nothing to do when the only possible address is already in use.
+    func selectAddress(for client: JellyfinClient, in profile: ServerProfile) async throws {
+        let candidates = profile.usableAddresses
+        guard let first = candidates.first, candidates.count > 1 || !first.isSame(as: client.serverUrl()) else { return }
+        // No choice (address edited, or forced): it replaces the old one even if it does not answer yet.
+        if candidates.count == 1 { client.setServerUrl(newUrl: first.url) }
+        let best = try await client.autoSelectAddress(addresses: candidates, expectedServerId: profile.serverId)
+        guard self.client === client else { return }
+        Self.rememberServer(best.url)
+    }
+
+    /// The address in use was edited or deleted in the settings: the open session moves to the saved ones at once.
+    func followSavedAddresses(ofServer serverId: String) async {
+        guard let client, let session = client.sessionInfo(), session.serverId == serverId,
+              let profile = savedProfile(of: session),
+              !profile.usableAddresses.contains(where: { $0.isSame(as: client.serverUrl()) }) else { return }
+        await retryConnection()
+    }
+
     /// Tries to reach the active server or to switch to another reachable address.
     @discardableResult
     func probeAndRecover(skipAddressSelection: Bool = false) async -> ProbeResult {
         guard let client, let session = client.sessionInfo() else { return .terminal }
 
-        // If the primary profile has several addresses, the core chooses the reachable address
-        let profile: ServerProfile?
-        do {
-            profile = try ProfileStore.primaryProfile()
-        } catch {
-            logger.error("Error reading the primary profile in probeAndRecover: \(error.localizedDescription, privacy: .private)")
-            profile = nil
-        }
-        if !skipAddressSelection, let profile, profile.serverId == session.serverId, profile.addresses.count > 1 {
+        if !skipAddressSelection, let profile = savedProfile(of: session) {
             do {
                 try Task.checkCancellation()
-                let best = try await client.autoSelectAddress(addresses: profile.addresses, expectedServerId: profile.serverId)
+                try await selectAddress(for: client, in: profile)
                 try Task.checkCancellation()
                 guard self.client === client else { return .terminal }
-                Self.rememberServer(best.url)
             } catch {
                 let outcome = handleAsyncOperationError(error, for: client) {
                     logger.error(
@@ -205,8 +221,8 @@ extension AppModel {
             isServerUnreachable = false
             stopBackgroundProber()
             Task {
+                await self.sendOfflineReports(client)
                 await self.loadLibraries(client)
-                await self.downloads.flushReports()
             }
             return .recovered
         } catch {

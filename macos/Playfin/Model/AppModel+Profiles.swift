@@ -17,6 +17,17 @@ extension ServerProfile: Identifiable {
         let text = parts.isEmpty ? String(userName.prefix(1)) : String(parts)
         return text.uppercased()
     }
+
+    /// Addresses a session may use: only the forced one when the user chose one.
+    var usableAddresses: [ServerAddress] {
+        guard let forcedAddress else { return addresses }
+        let forced = addresses.filter { $0.isSame(as: forcedAddress) }
+        return forced.isEmpty ? addresses : forced
+    }
+}
+
+extension ServerAddress {
+    func isSame(as other: String) -> Bool { AppModel.normalizeURL(url) == AppModel.normalizeURL(other) }
 }
 
 extension AppModel {
@@ -64,6 +75,7 @@ extension AppModel {
 
     func beginAddServer() {
         loginPrefillServer = nil
+        loginError = nil
         isAddingProfile = true
         screen = .login
     }
@@ -71,6 +83,7 @@ extension AppModel {
     func beginAddUser(toServerOf profile: ServerProfile) {
         loginPrefillServer = profile.forcedAddress
             ?? profile.addresses.sorted { $0.priority < $1.priority }.first?.url
+        loginError = nil
         isAddingProfile = true
         screen = .login
     }
@@ -93,9 +106,8 @@ extension AppModel {
             for (serverId, members) in byServer {
                 guard let first = members.first else { continue }
                 group.addTask {
-                    let candidates = first.forcedAddress.map { forced in first.addresses.filter { $0.url == forced } } ?? first.addresses
                     guard let best = try? await selectBestAddress(
-                        addresses: candidates.isEmpty ? first.addresses : candidates, expectedServerId: serverId
+                        addresses: first.usableAddresses, expectedServerId: serverId
                     ) else { return (serverId, .unreachable) }
                     return (serverId, .reachable(addressLabel: best.label))
                 }
@@ -170,6 +182,7 @@ extension AppModel {
               list.indices.contains(index), list.count > 1 else { return }
         list.remove(at: index)
         setAddresses(reorderAddresses(addresses: list, from: 0, to: 0), forServer: serverId)
+        Task { await followSavedAddresses(ofServer: serverId) }
     }
 
     /// Edits the label or URL of an address. A new URL is checked: it must answer with the same server.
@@ -185,6 +198,7 @@ extension AppModel {
             priority: list[index].priority, isLocal: checkIsLocalAddress(url: clean)
         )
         setAddresses(list, forServer: serverId)
+        await followSavedAddresses(ofServer: serverId)
     }
 
     func addAddress(forServer serverId: String, label: String, url: String) async throws {

@@ -4,9 +4,15 @@ import os
 /// Known items, details, watched state, search and image URLs.
 extension AppModel {
 
+    /// Same as `remember`, for the answer of a request: ignored if another profile was opened meanwhile.
+    func remember(_ list: [Movie], from client: JellyfinClient) {
+        if self.client === client { remember(list) }
+    }
+
     func remember(_ list: [Movie]) {
         var changed: [(String, Movie)] = []
-        for var item in list {
+        for received in list {
+            var item = downloads.withPendingPosition(received)
             let old = known[item.id]
             // The lists do not include the cast: we keep the one from an already loaded record.
             if item.people.isEmpty, let old, !old.people.isEmpty { item.people = old.people }
@@ -15,6 +21,8 @@ extension AppModel {
         // Nothing changed: we do not write, so as not to wake the views that observe `known`.
         guard !changed.isEmpty else { return }
         known.merge(changed, uniquingKeysWith: { _, new in new })
+        let shown = changed.filter { changedItems[$0.0] != nil }
+        if !shown.isEmpty { changedItems.merge(shown, uniquingKeysWith: { _, new in new }) }
     }
 
     func mediaInfo(for itemId: String) async -> MediaInfo? {
@@ -28,7 +36,7 @@ extension AppModel {
     func itemsWithPerson(_ personId: String) async throws -> [Movie] {
         guard let client else { return [] }
         let items = try await client.itemsWithPerson(personId: personId)
-        remember(items)
+        remember(items, from: client)
         return items
     }
 
@@ -52,6 +60,10 @@ extension AppModel {
     func setWatched(_ movie: Movie, watched: Bool) async {
         guard let client else { return }
 
+        // The user's choice is more recent than a position reached offline.
+        let pending = downloads.pendingPositions[movie.id]
+        downloads.discardReports(for: movie.id)
+
         // Immediate local optimistic update
         var updatedMovie = movie
         let optimistic = UserData(playbackPositionTicks: 0, played: watched, playedPercentage: watched ? 100.0 : nil,
@@ -71,9 +83,13 @@ extension AppModel {
             } else {
                 try await client.markAsUnplayed(itemId: movie.id)
             }
+            if self.client === client { markEpisodes(of: movie, watched: watched) }
         } catch {
+            // Another profile was opened meanwhile: this answer no longer concerns the app.
+            guard self.client === client else { return }
+            if let pending { downloads.queueReport(itemId: movie.id, kind: "stopped", ticks: pending) }
             if isSessionExpired(error) {
-                fail(error)
+                fail(error, for: client)
                 return
             }
             logger.error("Failed to mark watched / unwatched: \(error.localizedDescription, privacy: .private)")
@@ -88,6 +104,21 @@ extension AppModel {
                 nextUp.insert(removedNextUp.item, at: min(removedNextUp.index, nextUp.count))
             }
         }
+    }
+
+    /// The server marks every episode of a series (or season) with it: those already known follow.
+    private func markEpisodes(of parent: Movie, watched: Bool) {
+        guard parent.isSeries || parent.isSeason else { return }
+        let children = known.values.filter { $0.id != parent.id && ($0.seriesId == parent.id || $0.seasonId == parent.id) }
+        remember(children.map { child in
+            var updated = child
+            updated.userData = UserData(playbackPositionTicks: 0, played: watched, playedPercentage: watched ? 100.0 : nil,
+                                        isFavorite: child.isFavorite)
+            return updated
+        })
+        let ids = Set(children.map(\.id))
+        resume.removeAll { ids.contains($0.id) }
+        if watched { nextUp.removeAll { ids.contains($0.id) } }
     }
 
     /// Heart button of the pages: adds to or removes from the favourites, on the server and at once in the interface.
@@ -111,8 +142,9 @@ extension AppModel {
                 try await client.unmarkAsFavorite(itemId: movie.id)
             }
         } catch {
+            guard self.client === client else { return }
             if isSessionExpired(error) {
-                fail(error)
+                fail(error, for: client)
                 return
             }
             logger.error("Failed to change the favourite: \(error.localizedDescription, privacy: .private)")
@@ -126,6 +158,8 @@ extension AppModel {
     /// Replaces an item in all the lists that display it, without reloading from the server.
     func replaceEverywhere(_ updated: Movie) {
         remember([updated])
+        changedItems[updated.id] = known[updated.id]
+        if let idx = featured.firstIndex(where: { $0.id == updated.id }) { featured[idx] = updated }
         if let idx = movies.firstIndex(where: { $0.id == updated.id }) { movies[idx] = updated }
         if let idx = libraryItems.firstIndex(where: { $0.id == updated.id }) { libraryItems[idx] = updated }
         if let idx = resume.firstIndex(where: { $0.id == updated.id }) { resume[idx] = updated }
@@ -147,7 +181,7 @@ extension AppModel {
         if isServerUnreachable { return .localOnly(await localSearch(term, client: client)) }
         do {
             let found = try await client.search(term: term, limit: 60)
-            remember(found)
+            remember(found, from: client)
             return .results(found)
         } catch let error as JellyfinError {
             switch error {

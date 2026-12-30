@@ -11,6 +11,9 @@ struct PosterCard: View {
     var aspectRatio: Double? = nil
     @State private var isHovered = false
 
+    /// With what changed since the list was loaded (watched, position).
+    private var current: Movie { model.changedItems[movie.id] ?? movie }
+
     private static let captionSpacing: CGFloat = 8
     private static let titleHeight: CGFloat = 16
     /// Everything under the image: fixed, so that a grid can work out its height (see `PosterGridLayout`).
@@ -71,7 +74,7 @@ struct PosterCard: View {
             .opacity(model.isServerUnreachable && !model.downloads.downloadedIds.contains(movie.id) ? 0.5 : 1.0)
             .overlay(alignment: .topLeading) { DownloadedBadge(itemId: movie.id).padding(8) }
             .overlay(alignment: .topTrailing) {
-                if movie.userData?.played == true {
+                if current.isWatched {
                     Image(systemName: "checkmark")
                         .font(.system(size: 10, weight: .bold))
                         .foregroundStyle(.white)
@@ -87,13 +90,13 @@ struct PosterCard: View {
             }
             .overlay(alignment: .bottomTrailing) {
                 if isHovered {
-                    PlayOverlayButton(item: movie, size: 34)
+                    PlayOverlayButton(item: current, size: 34)
                         .padding(10)
                         .transition(.opacity.combined(with: .scale(scale: 0.9)))
                 }
             }
             .overlay(alignment: .bottom) {
-                if let fraction = movie.playbackFraction {
+                if let fraction = current.playbackFraction {
                     ProgressBar(fraction: fraction)
                         .padding(.horizontal, 10)
                         .padding(.bottom, 8)
@@ -112,12 +115,12 @@ struct PosterCard: View {
         .onHover { isHovered = $0 }
         .onAppear { model.requestFallbackArtwork(for: movie) }
         .contextMenu {
-            Button(movie.resumeSeconds > 0 ? "Resume playback" : "Play", systemImage: "play.fill") {
-                model.play(movie, fromStart: false)
+            Button(current.resumeSeconds > 0 ? "Resume playback" : "Play", systemImage: "play.fill") {
+                model.play(current, fromStart: false)
             }
-            if movie.resumeSeconds > 0 {
+            if current.resumeSeconds > 0 {
                 Button("Play from the beginning", systemImage: "arrow.counterclockwise") {
-                    model.play(movie, fromStart: true)
+                    model.play(current, fromStart: true)
                 }
             }
             Divider()

@@ -158,6 +158,41 @@ final class ItemTests: AppTestCase {
 
 /// "Mark as unwatched" on a started item: it starts again from the beginning.
 final class MarkUnwatchedTests: AppTestCase {
+    /// Marked as watched from any screen: every card that shows the item follows, wherever its list comes from.
+    @MainActor
+    func testAWatchedItemChangesOnEveryCard() async throws {
+        let (model, movie, server, tempDir, _) = try await makeWatchedFixture(status: 200)
+        defer { server.stop(); try? FileManager.default.removeItem(at: tempDir) }
+        model.featured = [movie]
+        XCTAssertNil(model.changedItems[movie.id])
+        await model.setWatched(movie, watched: true)
+        XCTAssertEqual(model.changedItems[movie.id]?.isWatched, true, "read by the poster cards")
+        XCTAssertTrue(model.featured[0].isWatched, "banner")
+
+        // A more recent answer of the server replaces it.
+        model.remember([movie])
+        XCTAssertEqual(model.changedItems[movie.id]?.isWatched, false)
+    }
+
+    @MainActor
+    func testMarkingASeriesMarksItsKnownEpisodes() async throws {
+        let (model, _, server, tempDir, _) = try await makeWatchedFixture(status: 200)
+        defer { server.stop(); try? FileManager.default.removeItem(at: tempDir) }
+        let series = makeItem(id: "series", type: "Series")
+        var episode = makeItem(id: "episode", type: "Episode")
+        episode.seriesId = "series"
+        episode.userData = UserData(playbackPositionTicks: 500, played: false, playedPercentage: nil, isFavorite: true)
+        var other = makeItem(id: "other", type: "Episode")
+        other.seriesId = "another"
+        model.remember([series, episode, other])
+        model.resume.append(episode)
+        await model.setWatched(series, watched: true)
+        XCTAssertEqual(model.movie(id: "episode")?.isWatched, true)
+        XCTAssertEqual(model.movie(id: "episode")?.isFavorite, true)
+        XCTAssertEqual(model.movie(id: "other")?.isWatched, false)
+        XCTAssertFalse(model.resume.contains { $0.id == "episode" })
+    }
+
     @MainActor
     func testAStartedItemCanBeMarkedUnwatchedAndForgetsItsPosition() async throws {
         let (model, movie, server, tempDir, requests) = try await makeWatchedFixture(status: 200)

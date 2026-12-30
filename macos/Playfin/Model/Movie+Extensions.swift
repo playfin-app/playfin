@@ -17,12 +17,27 @@ extension Movie {
     /// Resume position, in seconds (0 if the movie is not started or already watched).
     var resumeSeconds: Double {
         guard userData?.played != true else { return 0 }
-        return ResumeRule.startSeconds(positionTicks: userData?.playbackPositionTicks ?? 0, runTimeTicks: runTimeTicks)
+        return ResumeRule.startSeconds(
+            positionTicks: userData?.playbackPositionTicks ?? 0, runTimeTicks: runTimeTicks, itemType: itemType
+        )
     }
 
     /// Raw position saved on the server, even if the movie was marked as watched.
     var rawPlaybackSeconds: Double {
         Double(userData?.playbackPositionTicks ?? 0) / ticksPerSecond
+    }
+
+    /// The item as it is after being stopped at `ticks`: in progress, or watched when it was finished.
+    func stopped(atTicks ticks: Int64) -> Movie {
+        let finished = isFinished(positionTicks: ticks, runTimeTicks: runTimeTicks, itemType: itemType)
+        var updated = self
+        updated.userData = UserData(
+            playbackPositionTicks: finished ? 0 : ticks,
+            played: finished,
+            playedPercentage: finished ? nil : runTimeTicks.flatMap { $0 > 0 ? Double(ticks) / Double($0) * 100 : nil },
+            isFavorite: isFavorite
+        )
+        return updated
     }
 
     /// Tells whether the movie is currently started but not finished.

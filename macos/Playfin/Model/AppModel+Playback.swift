@@ -46,43 +46,34 @@ extension AppModel {
         }
     }
 
-    /// Natural end of a playback: advances music/audio queues automatically, and episodes when auto-play is on.
+    /// Natural end of a video: the next episode starts when auto-play is on.
     func playbackFinished() {
-        guard let current = playback?.movie else { return }
-        if current.isAudio {
-            playUpNext()
-            return
-        }
-        guard settings.values.autoPlayNext, current.itemType == "Episode" else { return }
+        guard settings.values.autoPlayNext, playback?.movie.itemType == "Episode" else { return }
         playUpNext()
     }
 
-    /// Starts the next episode or audio track ("Play now" card, Next button, N key, or end of item).
+    /// Starts the next episode ("Play now" card, Next button, N key, or end of the episode).
     func playUpNext() {
         guard let next = upNext else { return }
-        startPlayback(next, fromStart: next.isMusicTrack)
+        startPlayback(next, fromStart: false)
     }
 
-    /// Starts the previous episode or audio track (Previous button and P key of the player).
+    /// Starts the previous episode (Previous button and P key of the player).
     func playPreviousEpisode() {
         guard let previous = previousEpisode else { return }
-        startPlayback(previous, fromStart: previous.isMusicTrack)
-    }
-
-    /// Jumps directly to an audio track selected from the player's Queue popover.
-    func playQueueItem(_ item: Movie) {
-        startPlayback(item, fromStart: item.isMusicTrack)
+        startPlayback(previous, fromStart: false)
     }
 
     /// Starts playing an ordered audio queue (album, artist discography, multi-part audiobook, or shuffled mix).
     /// Both music and audiobooks play inline in the bottom floating mini bar (expandable to full view).
-    func playAudioQueue(_ tracks: [Movie], startingAt index: Int = 0, shuffle: Bool = false) {
+    /// `fromStart`: "Restart" of a book, instead of resuming the part where it was stopped.
+    func playAudioQueue(_ tracks: [Movie], startingAt index: Int = 0, shuffle: Bool = false, fromStart: Bool = false) {
         guard !tracks.isEmpty else { return }
         let ordered = shuffle ? tracks.shuffled() : tracks
         let clamped = shuffle ? 0 : min(max(index, 0), ordered.count - 1)
         let target = ordered[clamped]
         musicQueue = ordered
-        startPlayback(target, fromStart: target.isMusicTrack)
+        startPlayback(target, fromStart: fromStart || target.isMusicTrack)
     }
 
     /// Stops inline audio playback and dismisses the bottom mini bar / expanded audio view.
@@ -128,25 +119,10 @@ extension AppModel {
         previousMusicTrack = PlaybackChooser.episode(before: song.id, in: musicQueue)
     }
 
-    /// Looks for the next and previous items as soon as playback starts: episodes of the series for video,
-    /// or sibling tracks of the folder for multi-part audiobooks.
+    /// Looks for the next and previous episodes of the series as soon as a video starts.
     private func prepareUpNext(after movie: Movie) {
         upNext = nil
         previousEpisode = nil
-        if movie.isAudio {
-            // Preserve an explicit multi-track queue if the item is already inside it.
-            if !playbackQueue.contains(where: { $0.id == movie.id }) {
-                if let siblings = audioSiblingsByItemId[movie.id], siblings.contains(where: { $0.id == movie.id }) {
-                    playbackQueue = siblings
-                } else {
-                    playbackQueue = [movie]
-                }
-            }
-            upNext = PlaybackChooser.episode(after: movie.id, in: playbackQueue)
-            previousEpisode = PlaybackChooser.episode(before: movie.id, in: playbackQueue)
-            return
-        }
-        playbackQueue = []
         guard movie.itemType == "Episode", let seriesId = movie.seriesId, !seriesId.isEmpty else { return }
         let offline = downloads.downloadedItems()
             .filter { $0.seriesId == seriesId }
@@ -196,7 +172,8 @@ extension AppModel {
         // Stop background audio before starting video so sound never overlaps.
         if musicPlayback != nil { stopMusic() }
         defer { prepareUpNext(after: movie) }
-        let resolvedStart = startSeconds ?? (fromStart ? 0.0 : movie.resumeSeconds)
+        // The list it was clicked in may hold an older position than the one reached offline.
+        let resolvedStart = startSeconds ?? (fromStart ? 0.0 : downloads.withPendingPosition(movie).resumeSeconds)
         if let path = downloads.localFile(for: movie.id) {
             // Playing the downloaded file: no network, subtitles saved alongside.
             pendingSubtitles = []
@@ -215,12 +192,11 @@ extension AppModel {
             return
         }
         guard let client, let header = try? client.playbackHeader() else { return }
-        let streamUrl = movie.isAudio ? client.audioStreamUrl(itemId: movie.id) : client.streamUrl(itemId: movie.id)
 
         pendingSubtitles = []
         playback = Playback(
             movie: movie,
-            url: streamUrl,
+            url: client.streamUrl(itemId: movie.id),
             httpHeader: header,
             startSeconds: resolvedStart,
             subtitles: [],
@@ -244,7 +220,7 @@ extension AppModel {
 
     private func startMusicPlayback(_ song: Movie, fromStart: Bool, startSeconds: Double? = nil) {
         if playback != nil { playback = nil }
-        let resolvedStart = startSeconds ?? (fromStart ? 0 : song.resumeSeconds)
+        let resolvedStart = startSeconds ?? (fromStart ? 0 : downloads.withPendingPosition(song).resumeSeconds)
         // Clicking another chapter of the audiobook already playing seeks immediately without reloading the stream.
         if let startSeconds, musicPlayback?.movie.id == song.id {
             musicController.seek(absolute: startSeconds)
@@ -272,9 +248,7 @@ extension AppModel {
     }
 
     func reportStart(_ movie: Movie, seconds: Double) {
-        let requestedStart = playback?.startSeconds ?? musicPlayback?.startSeconds ?? 0
-        let actualSeconds = requestedStart == 0 ? 0 : max(seconds, requestedStart)
-        report(movie, kind: "start", ticks: ticks(actualSeconds)) { client, ticks in
+        report(movie, kind: "start", ticks: ticks(seconds)) { client, ticks in
             try await client.reportPlaybackStart(itemId: movie.id, positionTicks: ticks)
         }
     }
@@ -286,31 +260,44 @@ extension AppModel {
     }
 
     func reportStopped(_ movie: Movie, seconds: Double) {
-        report(movie, kind: "stopped", ticks: ticks(seconds)) { [weak self] client, ticks in
+        report(movie, kind: "stopped", ticks: ticks(seconds)) { client, ticks in
             try await client.reportPlaybackStopped(itemId: movie.id, positionTicks: ticks)
-            await self?.refreshAfterPlayback(of: movie)
         }
         deleteDownloadIfWatched(movie, seconds: seconds)
     }
 
-    /// Sends a report to the server; offline (or if sending fails for lack of network), it is kept and will be
-    /// sent when the server is back.
+    /// Sends a report to the server. Offline, or if the server cannot take it, it is kept and sent later; the app
+    /// shows the position reached meanwhile.
+    /// The reports leave one at a time, in order: with a player closed as soon as it opened, the start arrived after the
+    /// stop and put the item back in progress.
     private func report(
         _ movie: Movie, kind: String, ticks: Int64,
         send: @escaping @MainActor (JellyfinClient, Int64) async throws -> Void
     ) {
         guard let client else { return }
+        reportCount += 1
+        let number = reportCount
         if isServerUnreachable {
-            downloads.queueReport(itemId: movie.id, kind: kind, ticks: ticks)
+            keepReport(movie, kind: kind, ticks: ticks, number: number)
             return
         }
-        Task {
+        let previous = lastReport
+        lastReport = Task {
+            await previous?.value
+            // A more recent report is already waiting behind this position.
+            if kind == "progress", number != reportCount { return }
             do {
                 try await send(client, ticks)
+                guard self.client === client else { return }
+                settledReports[movie.id] = max(number, settledReports[movie.id] ?? 0)
+                downloads.discardReports(for: movie.id)
+                if kind == "stopped" { Task { await refreshAfterPlayback(of: movie) } } // the next report does not wait for it
             } catch let error as JellyfinError {
+                // Another profile was opened meanwhile: its downloads database is not the place for this report.
+                guard self.client === client else { return }
                 switch error {
-                case .Network, .ServerUnreachable:
-                    downloads.queueReport(itemId: movie.id, kind: kind, ticks: ticks)
+                case .Network, .ServerUnreachable, .ServerError, .Unauthorized:
+                    keepReport(movie, kind: kind, ticks: ticks, number: number)
                 default:
                     break
                 }
@@ -318,9 +305,34 @@ extension AppModel {
         }
     }
 
+    /// Keeps a report for later. A slow failure can arrive after a more recent report (sent or kept): it is then
+    /// ignored, otherwise an old position would win.
+    private func keepReport(_ movie: Movie, kind: String, ticks: Int64, number: Int) {
+        guard number > settledReports[movie.id] ?? 0 else { return }
+        settledReports[movie.id] = number
+        downloads.queueReport(itemId: movie.id, kind: kind, ticks: ticks)
+        guard kind == "stopped" else { return }
+        let updated = downloads.withPendingPosition(self.movie(id: movie.id) ?? movie)
+        replaceEverywhere(updated)
+        if updated.isWatched { resume.removeAll { $0.id == movie.id } }
+    }
+
+    /// Once the server answers again: sends the reports made offline, then shows the home that takes them into account.
+    func sendOfflineReports(_ client: JellyfinClient) async {
+        let settled = await downloads.flushReports()
+        guard !settled.isEmpty, self.client === client else { return }
+        if let home = try? await client.home(), self.client === client { setHome(home) }
+        // Watched elsewhere since: the server kept its own position, the app must not show ours any more.
+        for id in settled {
+            guard let fresh = try? await client.itemDetails(itemId: id), self.client === client else { continue }
+            replaceEverywhere(fresh)
+        }
+    }
+
     /// After a playback: home (Resume, Up next) and the item played, without reloading everything.
     private func refreshAfterPlayback(of movie: Movie) async {
         guard let client else { return }
+        await sendOfflineReports(client) // the server answers: those kept after a passing failure
         if let home = try? await client.home(), self.client === client { setHome(home) }
         if let fresh = try? await client.itemDetails(itemId: movie.id), self.client === client {
             replaceEverywhere(fresh)
@@ -330,7 +342,7 @@ extension AppModel {
     /// "Delete after watching" setting: a downloaded item watched to the end frees its space.
     private func deleteDownloadIfWatched(_ movie: Movie, seconds: Double) {
         guard settings.values.deleteAfterWatched, downloads.downloadedIds.contains(movie.id),
-              let total = movie.runTimeTicks, total > 0, Double(ticks(seconds)) >= Double(total) * 0.9 else { return }
+              isFinished(positionTicks: ticks(seconds), runTimeTicks: movie.runTimeTicks, itemType: movie.itemType) else { return }
         downloads.remove(movie.id)
     }
 

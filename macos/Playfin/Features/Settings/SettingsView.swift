@@ -399,7 +399,7 @@ struct DownloadsSettingsTab: View {
     }
 }
 
-// MARK: - Stockage
+// MARK: - Storage
 
 struct StorageSettingsTab: View {
     @Environment(AppModel.self) private var model

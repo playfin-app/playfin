@@ -82,6 +82,13 @@ struct LoginView: View {
 
     private var serverSelectionView: some View {
         VStack(alignment: .leading, spacing: 20) {
+            // Why one is back here ("Your session has expired…").
+            if let error = model.loginError {
+                Label(error, systemImage: "exclamationmark.triangle.fill")
+                    .font(.callout)
+                    .foregroundStyle(Theme.Colors.error)
+            }
+
             // Automatically discovered servers
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
@@ -190,7 +197,8 @@ struct LoginView: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button("Changer") {
+                Button("Change") {
+                    model.loginError = nil
                     withAnimation {
                         validatedServer = nil
                         quickConnectState = nil
@@ -241,13 +249,13 @@ struct LoginView: View {
                     .keyboardShortcut(.defaultAction)
                 }
             } else {
-                // Flow Quick Connect
+                // Quick Connect flow
                 quickConnectView
             }
         }
     }
 
-    // MARK: - Vue Quick Connect
+    // MARK: - Quick Connect view
 
     private var quickConnectView: some View {
         VStack(spacing: 16) {

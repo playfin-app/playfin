@@ -19,13 +19,10 @@ struct NativePlayerView: View {
     /// "Next episode" card (only when the automatic playback is on: it counts down).
     var upNext: Movie?
     var onPlayUpNext: () -> Void = {}
-    /// Episodes or tracks around the current one (buttons and N / P keys), whatever the automatic playback setting.
+    /// Episodes around the current one (buttons and N / P keys), whatever the automatic playback setting.
     var nextEpisode: Movie?
     var previousEpisode: Movie?
     var onPlayPrevious: () -> Void = {}
-    /// Ordered audio tracks for music / multi-part audiobook playback.
-    var playbackQueue: [Movie] = []
-    var onSelectQueueItem: (Movie) -> Void = { _ in }
     var preferredAudioLanguages: [String] = []
     var preferredSubtitleLanguages: [String] = []
 
@@ -59,11 +56,6 @@ struct NativePlayerView: View {
                 onFailure: onFailure,
                 onFinished: onFinished
             )
-
-            // 1 bis. Audiobook: no video picture, we show the cover
-            if playback.movie.isAudio {
-                audioCover
-            }
 
             // 2. Click area on the video: pause reacts on the first click (without waiting for a possible double click);
             // a double click silently cancels that pause and goes full screen.
@@ -101,7 +93,8 @@ struct NativePlayerView: View {
             // Not in the small window: no room.
             if !controller.isMiniPlayer {
             SegmentSkipOverlay(controller: controller, segments: segments,
-                               isControlsVisible: isControlsVisible, barHeight: barHeight)
+                               isControlsVisible: isControlsVisible, barHeight: barHeight,
+                               hasUpNextCard: upNext != nil && !upNextDismissed)
             }
             if let next = upNext, !controller.isMiniPlayer {
                 UpNextOverlay(
@@ -124,9 +117,7 @@ struct NativePlayerView: View {
                 onClose: onClose,
                 onToggleFullScreen: toggleFullScreen,
                 onToggleMiniPlayer: toggleMiniPlayer,
-                episodeNavigation: transportNavigation,
-                playbackQueue: playbackQueue,
-                onSelectQueueItem: onSelectQueueItem,
+                episodeNavigation: episodeNavigation,
                 segments: segments,
                 isOverlayHovered: $isOverlayHovered,
                 barHeight: $barHeight,
@@ -158,11 +149,6 @@ struct NativePlayerView: View {
         .onChange(of: isControlsVisible) { _, _ in updateSubtitlePosition() }
         .onChange(of: controller.isMiniPlayer) { _, _ in updateSubtitlePosition() }
         .onChange(of: isPopoverOpen) { _, open in if !open { popoverClosedAt = Date() } }
-        .onChange(of: controller.chapters) { _, chapters in
-            if playback.movie.isAudioBook, !chapters.isEmpty {
-                model.cacheChapters(from: chapters, duration: controller.duration, for: playback.movie.id)
-            }
-        }
         // The volume changes continuously during a drag: it is saved once the gesture is over (a file write
         // at every position made the slider jerky).
         .onChange(of: controller.volume) { _, value in
@@ -219,83 +205,16 @@ struct NativePlayerView: View {
         }
     }
 
-    /// Listening screen: square cover on a black background (the audio stream has no picture).
-    private var audioCover: some View {
-        ZStack {
-            Color.black
-            VStack(spacing: 20) {
-                AsyncArtwork(
-                    url: model.imageURL(playback.movie, .primary, height: 700),
-                    blurHash: playback.movie.primaryBlurHash,
-                    targetBlurHashSize: CGSize(width: 32, height: 32),
-                    contentMode: .fill
-                ) {
-                    Color.white.opacity(0.08).overlay(
-                        Image(systemName: "headphones").font(.system(size: 80)).foregroundStyle(.white.opacity(0.4))
-                    )
-                }
-                .frame(width: coverSide, height: coverSide)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .shadow(color: .white.opacity(0.08), radius: 24)
-
-                if !controller.isMiniPlayer {
-                    VStack(spacing: 6) {
-                        Text(playback.movie.name)
-                            .font(.title2.weight(.semibold))
-                            .foregroundStyle(.white)
-                            .lineLimit(2)
-                            .multilineTextAlignment(.center)
-                        if playbackQueue.count > 1,
-                           let idx = playbackQueue.firstIndex(where: { $0.id == playback.movie.id }) {
-                            Text("Track \(idx + 1) of \(playbackQueue.count)")
-                                .font(.subheadline)
-                                .foregroundStyle(Theme.Colors.textSecondary)
-                        }
-                    }
-                    .frame(maxWidth: 480)
-                }
-            }
-        }
-        .allowsHitTesting(false)
+    /// Previous / next buttons, for an episode only.
+    private var episodeNavigation: EpisodeNavigation? {
+        guard playback.movie.itemType == "Episode" else { return nil }
+        return EpisodeNavigation(
+            hasPrevious: previousEpisode != nil,
+            hasNext: nextEpisode != nil,
+            onPrevious: onPlayPrevious,
+            onNext: onPlayUpNext
+        )
     }
-
-    /// Previous / Next transport behaviour: episodes for TV, chapters for chaptered audiobooks,
-    /// and queue tracks for music or multi-part audiobooks.
-    private var transportNavigation: EpisodeNavigation? {
-        if playback.movie.itemType == "Episode" {
-            return EpisodeNavigation(
-                hasPrevious: previousEpisode != nil,
-                hasNext: nextEpisode != nil,
-                previousHelp: "Previous episode (P)",
-                nextHelp: "Next episode (N)",
-                onPrevious: onPlayPrevious,
-                onNext: onPlayUpNext
-            )
-        }
-        if playback.movie.isAudioBook && controller.chapters.count > 1 {
-            return EpisodeNavigation(
-                hasPrevious: controller.hasPreviousChapter,
-                hasNext: controller.hasNextChapter,
-                previousHelp: "Previous chapter (P)",
-                nextHelp: "Next chapter (N)",
-                onPrevious: { controller.previousChapter() },
-                onNext: { controller.nextChapter() }
-            )
-        }
-        if playback.movie.isMusicTrack || (playback.movie.isAudio && playbackQueue.count > 1) {
-            return EpisodeNavigation(
-                hasPrevious: previousEpisode != nil,
-                hasNext: nextEpisode != nil,
-                previousHelp: "Previous track (P)",
-                nextHelp: "Next track (N)",
-                onPrevious: onPlayPrevious,
-                onNext: onPlayUpNext
-            )
-        }
-        return nil
-    }
-
-    private var coverSide: CGFloat { controller.isMiniPlayer ? 140 : 360 }
 
     private func updateSubtitlePosition() {
         // The compact controls leave the bottom of the picture free.
@@ -385,19 +304,11 @@ struct NativePlayerView: View {
             case .volumeDown: controller.adjustVolume(by: -5)
             // Read on the controller: this closure is created once, `nextEpisode` here would stay the first value.
             case .nextEpisode:
-                if playback.movie.isAudioBook && controller.chapters.count > 1 {
-                    if controller.hasNextChapter { controller.nextChapter() }
-                } else {
-                    guard let play = controller.playNextEpisode else { return event }
-                    play()
-                }
+                guard let play = controller.playNextEpisode else { return event }
+                play()
             case .previousEpisode:
-                if playback.movie.isAudioBook && controller.chapters.count > 1 {
-                    if controller.hasPreviousChapter { controller.previousChapter() }
-                } else {
-                    guard let play = controller.playPreviousEpisode else { return event }
-                    play()
-                }
+                guard let play = controller.playPreviousEpisode else { return event }
+                play()
             case .toggleSubtitles: controller.toggleSubtitles()
             case .slower: controller.stepSpeed(faster: false)
             case .faster: controller.stepSpeed(faster: true)
@@ -422,9 +333,13 @@ private struct SegmentSkipOverlay: View {
     let segments: [MediaSegment]
     let isControlsVisible: Bool
     let barHeight: CGFloat
+    /// The "Next episode" card takes the same corner: while it shows, it replaces "Skip credits" (which comes back if
+    /// the card is hidden).
+    let hasUpNextCard: Bool
 
     var body: some View {
-        if let offer = SegmentSkip.offer(at: controller.currentTime, in: segments) {
+        if let offer = SegmentSkip.offer(at: controller.currentTime, in: segments),
+           !(hasUpNextCard && UpNextRule.isShown(at: controller.currentTime, duration: controller.duration, segments: segments)) {
             VStack {
                 Spacer()
                 HStack {
@@ -463,7 +378,7 @@ private struct UpNextOverlay: View {
     let onDismiss: () -> Void
 
     var body: some View {
-        if !isDismissed, showsUpNext {
+        if !isDismissed, UpNextRule.isShown(at: controller.currentTime, duration: controller.duration, segments: segments) {
             VStack {
                 Spacer()
                 HStack {
@@ -481,16 +396,6 @@ private struct UpNextOverlay: View {
             .transition(.move(edge: .trailing).combined(with: .opacity))
             .animation(Theme.Motion.standard, value: isControlsVisible)
         }
-    }
-
-    /// End of the episode near: credits spotted by the server, or less than 30 s remaining.
-    private var showsUpNext: Bool {
-        guard controller.duration > 60 else { return false }
-        if let outro = segments.first(where: { $0.kind == "Outro" }),
-           controller.currentTime >= Double(outro.startTicks) / ticksPerSecond {
-            return true
-        }
-        return controller.duration - controller.currentTime <= 30
     }
 }
 

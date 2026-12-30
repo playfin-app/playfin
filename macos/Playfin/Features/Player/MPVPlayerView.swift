@@ -151,7 +151,11 @@ final class MPVNSView: NSView {
         if isVideoShown { setVideoVisible(false) }
         currentURL = playback.url
         isFileLoaded = false
-        lastKnownPosition = 0
+        loadGeneration &+= 1
+        // Until mpv gives a position, the item is where it starts (not at 0, nor where the previous item was).
+        lastKnownPosition = playback.startSeconds
+        cachedPosition = 0
+        cachedDuration = 0
         didReportFinished = false
         serverProgressTimer?.invalidate()
         subtitles = playback.subtitles
@@ -189,8 +193,8 @@ final class MPVNSView: NSView {
         serverProgressTimer = nil
         playbackSyncTimer?.invalidate()
         playbackSyncTimer = nil
-        let finalPos = max(position, lastKnownPosition)
-        onStop?(finalPos)
+        // Closed before the file was loaded: nothing was played. A stop report would erase the saved position.
+        if isFileLoaded { onStop?(max(position, lastKnownPosition)) }
         wakeupContext?.view = nil
         mpv_set_wakeup_callback(mpv, nil, nil)
         if let ctx = wakeupContext {
@@ -405,26 +409,30 @@ final class MPVNSView: NSView {
         let handle = self.handle
         let readLists = listsChanged
         listsChanged = false
+        // The position read before the file is loaded is still the previous item's.
+        let generation = isFileLoaded ? loadGeneration : nil
         Self.pollQueue.async {
             let snapshot = handle.withHandle { MPVSnapshot.read($0, includeLists: readLists) }
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 self.pollInFlight = false
                 guard let snapshot, !self.isDestroyed else { return }
-                self.apply(snapshot)
+                self.apply(snapshot, isCurrentItem: generation == self.loadGeneration)
             }
         }
     }
 
-    private func apply(_ snapshot: MPVSnapshot) {
+    private func apply(_ snapshot: MPVSnapshot, isCurrentItem: Bool) {
         guard let controller else { return }
-        cachedPosition = snapshot.position
-        cachedDuration = snapshot.duration
+        if isCurrentItem {
+            cachedPosition = snapshot.position
+            cachedDuration = snapshot.duration
+            if snapshot.position > 0 { lastKnownPosition = snapshot.position }
+        }
         if cachedPaused != snapshot.paused {
             cachedPaused = snapshot.paused
             scheduleSyncTimer()
         }
-        if snapshot.position > 0 { lastKnownPosition = snapshot.position }
         // No lists in this snapshot (unchanged): keep the ones already shown.
         let audios = snapshot.tracks?.filter { $0.type == "audio" } ?? controller.audioTracks
         let subs = snapshot.tracks?.filter { $0.type == "sub" } ?? controller.subtitleTracks
@@ -608,6 +616,8 @@ final class MPVNSView: NSView {
     private var cachedDuration = 0.0
     private var cachedPaused = false
     private var pollInFlight = false
+    /// Changes with each item: a state read for the previous one must not count for the new one.
+    private var loadGeneration = 0
     /// Set when mpv reports a change of `track-list` / `chapter-list`: the next read includes them.
     private var listsChanged = true
     private static let pollQueue = DispatchQueue(label: "com.playfin.app.mpv.poll", qos: .userInitiated)

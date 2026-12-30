@@ -188,13 +188,9 @@ struct MusicMiniBar: View {
                 miniTransportIcon("backward.end.fill", enabled: controller.hasPreviousChapter, help: "Previous chapter") {
                     controller.previousChapter()
                 }
-                miniTransportIcon("gobackward.10", enabled: true, help: "Back 10s") {
-                    controller.skipBack()
-                }
+                skipButton(controller, forward: false)
             } else if isSingleAudiobook {
-                miniTransportIcon("gobackward.10", enabled: true, help: "Back 10s") {
-                    controller.skipBack()
-                }
+                skipButton(controller, forward: false)
             } else {
                 miniTransportIcon(
                     "backward.end.fill",
@@ -222,16 +218,12 @@ struct MusicMiniBar: View {
             .accessibilityLabel(controller.isPaused ? "Play" : "Pause")
 
             if hasChapters {
-                miniTransportIcon("goforward.10", enabled: true, help: "Forward 10s") {
-                    controller.skipForward()
-                }
+                skipButton(controller, forward: true)
                 miniTransportIcon("forward.end.fill", enabled: controller.hasNextChapter, help: "Next chapter") {
                     controller.nextChapter()
                 }
             } else if isSingleAudiobook {
-                miniTransportIcon("goforward.10", enabled: true, help: "Forward 10s") {
-                    controller.skipForward()
-                }
+                skipButton(controller, forward: true)
             } else {
                 miniTransportIcon(
                     "forward.end.fill",
@@ -241,6 +233,17 @@ struct MusicMiniBar: View {
                     model.playNextMusicTrack()
                 }
             }
+        }
+    }
+
+    /// The jump chosen in the settings, as in the big player.
+    private func skipButton(_ controller: PlayerController, forward: Bool) -> some View {
+        let seconds = forward ? controller.skipForwardSeconds : controller.skipBackSeconds
+        return miniTransportIcon(
+            AppSettings.skipIcon(forward: forward, seconds: seconds), enabled: true,
+            help: "Skip \(forward ? "forward" : "back") \(seconds) seconds"
+        ) {
+            if forward { controller.skipForward() } else { controller.skipBack() }
         }
     }
 

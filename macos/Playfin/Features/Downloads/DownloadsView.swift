@@ -7,7 +7,7 @@ struct DownloadsView: View {
 
     private var downloads: DownloadsModel { model.downloads }
     private var inProgress: [DownloadInfo] { downloads.items.filter { $0.state == .downloading } }
-    private var waiting: [DownloadInfo] { downloads.items.filter { $0.state == .queued || $0.state == .paused } }
+    private var waiting: [DownloadInfo] { DownloadQueue.waiting(in: downloads.items) }
     private var failed: [DownloadInfo] { downloads.items.filter { $0.state == .failed } }
     private var completed: [DownloadInfo] { downloads.items.filter { $0.state == .completed } }
 
@@ -195,8 +195,8 @@ private struct DownloadRow: View {
     }
 
     private func moveBy(_ offset: Int) {
-        guard let index = downloads.items.firstIndex(where: { $0.itemId == info.itemId }) else { return }
-        downloads.move(info.itemId, to: index + offset)
+        guard let index = DownloadQueue.index(of: info.itemId, movedBy: offset, in: downloads.items) else { return }
+        downloads.move(info.itemId, to: index)
     }
 
     private func iconButton(_ systemImage: String, _ help: String, action: @escaping () -> Void) -> some View {

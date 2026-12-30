@@ -37,20 +37,11 @@ extension AppModel {
             profile = recreateProfile(for: saved, existing: allProfiles)
         }
 
-        // Immediate rendering from the cache (without blocking the UI). Then: forced address, otherwise choice of the best
-        // address before the first network request if the server has several.
+        // Immediate rendering from the cache (without blocking the UI). Then the choice of the address, before the first
+        // network request.
         var chooser: (() async -> Void)?
-        if let profile, let forced = profile.forcedAddress, !forced.isEmpty {
-            chooser = { [weak self] in
-                client.setServerUrl(newUrl: forced)
-                self?.rememberChosenAddress(forced)
-            }
-        } else if let profile, profile.addresses.count > 1 {
-            chooser = { [weak self] in
-                if let best = try? await client.autoSelectAddress(addresses: profile.addresses, expectedServerId: profile.serverId) {
-                    self?.rememberChosenAddress(best.url)
-                }
-            }
+        if let profile {
+            chooser = { [weak self] in try? await self?.selectAddress(for: client, in: profile) }
         }
         Task {
             await openSession(client, chooseAddress: chooser)
@@ -99,10 +90,6 @@ extension AppModel {
         refreshProfiles()
     }
 
-    private func rememberChosenAddress(_ url: String) {
-        Self.rememberServer(url)
-    }
-
     func login(server: String, username: String, password: String) async -> Bool {
         loginError = nil
         let cleanServer = Self.normalizeURL(server)
@@ -116,6 +103,8 @@ extension AppModel {
             loginError = message(for: error)
             return false
         }
+        // A profile may still be open ("Add a server…"): the new one must see nothing of it.
+        reset()
         if let info = client.sessionInfo() {
             SessionStore.save(info)
             lastLoggedInUsername = username
@@ -184,6 +173,7 @@ extension AppModel {
         let isAuth = try await client.quickConnectPoll(secret: secret)
         guard isAuth else { return false }
         let userName = try await client.quickConnectAuthenticate(secret: secret)
+        reset() // see `login`
         if let info = client.sessionInfo() {
             SessionStore.save(info)
             Self.rememberServer(info.serverUrl)
@@ -322,7 +312,7 @@ extension AppModel {
         guard self.client === client else { return } // signed out in the meantime
         if !cached.resume.isEmpty || !cached.nextUp.isEmpty || !cached.latest.isEmpty {
             setHome(cached)
-            screen = .library
+            showLibrary()
         }
 
         await chooseAddress?()
@@ -334,8 +324,8 @@ extension AppModel {
             setHome(home)
             isServerUnreachable = false
             stopBackgroundProber()
-            screen = .library
-            Task { await downloads.flushReports() }
+            showLibrary()
+            Task { await sendOfflineReports(client) }
             // The server answers at the right address: the banner titles can be picked now. If that fails too,
             // the banner stops waiting and shows the titles in progress.
             Task {
@@ -347,7 +337,7 @@ extension AppModel {
             guard self.client === client else { return }
             if isSessionExpired(error) {
                 // Token expired or refused: back to sign-in.
-                fail(error)
+                fail(error, for: client)
                 return
             }
             // Network drop: offline mode with banner. Other error (server, format): message, no banner.
@@ -358,7 +348,7 @@ extension AppModel {
             }
             // No new banner titles without the server: the titles in progress meanwhile.
             isChoosingFeatured = false
-            screen = .library
+            showLibrary()
         }
 
         // Libraries and media load while the home is already usable
@@ -368,8 +358,15 @@ extension AppModel {
         Task { await loadCachedMovies(client) }
     }
 
+    /// The session is open: its library shows, unless the user has already asked to add a server or a user.
+    private func showLibrary() {
+        if !isAddingProfile { screen = .library }
+    }
+
     func reset() {
         stopBackgroundProber()
+        isAddingProfile = false
+        loginPrefillServer = nil
         downloads.close()
         latestByLibrary = []
         activeAvatarURL = nil
@@ -386,6 +383,8 @@ extension AppModel {
         libraryLoadedAt = nil
         moviesLoadedAt = nil
         librarySort = ("SortName", "Ascending")
+        libraryLoadGeneration += 1 // a load still running belongs to the old profile
+        libraryLoadError = nil
         libraryItems = []
         libraryTotalCount = 0
         isLoadingLibrary = false
@@ -398,6 +397,7 @@ extension AppModel {
         isChoosingFeatured = true
         gridCache = [:]
         known = [:]
+        changedItems = [:]
         fallbackArtwork = [:]
         fallbackArtworkRequested = []
         fallbackArtworkQueue = []
@@ -406,7 +406,14 @@ extension AppModel {
         chapterTasks.values.forEach { $0.cancel() }
         chapterTasks = [:]
         playback = nil
+        playbackSegments = []
+        upNext = nil
+        previousEpisode = nil
         stopMusic()
+        musicQueue = []
+        audioSiblingsByItemId = [:]
+        mediaInfoCache = [:]
+        settledReports = [:]
         pendingSubtitles = []
         selectedSection = .home
         selectedGenreFilter = nil
@@ -414,15 +421,19 @@ extension AppModel {
     }
 
     /// Back to sign-in with a message. A refused token is forgotten, along with its cache.
-    func fail(_ error: Error) {
+    /// Only for the open session: a late answer to the previous one must not sign out the profile opened since.
+    func fail(_ error: Error, for client: JellyfinClient) {
+        guard self.client === client else { return }
         if isSessionExpired(error) {
-            client?.clearCache()
+            client.clearCache()
             SessionStore.delete()
         }
-        loginError = message(for: error)
+        loginError = isSessionExpired(error) ? Self.sessionExpiredMessage : message(for: error)
         reset()
         screen = .login
     }
+
+    static let sessionExpiredMessage = "Your session has expired. Please sign in again."
 
     func isSessionExpired(_ error: Error) -> Bool {
         if let jErr = error as? JellyfinError, case .Unauthorized = jErr {

@@ -526,7 +526,7 @@ private struct MultiPartAudiobookView: View {
         if let file = singleFile {
             model.play(file, fromStart: fromStart)
         } else {
-            model.playAudioQueue(currentParts, startingAt: fromStart ? 0 : resumeIndex)
+            model.playAudioQueue(currentParts, startingAt: fromStart ? 0 : resumeIndex, fromStart: fromStart)
         }
     }
 
@@ -858,7 +858,7 @@ private struct AudiobookInlineCard: View {
                 if hasStarted {
                     Button {
                         if currentParts.count > 1 {
-                            model.playAudioQueue(currentParts, startingAt: 0)
+                            model.playAudioQueue(currentParts, startingAt: 0, fromStart: true)
                         } else {
                             model.play(currentBook, fromStart: true)
                         }

@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 
 /// PlxNative-style home: a large visual that changes by itself, then horizontal rows
-/// (Continue, Up next, then "Recently added" for each library).
+/// (Continue watching, then "Recently added" for each library).
 struct HomeView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
@@ -664,7 +664,7 @@ struct HeroBanner: View {
     }
 }
 
-/// 16:9 "Continue" / "Up next" card: thumbnail, progress, remaining time.
+/// 16:9 "Continue watching" card: thumbnail, progress, remaining time.
 struct ContinueCard: View {
     @Environment(AppModel.self) private var model
     let movie: Movie

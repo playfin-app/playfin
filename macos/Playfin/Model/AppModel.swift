@@ -115,8 +115,6 @@ final class AppModel {
     var upNext: Movie?
     /// Episode before the one playing (button and P key of the player).
     var previousEpisode: Movie?
-    /// Ordered audio queue for multi-part audiobooks in the main player window.
-    var playbackQueue: [Movie] = []
     /// Active music track (`Audio`): plays inline with the bottom mini bar without leaving the current page.
     var musicPlayback: Playback?
     /// True when the bottom music mini bar is expanded into the full music player view.
@@ -128,6 +126,10 @@ final class AppModel {
     /// Track following / preceding the active song in `musicQueue`.
     var nextMusicTrack: Movie?
     var previousMusicTrack: Movie?
+    /// Playback reports made so far, and the last one settled (sent or kept) for each item (see `report`).
+    @ObservationIgnored var reportCount = 0
+    @ObservationIgnored var lastReport: Task<Void, Never>?
+    @ObservationIgnored var settledReports: [String: Int] = [:]
     /// Remembers the ordered playable audio siblings loaded for each folder/album item.
     @ObservationIgnored var audioSiblingsByItemId: [String: [Movie]] = [:]
     var loginError: String?
@@ -184,6 +186,10 @@ final class AppModel {
 
     var networkDebounceTask: Task<Void, Never>?
     var lastNetworkSignature: String?
+
+    /// Items changed since the launch (watched, favourite, played): the cards show them instead of the copy that their
+    /// list holds, which can be anywhere (search, a person's page, "Recently added"…).
+    var changedItems: [String: Movie] = [:]
 
     /// Every movie seen in a list, found again by its identifier.
     /// The most recently received from the server replaces the old one: pages therefore always show the up-to-date version.

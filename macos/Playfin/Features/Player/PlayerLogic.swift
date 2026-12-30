@@ -165,6 +165,18 @@ enum SegmentSkip {
     }
 }
 
+/// When the "Next episode" card shows.
+enum UpNextRule {
+    /// End of the episode near: credits spotted by the server, or less than 30 s remaining.
+    static func isShown(at position: Double, duration: Double, segments: [MediaSegment]) -> Bool {
+        guard duration > 60 else { return false }
+        if let credits = segments.first(where: { $0.kind == "Outro" }), position >= Double(credits.startTicks) / ticksPerSecond {
+            return true
+        }
+        return duration - position <= 30
+    }
+}
+
 /// Marks of the seek bar: chapters and segments spotted by the server, as fractions of the duration.
 enum ScrubberMarks {
     struct SegmentRange: Hashable {

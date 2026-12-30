@@ -756,3 +756,370 @@ final class ConnectivityTests: AppTestCase {
         XCTAssertFalse(model.isServerUnreachable)
     }
 }
+
+/// What must survive a change of profile, address or network: the right session, the right address, the positions
+/// reached offline.
+@MainActor
+final class SessionContinuityTests: AppTestCase {
+    private var dir: URL!
+    private let deadURL = "http://127.0.0.1:9"
+
+    override func setUp() async throws {
+        dir = FileManager.default.temporaryDirectory.appendingPathComponent("jn-continuity-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        ProfileStore.setStorageDirectory(dir)
+        SessionStore.setServiceName("com.playfin.app.test.\(UUID().uuidString)")
+    }
+
+    override func tearDown() async throws {
+        SessionStore.delete()
+        SessionStore.setServiceName(nil)
+        ProfileStore.setStorageDirectory(nil)
+        try? FileManager.default.removeItem(at: dir)
+    }
+
+    // MARK: Fixtures
+
+    /// Jellyfin server with nothing in its libraries. `answer` replaces some answers (nil: the default one).
+    private func startServer(
+        id: String = "srv", answer: @escaping @Sendable (String) -> (Int, String)? = { _ in nil }
+    ) async throws -> MockHttpServer {
+        try await MockHttpServer.start(handler: { request in
+            let line = request.components(separatedBy: "\r\n").first ?? ""
+            if let custom = answer(request) { return custom }
+            if line.contains("/System/Info/Public") { return (200, #"{"Id":"\#(id)","ServerName":"\#(id)","Version":"10.10.0"}"#) }
+            if line.contains("/Users/AuthenticateByName") {
+                return (200, #"{"AccessToken":"tok-ben","ServerId":"\#(id)","User":{"Id":"ben","Name":"Ben"}}"#)
+            }
+            if line.contains("/Items/Latest") { return (200, "[]") }
+            return (200, #"{"Items":[],"TotalRecordCount":0}"#)
+        })
+    }
+
+    private func url(_ server: MockHttpServer) -> String { "http://127.0.0.1:\(server.port)" }
+
+    private func session(_ url: String, server: String = "srv", user: String = "ana", token: String = "tok") -> SessionInfo {
+        SessionInfo(serverUrl: url, serverId: server, userId: user, accessToken: token)
+    }
+
+    private func openModel(_ session: SessionInfo) -> AppModel {
+        let model = AppModel()
+        let client = JellyfinClient.restore(info: session, cacheDir: dir.path)
+        model.client = client
+        model.screen = .library
+        model.openDownloads(for: client)
+        return model
+    }
+
+    private func saveProfile(
+        server: String = "srv", user: String = "ana", addresses: [String], isPrimary: Bool = true, forced: String? = nil
+    ) throws {
+        try ProfileStore.saveProfile(ServerProfile(
+            serverId: server, serverName: server, userId: user, userName: user, userAvatarTag: nil,
+            addresses: addresses.enumerated().map {
+                ServerAddress(url: $1, label: "Address \($0 + 1)", priority: UInt32($0 + 1), isLocal: true)
+            },
+            isPrimary: isPrimary, forcedAddress: forced
+        ))
+    }
+
+    private func movie(_ id: String = "m", minutes: Double = 0) -> Movie {
+        var item = makeItem(id: id, type: "Movie")
+        item.runTimeTicks = ticks(2 * 3600)
+        item.userData = UserData(playbackPositionTicks: ticks(minutes * 60), played: false, playedPercentage: nil)
+        return item
+    }
+
+    private func wait(_ what: String, until condition: () -> Bool) async throws {
+        for _ in 0..<200 where !condition() { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(condition(), what)
+    }
+
+    // MARK: Addresses
+
+    func testTheOpenProfileSwitchesAddressEvenIfItIsNotThePrimaryOne() async throws {
+        let server = try await startServer(id: "srv-2")
+        defer { server.stop() }
+        try saveProfile(server: "srv-1", addresses: [deadURL])
+        try saveProfile(server: "srv-2", user: "ben", addresses: [deadURL, url(server)], isPrimary: false)
+        let model = openModel(session(deadURL, server: "srv-2", user: "ben"))
+
+        let result = await model.probeAndRecover()
+
+        XCTAssertEqual(result, .recovered)
+        XCTAssertEqual(model.client?.serverUrl(), url(server))
+        model.reset()
+    }
+
+    func testAForcedAddressIsKeptWhenTheNetworkChanges() async throws {
+        let (best, forced) = (try await startServer(), try await startServer())
+        defer { best.stop(); forced.stop() }
+        try saveProfile(addresses: [url(best), url(forced)], forced: url(forced))
+        let model = openModel(session(url(forced)))
+
+        await model.handleNetworkPathUpdate(isSatisfied: true)
+        XCTAssertEqual(model.client?.serverUrl(), url(forced))
+        await model.probeAndRecover()
+        XCTAssertEqual(model.client?.serverUrl(), url(forced))
+        XCTAssertFalse(model.isServerUnreachable)
+        model.reset()
+    }
+
+    func testAnEditedAddressIsUsedAtOnceAndAfterARelaunch() async throws {
+        let server = try await startServer()
+        defer { server.stop() }
+        try saveProfile(addresses: [deadURL])
+        SessionStore.save(session(deadURL))
+        let model = openModel(session(deadURL))
+        model.isServerUnreachable = true
+        model.refreshProfiles()
+
+        try await model.editAddress(forServer: "srv", at: 0, label: "Home", url: url(server))
+        XCTAssertEqual(model.client?.serverUrl(), url(server))
+        XCTAssertFalse(model.isServerUnreachable)
+        model.reset()
+
+        let relaunched = AppModel()
+        await relaunched.start()
+        try await wait("signed in at the new address") { relaunched.screen == .library }
+        XCTAssertEqual(relaunched.client?.serverUrl(), url(server))
+        XCTAssertFalse(relaunched.isServerUnreachable)
+        relaunched.reset()
+    }
+
+    // MARK: Sessions
+
+    func testSigningInToAnotherServerShowsNothingOfTheOpenProfile() async throws {
+        let server = try await startServer(id: "srv-ben")
+        defer { server.stop() }
+        let model = openModel(session(deadURL))
+        let secret = tinyMovie("ana-movie", name: "Ana's movie")
+        model.movies = [secret]
+        model.moviesLoadedAt = Date()
+        model.featured = [secret]
+        model.audioSiblingsByItemId = ["x": [secret]]
+        model.remember([secret])
+        let loads = model.libraryLoadGeneration
+
+        model.beginAddServer()
+        let signedIn = await model.login(server: url(server), username: "ben", password: "x")
+
+        XCTAssertTrue(signedIn)
+        XCTAssertEqual(model.activeProfileKey, "srv-ben:ben")
+        XCTAssertTrue(model.movies.isEmpty)
+        XCTAssertNil(model.moviesLoadedAt)
+        XCTAssertTrue(model.featured.isEmpty)
+        XCTAssertTrue(model.audioSiblingsByItemId.isEmpty)
+        XCTAssertNil(model.movie(id: "ana-movie"))
+        XCTAssertGreaterThan(model.libraryLoadGeneration, loads, "a library still loading for Ana is ignored")
+        XCTAssertTrue(model.promptSecondaryAddress, "still offered for a new server")
+        model.reset()
+    }
+
+    func testALateRefusalOfTheOldSessionDoesNotSignOutTheNewOne() async throws {
+        let latch = AsyncLatch()
+        let server = try await MockHttpServer.start(handler: { request in
+            if request.contains("/UserPlayedItems/") { latch.requestReceived() }
+            return (401, "")
+        })
+        defer { server.stop() }
+        let model = openModel(session(url(server)))
+        let item = movie()
+        let watched = Task { await model.setWatched(item, watched: true) }
+        try await latch.waitForRequest()
+
+        model.reset()
+        let ben = session(deadURL, server: "srv-ben", user: "ben")
+        SessionStore.save(ben)
+        model.client = JellyfinClient.restore(info: ben, cacheDir: dir.path)
+        model.screen = .library
+        latch.unblock()
+        await watched.value
+
+        XCTAssertEqual(SessionStore.load()?.userId, "ben")
+        XCTAssertEqual(model.screen, .library)
+        XCTAssertNil(model.movie(id: "m"), "nothing of Ana in Ben's app")
+    }
+
+    func testARefusedSessionIsSeenWhenOpeningASeries() async throws {
+        let server = try await startServer(answer: { $0.contains("/Shows/") ? (401, "") : nil })
+        defer { server.stop() }
+        let model = openModel(session(url(server)))
+        _ = await model.seasons(for: "series")
+        XCTAssertEqual(model.screen, .login)
+        XCTAssertNil(model.client)
+        XCTAssertEqual(model.loginError, "Your session has expired. Please sign in again.")
+    }
+
+    /// "Add a server…" while a slow server is still opening the profile: the sign-in screen stays.
+    func testAddingAServerIsNotInterruptedByTheOpeningProfile() async throws {
+        let latch = AsyncLatch()
+        let server = try await startServer(answer: { request in
+            if request.contains("/UserItems/Resume") { latch.requestReceived() }
+            return nil
+        })
+        defer { server.stop() }
+        try saveProfile(addresses: [url(server)])
+        SessionStore.save(session(url(server)))
+        let model = AppModel()
+        await model.start()
+        try await latch.waitForRequest()
+        model.beginAddServer()
+        latch.unblock()
+        try await wait("home received") { !model.isChoosingFeatured }
+        XCTAssertEqual(model.screen, .login)
+
+        // Signed in: its library shows, and "Cancel" does not come back at the next sign-in.
+        let signedIn = await model.login(server: url(server), username: "ben", password: "x")
+        XCTAssertTrue(signedIn)
+        XCTAssertEqual(model.screen, .library)
+        XCTAssertFalse(model.isAddingProfile)
+        model.reset()
+    }
+
+    func testDownloadsUseTheNewSessionAfterSigningInAgain() async throws {
+        let headers = OSAllocatedUnfairLock(initialState: [String]())
+        let server = try await startServer(answer: { request in
+            guard request.contains("/Download") else { return nil }
+            headers.withLock { $0.append(request) }
+            return (200, "video")
+        })
+        defer { server.stop() }
+        let user = UUID().uuidString
+        let model = openModel(session(url(server), user: user, token: "old"))
+        model.reset()
+        let client = JellyfinClient.restore(info: session(url(server), user: user, token: "new"), cacheDir: dir.path)
+        model.client = client
+        model.openDownloads(for: client)
+
+        model.downloads.download([movie("dl")])
+        try await wait("downloaded") { model.downloads.downloadedIds.contains("dl") }
+        XCTAssertTrue(headers.withLock { list in list.allSatisfy { $0.contains(#"Token="new""#) } })
+        model.downloads.remove("dl")
+        model.reset()
+    }
+
+    // MARK: Positions reached offline
+
+    func testAnOfflinePositionIsKeptEvenAfterARelaunch() throws {
+        let ana = session(deadURL, user: UUID().uuidString)
+        let model = openModel(ana)
+        let old = movie(minutes: 10)
+        model.setHome(Home(resume: [old], nextUp: [], latest: []))
+        model.isServerUnreachable = true
+        model.reportProgress(old, seconds: 30 * 60, isPaused: false)
+        model.reportStopped(old, seconds: 40 * 60)
+        XCTAssertEqual(model.movie(id: "m")?.resumeSeconds, 2400)
+        XCTAssertEqual(model.resume.first?.resumeSeconds, 2400)
+        model.reset()
+
+        // The saved home still holds the old position.
+        let relaunched = openModel(ana)
+        relaunched.setHome(Home(resume: [old], nextUp: [], latest: []))
+        XCTAssertEqual(relaunched.movie(id: "m")?.resumeSeconds, 2400)
+        XCTAssertEqual(relaunched.resume.first?.resumeSeconds, 2400)
+
+        // Finished offline: no longer to be continued.
+        relaunched.isServerUnreachable = true
+        relaunched.reportStopped(old, seconds: 119 * 60)
+        XCTAssertTrue(relaunched.resume.isEmpty)
+        XCTAssertEqual(relaunched.movie(id: "m")?.isWatched, true)
+        relaunched.reset()
+    }
+
+    func testRefreshSendsTheReportsMadeOffline() async throws {
+        let server = try await startServer()
+        defer { server.stop() }
+        let model = openModel(session(url(server), user: UUID().uuidString))
+        model.isServerUnreachable = true
+        model.reportStopped(movie(), seconds: 40 * 60)
+        XCTAssertEqual(model.downloads.manager?.pendingReportCount(), 1)
+
+        await model.refresh()
+
+        XCTAssertFalse(model.isServerUnreachable)
+        XCTAssertEqual(model.downloads.manager?.pendingReportCount(), 0)
+        XCTAssertTrue(model.downloads.pendingPositions.isEmpty)
+        model.reset()
+    }
+
+    /// Watched elsewhere since: the server's position wins, in the app too.
+    func testAMoreRecentPositionOfTheServerReplacesTheOfflineOne() async throws {
+        let item = #"{"Id":"m","Name":"m","Type":"Movie","RunTimeTicks":72000000000,"#
+            + #""UserData":{"PlaybackPositionTicks":36000000000,"LastPlayedDate":"2099-01-01T00:00:00Z"}}"#
+        let server = try await startServer(answer: { request in
+            request.contains("ids=m") ? (200, #"{"Items":[\#(item)]}"#) : nil
+        })
+        defer { server.stop() }
+        let model = openModel(session(url(server), user: UUID().uuidString))
+        model.isServerUnreachable = true
+        model.reportStopped(movie(), seconds: 40 * 60)
+        XCTAssertEqual(model.movie(id: "m")?.resumeSeconds, 2400)
+
+        await model.refresh()
+        XCTAssertEqual(model.movie(id: "m")?.resumeSeconds, 3600)
+        model.reset()
+    }
+
+    /// A slow progress report that fails once the network is gone must not replace the stop report kept meanwhile.
+    func testALateFailureDoesNotReplaceAMoreRecentReport() async throws {
+        let latch = AsyncLatch()
+        let server = try await startServer(answer: { request in
+            guard request.contains("/Sessions/Playing/Progress") else { return nil }
+            latch.requestReceived()
+            return (500, "")
+        })
+        defer { server.stop() }
+        let model = openModel(session(url(server), user: UUID().uuidString))
+        model.reportProgress(movie(), seconds: 60 * 60, isPaused: false)
+        try await latch.waitForRequest()
+        model.isServerUnreachable = true
+        model.reportStopped(movie(), seconds: 61 * 60)
+        latch.unblock()
+        await model.lastReport?.value
+        XCTAssertEqual(model.downloads.pendingPositions["m"], ticks(61 * 60))
+        XCTAssertEqual(model.downloads.manager?.pendingPositions().first?.positionTicks, ticks(61 * 60))
+        model.reset()
+    }
+
+    /// A player closed as soon as it opened: the server must see the start, then the stop, both at the right position.
+    func testReportsArriveInOrder() async throws {
+        let received = OSAllocatedUnfairLock(initialState: [String]())
+        let server = try await startServer(answer: { request in
+            guard let line = request.components(separatedBy: "\r\n").first, line.contains("/Sessions/Playing") else { return nil }
+            if !line.contains("Stopped") { Thread.sleep(forTimeInterval: 0.2) } // the first ones are slow
+            received.withLock { $0.append(line.components(separatedBy: " ")[1].replacingOccurrences(of: "/Sessions/Playing", with: "")) }
+            return (204, "")
+        })
+        defer { server.stop() }
+        let model = openModel(session(url(server), user: UUID().uuidString))
+        model.reportStart(movie(), seconds: 1206)
+        model.reportProgress(movie(), seconds: 1207, isPaused: false)
+        model.reportStopped(movie(), seconds: 1208)
+        await model.lastReport?.value
+        XCTAssertEqual(received.withLock { $0 }, ["", "/Stopped"], "in order, without the position already out of date")
+        model.reset()
+    }
+
+    func testMarkingAsWatchedReplacesAnOfflinePosition() async throws {
+        let server = try await startServer()
+        defer { server.stop() }
+        let model = openModel(session(url(server), user: UUID().uuidString))
+        model.isServerUnreachable = true
+        model.reportStopped(movie(), seconds: 40 * 60)
+        model.isServerUnreachable = false
+        let current = try XCTUnwrap(model.movie(id: "m"))
+        await model.setWatched(current, watched: true)
+        XCTAssertEqual(model.movie(id: "m")?.isWatched, true)
+        XCTAssertEqual(model.downloads.manager?.pendingReportCount(), 0)
+
+        // Refused by the server: the offline position is not lost.
+        server.stop()
+        model.isServerUnreachable = true
+        model.reportStopped(movie(), seconds: 40 * 60)
+        await model.setWatched(try XCTUnwrap(model.movie(id: "m")), watched: true)
+        XCTAssertEqual(model.movie(id: "m")?.resumeSeconds, 2400)
+        XCTAssertEqual(model.downloads.manager?.pendingReportCount(), 1)
+        model.reset()
+    }
+}

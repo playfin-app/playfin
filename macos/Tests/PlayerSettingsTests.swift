@@ -69,11 +69,17 @@ final class PlayerSettingsTests: XCTestCase {
 
     func testResumeRule() {
         let hour: Int64 = 36_000_000_000
-        XCTAssertEqual(ResumeRule.startSeconds(positionTicks: 0, runTimeTicks: hour), 0)
-        XCTAssertEqual(ResumeRule.startSeconds(positionTicks: hour / 40, runTimeTicks: hour), 0, "under 5%: from the start")
-        XCTAssertEqual(ResumeRule.startSeconds(positionTicks: hour / 2, runTimeTicks: hour), 1800)
-        XCTAssertEqual(ResumeRule.startSeconds(positionTicks: hour * 95 / 100, runTimeTicks: hour), 0, "beyond 90%: finished")
-        XCTAssertEqual(ResumeRule.startSeconds(positionTicks: 600_000_000, runTimeTicks: nil), 60, "unknown duration: position kept")
+        XCTAssertEqual(ResumeRule.startSeconds(positionTicks: 0, runTimeTicks: hour, itemType: "Movie"), 0)
+        XCTAssertEqual(ResumeRule.startSeconds(positionTicks: hour / 40, runTimeTicks: hour, itemType: "Movie"), 0, "under 5%: from the start")
+        XCTAssertEqual(ResumeRule.startSeconds(positionTicks: hour / 2, runTimeTicks: hour, itemType: "Movie"), 1800)
+        XCTAssertEqual(ResumeRule.startSeconds(positionTicks: hour * 95 / 100, runTimeTicks: hour, itemType: "Movie"), 0, "beyond 90%: finished")
+        XCTAssertEqual(ResumeRule.startSeconds(positionTicks: 600_000_000, runTimeTicks: nil, itemType: "Movie"), 60, "unknown duration: position kept")
+        // An audiobook resumes where it was stopped, however early or late.
+        for position in [hour * 25 / 60, hour * 555 / 60] {
+            XCTAssertEqual(
+                ResumeRule.startSeconds(positionTicks: position, runTimeTicks: 10 * hour, itemType: "AudioBook"), Double(position) / ticksPerSecond
+            )
+        }
     }
 
     @MainActor
@@ -133,5 +139,55 @@ final class SubtitleStyleTests: XCTestCase {
         XCTAssertEqual(controller.subtitleDelay, 0.2)
         controller.resetForNewItem()
         XCTAssertEqual(controller.subtitleDelay, 0)
+    }
+}
+
+/// Stop report of the player: it carries the position to resume from, a wrong one loses it.
+@MainActor
+final class StopReportTests: AppTestCase {
+    private func playback(_ url: String, from start: Double) -> Playback {
+        Playback(movie: makeItem(type: "Movie"), url: url, httpHeader: "", startSeconds: start, subtitles: [])
+    }
+
+    /// One minute of silence (WAV, 8 kHz mono).
+    private func silentFile() throws -> URL {
+        let size: UInt32 = 60 * 8000 * 2
+        var data = Data("RIFF".utf8)
+        func add<T: FixedWidthInteger>(_ value: T) { withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) } }
+        add(36 + size); data.append(Data("WAVEfmt ".utf8))
+        add(UInt32(16)); add(UInt16(1)); add(UInt16(1)); add(UInt32(8000)); add(UInt32(16000)); add(UInt16(2)); add(UInt16(16))
+        data.append(Data("data".utf8)); add(size)
+        data.append(Data(count: Int(size)))
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("jn-silence-\(UUID().uuidString).wav")
+        try data.write(to: url)
+        return url
+    }
+
+    func testClosingBeforeTheFileIsLoadedReportsNothing() {
+        let view = MPVNSView(frame: .zero)
+        var stops: [Double] = []
+        view.onStop = { stops.append($0) }
+        view.play(playback("http://127.0.0.1:9/video", from: 3600))
+        view.destroy()
+        XCTAssertEqual(stops, [], "a stop at 0 would erase the saved position")
+    }
+
+    func testClosingAPlaybackReportsWhereItIs() async throws {
+        let file = try silentFile()
+        defer { try? FileManager.default.removeItem(at: file) }
+        let view = MPVNSView(frame: .zero)
+        var starts: [Double] = [], stops: [Double] = []
+        view.onStart = { starts.append($0) }
+        view.onStop = { stops.append($0) }
+        view.play(playback(file.path, from: 30))
+        for _ in 0..<250 where starts.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(starts, [30])
+
+        // Next item in the same player, closed before it is loaded: only the first one is reported.
+        view.finishCurrentItem()
+        view.play(playback("http://127.0.0.1:9/video", from: 0))
+        view.destroy()
+        XCTAssertEqual(stops.count, 1)
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(stops.first), 30)
     }
 }

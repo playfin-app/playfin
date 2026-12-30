@@ -178,8 +178,6 @@ struct PlayerWindowContent: View {
                 nextEpisode: model.upNext,
                 previousEpisode: model.previousEpisode,
                 onPlayPrevious: { model.playPreviousEpisode() },
-                playbackQueue: model.playbackQueue,
-                onSelectQueueItem: { model.playQueueItem($0) },
                 preferredAudioLanguages: TrackGrouping.preferredLanguages(
                     setting: model.settings.values.audioLanguage, system: PlayerOptions.systemLanguageCodes()),
                 preferredSubtitleLanguages: TrackGrouping.preferredLanguages(

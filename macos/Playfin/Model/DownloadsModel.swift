@@ -20,6 +20,9 @@ final class DownloadsModel {
     /// redrawn when the list changes, not 4 times per second during a download.
     private(set) var listedIds: Set<String> = []
     private(set) var activeCount = 0
+    /// Where the items watched without a server were stopped (ticks), until the server receives it: more recent than
+    /// what the caches and the server say.
+    @ObservationIgnored private(set) var pendingPositions: [String: Int64] = [:]
 
     @ObservationIgnored private(set) var manager: DownloadManager?
     @ObservationIgnored private var managers: [String: DownloadManager] = [:]
@@ -60,6 +63,9 @@ final class DownloadsModel {
         let dir = AppPaths.supportDirectory.appendingPathComponent("downloads/\(String(safe))", isDirectory: true)
         if let existing = managers[key] {
             manager = existing
+            // The session it was created with may be signed out, or at an old address.
+            existing.setClient(client: client)
+            apply(settings: settings, serverName: serverName)
         } else {
             do {
                 let created = try DownloadManager(
@@ -75,8 +81,11 @@ final class DownloadsModel {
             }
         }
         refresh()
+        readPendingPositions()
+        let opened = manager
         Task { [weak self] in
-            if let allowed = try? await client.canDownload() { self?.canDownload = allowed }
+            guard let allowed = try? await client.canDownload(), let self, self.manager === opened else { return }
+            self.canDownload = allowed
         }
     }
 
@@ -84,6 +93,8 @@ final class DownloadsModel {
         pollTask?.cancel()
         pollTask = nil
         manager = nil
+        canDownload = true
+        pendingPositions = [:]
         items = []
         listedIds = []
         activeCount = 0
@@ -180,22 +191,61 @@ final class DownloadsModel {
     }
 
     func downloadedItems() -> [Movie] {
-        manager?.downloadedItems() ?? []
+        (manager?.downloadedItems() ?? []).map(withPendingPosition)
     }
 
     func queueReport(itemId: String, kind: String, ticks: Int64) {
-        manager?.queueReport(itemId: itemId, kind: kind, positionTicks: ticks)
+        guard let manager else { return }
+        manager.queueReport(itemId: itemId, kind: kind, positionTicks: ticks)
+        pendingPositions[itemId] = ticks
     }
 
-    /// Sends the reports made offline (conflict rule applied by the core).
-    func flushReports() async {
-        guard let manager, manager.pendingReportCount() > 0 else { return }
+    /// The server has received something more recent for this item: its pending reports no longer count.
+    func discardReports(for itemId: String) {
+        guard pendingPositions.removeValue(forKey: itemId) != nil else { return }
+        manager?.discardReports(itemId: itemId)
+    }
+
+    /// Sends the reports made offline (conflict rule applied by the core). Returns the items whose position is now the
+    /// server's: updated with ours, or watched elsewhere since.
+    func flushReports() async -> [String] {
+        guard let manager, manager.pendingReportCount() > 0 else { return [] }
+        let before = manager.pendingPositions().map(\.itemId)
         do {
             let sent = try await manager.flushReports()
             logger.info("Offline reports sent: \(sent)")
         } catch {
             logger.error("Offline reports not sent: \(error.localizedDescription, privacy: .private)")
         }
+        guard self.manager === manager else { return [] }
+        readPendingPositions()
+        return before.filter { pendingPositions[$0] == nil }
+    }
+
+    private func readPendingPositions() {
+        let pending = manager?.pendingPositions() ?? []
+        pendingPositions = Dictionary(pending.map { ($0.itemId, $0.positionTicks) }, uniquingKeysWith: { _, last in last })
+    }
+
+    /// The item at the position reached without a server, if there is one.
+    func withPendingPosition(_ item: Movie) -> Movie {
+        guard let ticks = pendingPositions[item.id] else { return item }
+        return item.stopped(atTicks: ticks)
+    }
+}
+
+/// Order of the downloads that have not started (pure functions, tested).
+enum DownloadQueue {
+    static func waiting(in items: [DownloadInfo]) -> [DownloadInfo] {
+        items.filter { $0.state == .queued || $0.state == .paused }
+    }
+
+    /// New place in the whole list of a waiting item moved one step up (-1) or down (1): the place of its waiting
+    /// neighbour. The list also holds finished downloads: one step in it could change nothing on screen.
+    static func index(of itemId: String, movedBy offset: Int, in items: [DownloadInfo]) -> Int? {
+        let queue = waiting(in: items)
+        guard let place = queue.firstIndex(where: { $0.itemId == itemId }), queue.indices.contains(place + offset) else { return nil }
+        return items.firstIndex { $0.itemId == queue[place + offset].itemId }
     }
 }
 

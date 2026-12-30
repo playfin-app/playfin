@@ -25,7 +25,7 @@ Requirements:
 - `AppModel` listens to path updates:
   - If network connectivity is lost (`status != .satisfied`), offline mode is flagged.
   - If network connectivity is restored or interface path changes, an immediate probe (`probeAndRecover`) is executed without waiting for the backoff timer.
-  - If a primary profile has multiple configured addresses, `selectBestAddress` is evaluated to auto-switch between LAN and Remote seamlessly.
+  - If the open profile (not necessarily the primary one) has multiple configured addresses and none is forced, `selectBestAddress` is evaluated to auto-switch between LAN and Remote seamlessly.
 
 ### 3. Background Backoff Probing & Manual Retry
 - A background `Task` attempts reconnection starting with a 5s delay, increasing exponentially (factor 1.5x) up to a 60s ceiling.

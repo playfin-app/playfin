@@ -14,7 +14,11 @@ Before: 512 MiB / 128 MiB hard-coded. The preset is read from the settings (`pla
 
 ## Resume rule
 
-Under 5% of the duration, playback restarts from the beginning; beyond 90%, the item is considered finished (`ResumeRule`).
+Movies and episodes: under 5% of the duration, playback restarts from the beginning; beyond 90%, the item is considered finished.
+
+Audiobooks (2026-12-30): they resume wherever they were stopped, and are finished when less than 5 minutes are left (less than 10% for a part shorter than 50 minutes). With the percentages, a book of 10 hours forgot the first 30 minutes and its whole last hour. Jellyfin also counts audiobooks in minutes.
+
+The rule is in the core (`progress.rs`): the resume position, the reports made offline and "Delete a download once watched" all use it.
 
 ## Languages
 

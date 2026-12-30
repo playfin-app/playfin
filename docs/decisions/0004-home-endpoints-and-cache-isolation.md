@@ -28,6 +28,10 @@ Furthermore, local SQLite/JSON caching must be isolated per profile (`serverId` 
 - If `serverId` is omitted (legacy session), cache falls back safely to `<cacheDir>/<sanitized_user_id>/`.
 - `clear_cache` strictly purges only the active profile's directory without touching other profiles' caches or downloads.
 
+## Update (2026-12-30)
+
+The home shows two rows, Continue Watching and Recently Added (per library): no Next Up row. The request stays: the page of a series uses it to choose the episode to play.
+
 ## Consequences
 
 - Clean separation of user data across servers and accounts.

@@ -373,7 +373,7 @@ impl Default for RetryBackoffConfig {
     }
 }
 
-/// Gestionnaire pur de backoff exponentiel.
+/// Pure exponential backoff.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RetryBackoff {
     initial_delay: Duration,

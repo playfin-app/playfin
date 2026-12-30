@@ -1,6 +1,8 @@
 //! Pure logic of the downloader: splitting into segments, one connection taking over a segment from another,
 //! file paths, check that a file is unchanged. No I/O here (testable anywhere).
 
+use std::path::{Path, PathBuf};
+
 /// Minimum size of a segment at the start (8 MiB).
 pub const MIN_SEGMENT: u64 = 8 * 1024 * 1024;
 /// Below this remaining size, a free connection does not take half of another's segment.
@@ -183,6 +185,33 @@ pub fn relative_path(info: &NamingInfo) -> Vec<String> {
             vec![server, "Movies".into(), format!("{title}.{ext}")]
         }
     }
+}
+
+/// File being written: the final name followed by `.part`.
+pub fn part_path(path: &Path) -> PathBuf {
+    PathBuf::from(format!("{}.part", path.display()))
+}
+
+/// The same path with `tag` at the end of the name: `Chapter 1.mp3` → `Chapter 1 [3f2a9c1b].mp3`.
+pub fn with_tag(path: &Path, tag: &str) -> PathBuf {
+    let text =
+        |part: Option<&std::ffi::OsStr>| part.unwrap_or_default().to_string_lossy().into_owned();
+    path.with_file_name(format!(
+        "{} [{tag}].{}",
+        text(path.file_stem()),
+        text(path.extension())
+    ))
+}
+
+/// What two paths have in common when their files would collide: the case does not count (macOS), nor does the
+/// extension (the subtitles are named after the file without it), nor `.part`.
+pub fn file_key(path: &Path) -> String {
+    let path = if path.extension().is_some_and(|e| e == "part") {
+        path.with_extension("")
+    } else {
+        path.to_path_buf()
+    };
+    path.with_extension("").to_string_lossy().to_lowercase()
 }
 
 /// Extension announced by the `Content-Disposition` header (`attachment; filename="movie.mkv"`).

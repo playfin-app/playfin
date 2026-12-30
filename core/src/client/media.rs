@@ -147,7 +147,7 @@ impl JellyfinClient {
                         source.id,
                         s.index
                     ),
-                    title: s.display_title.clone().unwrap_or_else(|| "Externe".into()),
+                    title: s.display_title.clone().unwrap_or_else(|| "External".into()),
                     language: s.language.clone(),
                 }
             })

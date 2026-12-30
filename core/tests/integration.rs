@@ -524,3 +524,82 @@ async fn media_info_describes_streams_and_direct_play_is_assessed() {
     assert!(!support.direct_play);
     assert_eq!(support.notes.len(), 2);
 }
+
+/// The server answered: whatever it says, it is not a network failure (which would switch the app to offline mode).
+#[tokio::test]
+async fn an_answer_is_never_taken_for_a_network_failure() {
+    for (code, body) in [
+        (200, "<html>Wi-Fi login</html>"),
+        (400, ""),
+        (410, ""),
+        (429, ""),
+        (503, ""),
+    ] {
+        let server = MockServer::start().await;
+        let client = logged_in_client(&server, "answers").await;
+        Mock::given(method("GET"))
+            .and(path("/Items"))
+            .respond_with(ResponseTemplate::new(code).set_body_string(body))
+            .mount(&server)
+            .await;
+        match client.movies().await.unwrap_err() {
+            JellyfinError::Decode(_) => assert_eq!(code, 200),
+            JellyfinError::ServerError { code: seen, .. } => assert_eq!(code, seen),
+            other => panic!("{code}: {other:?}"),
+        }
+    }
+}
+
+/// A connection lost in the middle of an answer is a network failure, although reqwest calls it a "decode" error.
+#[tokio::test]
+async fn an_answer_cut_short_is_a_network_failure() {
+    use std::io::{Read, Write};
+    let auth = MockServer::start().await;
+    let client = logged_in_client(&auth, "cut").await;
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    client.set_server_url(&format!("http://{}", listener.local_addr().unwrap()));
+    std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let _ = stream.read(&mut [0; 4096]);
+        let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 5000\r\n\r\n{\"Items\":[");
+    });
+    let err = client.movies().await.unwrap_err();
+    assert!(matches!(err, JellyfinError::Network(_)), "{err:?}");
+}
+
+/// The saved copy replaces a server that fails, never a refused session: the app must ask to sign in again.
+#[tokio::test]
+async fn a_refused_session_is_not_hidden_by_the_cache() {
+    let server = MockServer::start().await;
+    let client = logged_in_client(&server, "refused").await;
+    let answer = |code: u16| match code {
+        200 => json(r#"{"Items":[{"Id":"a","Name":"A"}]}"#),
+        _ => ResponseTemplate::new(code),
+    };
+    for code in [200, 503, 401] {
+        server.reset().await;
+        Mock::given(method("GET"))
+            .respond_with(answer(code))
+            .mount(&server)
+            .await;
+        let results = [
+            client.seasons("s".into()).await.map(|l| l.len()),
+            client
+                .episodes("s".into(), "1".into())
+                .await
+                .map(|l| l.len()),
+            client
+                .latest_in_library("l".into(), 5)
+                .await
+                .map(|l| l.len()),
+            client.user_views().await.map(|l| l.len()),
+        ];
+        for result in results {
+            if code == 401 {
+                assert!(matches!(result, Err(JellyfinError::Unauthorized)));
+            } else {
+                assert_eq!(result.unwrap(), 1, "{code}");
+            }
+        }
+    }
+}

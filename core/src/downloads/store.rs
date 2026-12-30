@@ -256,6 +256,17 @@ impl DownloadStore {
         Ok(changed > 0)
     }
 
+    /// Reserves the file of an item before its download starts.
+    pub fn set_part_path(&self, item_id: &str, part_path: &str) -> Result<(), JellyfinError> {
+        self.conn
+            .execute(
+                "UPDATE downloads SET part_path = ?2 WHERE item_id = ?1",
+                params![item_id, part_path],
+            )
+            .map_err(storage)?;
+        Ok(())
+    }
+
     pub fn set_remote_info(
         &self,
         item_id: &str,

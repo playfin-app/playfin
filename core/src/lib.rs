@@ -14,9 +14,11 @@ mod dates;
 pub mod discovery;
 pub mod downloads;
 mod error;
+mod language;
 mod media_info;
 mod models;
 pub mod profiles;
+mod progress;
 pub mod settings;
 pub mod store;
 
@@ -29,6 +31,7 @@ pub use error::*;
 pub use media_info::*;
 pub use models::*;
 pub use profiles::*;
+pub use progress::*;
 pub use settings::*;
 
 use std::time::Duration;

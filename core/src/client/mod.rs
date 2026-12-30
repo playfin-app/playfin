@@ -59,6 +59,8 @@ impl JellyfinClient {
         #[serde(rename_all = "PascalCase")]
         struct Item {
             run_time_ticks: Option<i64>,
+            #[serde(rename = "Type")]
+            item_type: Option<String>,
             user_data: Option<Data>,
         }
         let user_id = self.user_id()?;
@@ -79,7 +81,8 @@ impl JellyfinClient {
                 .and_then(|i| i.user_data.as_ref())
                 .and_then(|d| d.last_played_date.as_deref())
                 .and_then(parse_iso8601_utc),
-            run_time_ticks: item.and_then(|i| i.run_time_ticks),
+            run_time_ticks: item.as_ref().and_then(|i| i.run_time_ticks),
+            item_type: item.and_then(|i| i.item_type),
         })
     }
 
@@ -435,6 +438,19 @@ impl JellyfinClient {
         serde_json::from_slice(&std::fs::read(path).ok()?).ok()
     }
 
+    /// Copy on disk shown instead of a failed answer. Not when the session is refused: the app must then ask to sign
+    /// in again (pitfall 1).
+    fn saved_copy<T: DeserializeOwned>(
+        &self,
+        name: &str,
+        err: JellyfinError,
+    ) -> Result<T, JellyfinError> {
+        if matches!(err, JellyfinError::Unauthorized) {
+            return Err(err);
+        }
+        self.cache_read(name).ok_or(err)
+    }
+
     /// The cache is a convenience: if it cannot be written, we carry on without it.
     fn cache_write<T: Serialize>(&self, name: &str, value: &T) {
         let Some(dir) = self.profile_cache_dir() else {
@@ -487,23 +503,12 @@ impl JellyfinClient {
             .header("Authorization", self.auth_header())
             .send()
             .await?;
-        if response.status() == reqwest::StatusCode::UNAUTHORIZED {
-            return Err(JellyfinError::Unauthorized);
-        }
-        if response.status() == reqwest::StatusCode::NOT_FOUND {
-            return Err(JellyfinError::NotFound(response.url().path().to_string()));
-        }
-        if response.status() == reqwest::StatusCode::FORBIDDEN {
-            return Err(JellyfinError::Forbidden(response.url().path().to_string()));
-        }
         let status = response.status();
-        if status.is_server_error() {
-            return Err(JellyfinError::ServerError {
-                code: status.as_u16(),
-                message: status.to_string(),
-            });
+        if status.is_client_error() || status.is_server_error() {
+            let path = response.url().path().to_string();
+            return Err(JellyfinError::from_status(status, path));
         }
-        Ok(response.error_for_status()?)
+        Ok(response)
     }
 
     async fn get_json<T: DeserializeOwned>(

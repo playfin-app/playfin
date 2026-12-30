@@ -814,3 +814,324 @@ async fn changing_connections_applies_to_the_download_in_progress() {
         "the start already written is not requested again: {after:?}"
     );
 }
+
+fn part(id: &str, title: &str) -> Movie {
+    serde_json::from_str(&format!(
+        r#"{{"Id":"{id}","Name":"{title}","Type":"AudioBook"}}"#
+    ))
+    .unwrap()
+}
+
+/// Serves each item its own content: its identifier, repeated.
+async fn mount_distinct_files(server: &MockServer, ids: &[&str]) {
+    for id in ids {
+        Mock::given(method("GET"))
+            .and(path_regex(format!("^/Items/{id}/Download$")))
+            .respond_with(FileResponder::new(id.repeat(500).into_bytes(), id))
+            .mount(server)
+            .await;
+    }
+}
+
+fn manager(server: &MockServer, dir: &Path, s: DownloadSettings) -> Arc<DownloadManager> {
+    DownloadManager::with_disk(
+        client(&server.uri(), dir),
+        dir.to_str().unwrap(),
+        s,
+        Box::new(BigDisk),
+    )
+    .unwrap()
+}
+
+/// The parts of an audiobook often have the same title: each one keeps its own file, even downloaded together.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn items_with_the_same_title_never_share_a_file() {
+    let server = MockServer::start().await;
+    let ids = ["aaaaaaaa-1", "bbbbbbbb-2", "cccccccc-3"];
+    mount_distinct_files(&server, &ids).await;
+    let dir = temp("same_title");
+    let mut s = settings(&dir.join("dl"), 1);
+    s.max_concurrent = 3;
+    let manager = manager(&server, &dir, s);
+    let parts = vec![
+        part(ids[0], "The Hobbit"),
+        part(ids[1], "The Hobbit"),
+        part(ids[2], "THE HOBBIT"), // the same file for macOS
+    ];
+    manager.clone().enqueue(parts).await.unwrap();
+    for id in ids {
+        wait_for(&manager, id, DownloadState::Completed).await;
+        let file = manager.local_file(id.into()).unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), id.repeat(500));
+    }
+    // Deleting one leaves the others alone.
+    manager.clone().remove(ids[1].into()).await;
+    assert!(manager.local_file(ids[1].into()).is_none());
+    assert!(manager.local_file(ids[0].into()).is_some());
+    assert!(manager.local_file(ids[2].into()).is_some());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A download that was given another name keeps it when it resumes, even if the first name is free again.
+#[tokio::test]
+async fn a_started_download_keeps_its_file_name() {
+    let server = MockServer::start().await;
+    let dir = temp("keeps_name");
+    let manager = manager(&server, &dir, settings(&dir.join("dl"), 1));
+    let wanted = dir.join("dl/Dune.mp3");
+    for id in ["first", "second"] {
+        manager.inner.store().insert(id, "Dune", "{}", 1).unwrap();
+    }
+    assert_eq!(manager.reserve_path("first", &wanted).unwrap(), wanted);
+    let other = manager.reserve_path("second", &wanted).unwrap();
+    assert!(other.ends_with("Dune [second].mp3"), "{other:?}");
+    manager.inner.store().delete("first").unwrap();
+    assert_eq!(manager.reserve_path("second", &wanted).unwrap(), other);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The folder changed during a pause: what was downloaded follows, nothing stays in the old one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_paused_download_follows_the_folder() {
+    let server = MockServer::start().await;
+    let content = data(4 * MIB);
+    let responder = FileResponder::new(content.clone(), "\"v1\"");
+    mount(&server, responder.clone()).await;
+    let dir = temp("folder_change");
+    let mut slow = settings(&dir.join("old"), 1);
+    slow.bandwidth_limit_kbps = 1024;
+    let manager = manager(&server, &dir, slow);
+    manager.clone().enqueue(vec![movie("m")]).await.unwrap();
+    for _ in 0..200 {
+        if manager.snapshot()[0].downloaded_bytes > 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    manager.clone().pause("m".into()).await;
+    let written = manager.snapshot()[0].downloaded_bytes;
+    assert!(written > 0);
+
+    manager
+        .clone()
+        .update_settings(settings(&dir.join("new"), 1))
+        .await;
+    manager.clone().resume("m".into()).await;
+    let info = wait_for(&manager, "m", DownloadState::Completed).await;
+    let path = info.local_path.unwrap();
+    assert!(path.contains("/new/"), "{path}");
+    assert_eq!(std::fs::read(&path).unwrap(), content);
+    assert!(
+        responder
+            .ranges_seen()
+            .last()
+            .unwrap()
+            .starts_with(&format!("bytes={written}-")),
+        "continued where it was: {:?}",
+        responder.ranges_seen()
+    );
+    let left = std::fs::read_dir(dir.join("old/Lounge/Movies")).unwrap();
+    assert_eq!(left.count(), 0, "no .part left behind");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A file already there that is not ours (another profile, the user) is never overwritten.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_existing_file_is_not_overwritten() {
+    let server = MockServer::start().await;
+    mount_distinct_files(&server, &["mine"]).await;
+    let dir = temp("existing");
+    let folder = dir.join("dl/Lounge/Audiobooks");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("Dune.mkv"), "precious").unwrap();
+    let manager = manager(&server, &dir, settings(&dir.join("dl"), 1));
+    manager
+        .clone()
+        .enqueue(vec![part("mine", "Dune")])
+        .await
+        .unwrap();
+    let info = wait_for(&manager, "mine", DownloadState::Completed).await;
+    assert!(info.local_path.unwrap().ends_with("Dune [mine].mkv"));
+    assert_eq!(
+        std::fs::read_to_string(folder.join("Dune.mkv")).unwrap(),
+        "precious"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A busy server is tried again; its error page is never saved as the movie.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_error_page_is_never_saved_as_the_movie() {
+    for (code, attempts) in [(429, 4), (400, 1)] {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path_regex("^/Items/.*/Download$"))
+            .respond_with(ResponseTemplate::new(code).set_body_string("Too many requests"))
+            .expect(attempts)
+            .mount(&server)
+            .await;
+        let dir = temp("error_page");
+        let manager = manager(&server, &dir, settings(&dir.join("dl"), 1));
+        manager.clone().enqueue(vec![movie("m")]).await.unwrap();
+        let info = wait_for(&manager, "m", DownloadState::Failed).await;
+        assert!(info.error.unwrap().contains(&code.to_string()));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+/// The app gives two-letter codes, Jellyfin three-letter ones.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_preferred_subtitles_are_found_whatever_the_language_code() {
+    use wiremock::matchers::path;
+    let server = MockServer::start().await;
+    mount(&server, FileResponder::new(data(1024), "\"v1\"")).await;
+    let streams: Vec<String> = ["tur", "spa", "jpn", "est"]
+        .iter()
+        .enumerate()
+        .map(|(index, language)| {
+            format!(
+                r#"{{"Type":"Subtitle","Index":{index},"Codec":"subrip","IsExternal":true,"Language":"{language}"}}"#
+            )
+        })
+        .collect();
+    Mock::given(method("GET"))
+        .and(path("/Items/m"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(format!(
+            r#"{{"MediaSources":[{{"Id":"src","MediaStreams":[{}]}}]}}"#,
+            streams.join(",")
+        )))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path_regex("^/Videos/m/src/Subtitles/"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("subtitles"))
+        .mount(&server)
+        .await;
+    let dir = temp("subtitle_codes");
+    let mut s = settings(&dir.join("dl"), 1);
+    s.subtitle_mode = "preferred".into();
+    s.preferred_languages = vec!["tr".into(), "es".into()];
+    let manager = manager(&server, &dir, s);
+    manager.clone().enqueue(vec![movie("m")]).await.unwrap();
+    wait_for(&manager, "m", DownloadState::Completed).await;
+    let mut languages: Vec<_> = manager
+        .local_subtitles("m".into())
+        .into_iter()
+        .filter_map(|s| s.language)
+        .collect();
+    languages.sort();
+    assert_eq!(languages, ["spa", "tur"]);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Signed out then in again: the downloads use the new session, not the one the server refuses.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn downloads_follow_the_new_session() {
+    use wiremock::matchers::header_regex;
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path_regex("^/Items/.*/Download$"))
+        .and(header_regex("Authorization", "Token=\"new\""))
+        .respond_with(FileResponder::new(data(1024), "\"v1\""))
+        .mount(&server)
+        .await;
+    let dir = temp("new_session");
+    let old = client(&server.uri(), &dir);
+    let manager = DownloadManager::with_disk(
+        old.clone(),
+        dir.to_str().unwrap(),
+        settings(&dir.join("dl"), 1),
+        Box::new(BigDisk),
+    )
+    .unwrap();
+    let _ = old.logout().await;
+    manager.set_client(Arc::new(JellyfinClient::restore(
+        SessionInfo {
+            server_url: server.uri(),
+            server_id: "srv".into(),
+            user_id: "user".into(),
+            access_token: "new".into(),
+        },
+        dir.join("cache").to_str().unwrap(),
+    )));
+    manager.clone().enqueue(vec![movie("m")]).await.unwrap();
+    wait_for(&manager, "m", DownloadState::Completed).await;
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// One item the server no longer has, or refuses, does not hold back the reports of the others.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_problem_with_one_item_does_not_block_the_other_reports() {
+    use wiremock::matchers::path;
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/Items"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_string(r#"{"Items":[{"Id":"x","RunTimeTicks":1000,"Type":"Movie"}]}"#),
+        )
+        .mount(&server)
+        .await;
+    for (id, code) in [("deleted", 404), ("refused", 500), ("ok", 204)] {
+        Mock::given(method("POST"))
+            .and(path(format!("/UserItems/{id}/UserData")))
+            .respond_with(ResponseTemplate::new(code))
+            .mount(&server)
+            .await;
+    }
+    let dir = temp("blocked_reports");
+    let manager = manager(&server, &dir, settings(&dir, 1));
+    for id in ["deleted", "refused", "ok"] {
+        manager.queue_report(id.into(), "stopped".into(), 500);
+    }
+    assert_eq!(manager.clone().flush_reports().await.unwrap(), 1);
+    let pending = manager.pending_positions();
+    assert_eq!(
+        pending,
+        [PendingPosition {
+            item_id: "refused".into(),
+            position_ticks: 500
+        }],
+        "deleted: dropped, refused: kept for later, ok: sent"
+    );
+    manager.discard_reports("refused".into());
+    assert_eq!(manager.pending_report_count(), 0);
+
+    // Without a server, everything is kept.
+    manager.queue_report("ok".into(), "stopped".into(), 500);
+    manager.client().set_server_url("http://127.0.0.1:9");
+    assert!(manager.clone().flush_reports().await.is_err());
+    assert_eq!(manager.pending_report_count(), 1);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// An audiobook with an hour left is not finished (a movie at the same point is).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_offline_report_follows_the_resume_rule_of_its_type() {
+    use wiremock::matchers::path;
+    const HOUR: i64 = 36_000_000_000;
+    for (kind, played) in [("AudioBook", false), ("Movie", true)] {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/Items"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(format!(
+                r#"{{"Items":[{{"Id":"x","RunTimeTicks":{},"Type":"{kind}"}}]}}"#,
+                10 * HOUR
+            )))
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(204))
+            .mount(&server)
+            .await;
+        let dir = temp("report_type");
+        let manager = manager(&server, &dir, settings(&dir, 1));
+        manager.queue_report("x".into(), "stopped".into(), 9 * HOUR + HOUR / 4);
+        assert_eq!(manager.clone().flush_reports().await.unwrap(), 1);
+        let requests = server.received_requests().await.unwrap();
+        let body: serde_json::Value =
+            serde_json::from_slice(&requests.last().unwrap().body).unwrap();
+        assert_eq!(body["Played"], played, "{kind}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}

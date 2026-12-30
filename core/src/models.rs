@@ -260,7 +260,7 @@ pub struct Home {
 
 #[derive(Debug, Clone, Copy, uniffi::Enum)]
 pub enum ImageKind {
-    /// Affiche (format portrait).
+    /// Poster (portrait format).
     Primary,
     /// Background image (landscape format).
     Backdrop,
@@ -343,6 +343,7 @@ pub struct MediaSegment {
 pub(crate) struct UserDataState {
     pub last_played_unix: Option<i64>,
     pub run_time_ticks: Option<i64>,
+    pub item_type: Option<String>,
 }
 
 /// The signed-in user, as the server describes them.

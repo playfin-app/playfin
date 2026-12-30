@@ -9,6 +9,7 @@ pub mod bucket;
 pub mod plan;
 mod store;
 
+use crate::language::same_language;
 use crate::{JellyfinClient, JellyfinError, Movie, unix_now};
 use bucket::TokenBucket;
 use plan::{MIN_SEGMENT, MIN_STEAL, NamingInfo, Segment};
@@ -198,7 +199,8 @@ impl Inner {
 /// Manager of the downloads of a profile (one server + one user).
 #[derive(uniffi::Object)]
 pub struct DownloadManager {
-    client: Arc<JellyfinClient>,
+    /// Replaced when the user signs in again (see `set_client`).
+    client: Mutex<Arc<JellyfinClient>>,
     inner: Arc<Inner>,
 }
 
@@ -220,7 +222,7 @@ impl DownloadManager {
             .map_err(|e| JellyfinError::Network(e.to_string()))?;
         let rate = settings.bandwidth_limit_kbps as u64 * 1024;
         Ok(Self {
-            client,
+            client: Mutex::new(client),
             inner: Arc::new(Inner {
                 store: Mutex::new(store),
                 settings: Mutex::new(settings),
@@ -337,8 +339,15 @@ impl DownloadManager {
         }
     }
 
+    fn client(&self) -> Arc<JellyfinClient> {
+        self.client
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
     fn base_url(&self) -> String {
-        self.client.server_url()
+        self.client().server_url()
     }
 
     async fn request(
@@ -350,24 +359,17 @@ impl DownloadManager {
             .inner
             .http
             .get(url)
-            .header("Authorization", self.client.auth_header());
+            .header("Authorization", self.client().auth_header());
         if let Some((start, end)) = range {
             request = request.header("Range", format!("bytes={start}-{end}"));
         }
         let response = request.send().await?;
-        match response.status().as_u16() {
-            401 => Err(JellyfinError::Unauthorized),
-            403 => Err(JellyfinError::Forbidden(
-                "downloading is not allowed for this user".into(),
-            )),
-            404 => Err(JellyfinError::NotFound(
-                "file not found on the server".into(),
-            )),
-            code if code >= 500 => Err(JellyfinError::ServerError {
-                code,
-                message: response.status().to_string(),
-            }),
-            _ => Ok(response),
+        let status = response.status();
+        // Nothing but a success holds the file: the text of an error page must never be saved as the movie.
+        if status.is_success() {
+            Ok(response)
+        } else {
+            Err(JellyfinError::from_status(status, "download".into()))
         }
     }
 
@@ -430,12 +432,13 @@ impl DownloadManager {
         handle.total_bytes.store(total, Ordering::Relaxed);
 
         // 2. Resume: we keep the progress only if the server's file has not changed.
-        let final_path = self.destination(
-            &item,
-            &settings,
-            probe.extension.as_deref().or(item.container.as_deref()),
-        );
-        let part_path = PathBuf::from(format!("{}.part", final_path.display()));
+        let extension = probe.extension.as_deref().or(item.container.as_deref());
+        let final_path =
+            self.reserve_path(item_id, &self.destination(&item, &settings, extension))?;
+        let part_path = plan::part_path(&final_path);
+        if let Some(old) = &row.part_path {
+            self.follow_moved_folder(item_id, Path::new(old), &part_path);
+        }
         let mut segments = self.inner.store().segments(item_id)?;
         let changed = row.total_bytes > 0
             && plan::file_changed(
@@ -791,6 +794,79 @@ impl DownloadManager {
         path
     }
 
+    /// Path of the file of an item: the `wanted` one, or the same with a piece of the identifier when it is taken.
+    /// Two items often have the same title (the parts of an audiobook, two versions of a movie): they must never
+    /// share a file. Written in the database at once: two downloads that start together do not get the same path.
+    fn reserve_path(&self, item_id: &str, wanted: &Path) -> Result<PathBuf, JellyfinError> {
+        let store = self.inner.store();
+        let (own, others): (Vec<_>, Vec<_>) = store
+            .all_without_items()?
+            .into_iter()
+            .partition(|row| row.item_id == item_id);
+        let paths = |row: &store::DownloadRow| [row.part_path.clone(), row.final_path.clone()];
+        let own: Vec<String> = own.iter().flat_map(paths).flatten().collect();
+        let taken: Vec<String> = others
+            .iter()
+            .flat_map(paths)
+            .flatten()
+            .map(|path| plan::file_key(Path::new(&path)))
+            .collect();
+        let is_taken = |path: &PathBuf| taken.contains(&plan::file_key(path));
+        let is_own = |path: &PathBuf| {
+            [path, &plan::part_path(path)]
+                .iter()
+                .any(|p| own.iter().any(|o| Path::new(o) == p.as_path()))
+        };
+        let id = plan::sanitize(item_id);
+        let short: String = id.chars().take(8).collect();
+        let mut names = vec![
+            wanted.to_path_buf(),
+            plan::with_tag(wanted, &short),
+            plan::with_tag(wanted, &id),
+        ];
+        names.retain(|path| !is_taken(path));
+        // The file already started first (resume), otherwise a name that no file has: one that this item did not
+        // write (another profile, the user) is never overwritten.
+        let path = names
+            .iter()
+            .find(|path| is_own(path))
+            .or_else(|| {
+                names
+                    .iter()
+                    .find(|path| !path.exists() && !plan::part_path(path).exists())
+            })
+            .cloned()
+            .ok_or_else(|| {
+                JellyfinError::Storage(format!("{} already exists", wanted.display()))
+            })?;
+        store.set_part_path(item_id, &plan::part_path(&path).to_string_lossy())?;
+        Ok(path)
+    }
+
+    /// The downloads folder was changed during a pause: what is already written moves to the new one. On another disk
+    /// it cannot move: it is deleted instead of being left behind, and the download starts again.
+    fn follow_moved_folder(&self, item_id: &str, old: &Path, new: &Path) {
+        if old == new || !old.exists() || self.is_shared(item_id, old) {
+            return;
+        }
+        if let Some(dir) = new.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        if std::fs::rename(old, new).is_err() {
+            let _ = std::fs::remove_file(old);
+        }
+    }
+
+    /// Older versions could give the same file to two items: is this one also another item's?
+    fn is_shared(&self, item_id: &str, path: &Path) -> bool {
+        let rows = self.inner.store().all_without_items().unwrap_or_default();
+        rows.iter()
+            .filter(|row| row.item_id != item_id)
+            .flat_map(|row| [&row.part_path, &row.final_path])
+            .flatten()
+            .any(|other| Path::new(other) == path)
+    }
+
     async fn fetch_assets(&self, item: &Movie, media: &Path, settings: &DownloadSettings) {
         let meta_dir = media
             .parent()
@@ -808,7 +884,7 @@ impl DownloadManager {
             ("backdrop", crate::ImageKind::Backdrop, 1080),
         ] {
             let url = self
-                .client
+                .client()
                 .image_url(&image_owner, image_kind, height, None);
             let path = meta_dir.join(format!("{}-{kind}.jpg", item.id));
             if self.save_url(&url, &path).await.is_ok() {
@@ -823,7 +899,7 @@ impl DownloadManager {
         if settings.subtitle_mode == "none" {
             return;
         }
-        let Ok(subtitles) = self.client.external_subtitles(&item.id).await else {
+        let Ok(subtitles) = self.client().external_subtitles(&item.id).await else {
             return;
         };
         let stem = media.with_extension("");
@@ -831,11 +907,10 @@ impl DownloadManager {
             let language = subtitle.language.clone().unwrap_or_else(|| "und".into());
             if settings.subtitle_mode == "preferred"
                 && !settings.preferred_languages.is_empty()
-                && !settings.preferred_languages.iter().any(|l| {
-                    language
-                        .to_ascii_lowercase()
-                        .starts_with(&l.to_ascii_lowercase())
-                })
+                && !settings
+                    .preferred_languages
+                    .iter()
+                    .any(|preferred| same_language(&language, preferred))
             {
                 continue;
             }
@@ -891,7 +966,10 @@ impl DownloadManager {
 
     fn remove_files(&self, row: &store::DownloadRow) {
         for path in [&row.part_path, &row.final_path].into_iter().flatten() {
-            let _ = std::fs::remove_file(path);
+            // Shared: it stays as long as the other item is there.
+            if !self.is_shared(&row.item_id, Path::new(path)) {
+                let _ = std::fs::remove_file(path);
+            }
         }
         let assets = self.inner.store().assets(&row.item_id);
         if let Ok(assets) = assets {
@@ -917,6 +995,12 @@ impl DownloadManager {
             settings,
             Box::new(SystemDiskSpace),
         )?))
+    }
+
+    /// Session to use from now on (the user signed in again, or came back to this profile): the downloads in
+    /// progress continue with it. The old one is signed out, the server refuses it.
+    pub fn set_client(&self, client: Arc<JellyfinClient>) {
+        *self.client.lock().unwrap_or_else(|e| e.into_inner()) = client;
     }
 
     /// At launch: what was in progress resumes (after an app stop or a crash).
@@ -956,7 +1040,7 @@ impl DownloadManager {
         series_id: String,
         season_id: Option<String>,
     ) -> Result<u32, JellyfinError> {
-        let mut episodes = self.client.series_episodes(series_id).await?;
+        let mut episodes = self.client().series_episodes(series_id).await?;
         if let Some(season) = season_id {
             episodes.retain(|e| e.season_id.as_deref() == Some(season.as_str()));
         }
@@ -1132,40 +1216,120 @@ impl DownloadManager {
             .unwrap_or(0)
     }
 
+    /// Where each item with a pending report was stopped: more recent than what the server and the caches say.
+    pub fn pending_positions(&self) -> Vec<PendingPosition> {
+        self.latest_reports()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|report| PendingPosition {
+                item_id: report.item_id,
+                position_ticks: report.position_ticks,
+            })
+            .collect()
+    }
+
+    /// Forgets the pending reports of an item: the server has received something more recent.
+    pub fn discard_reports(&self, item_id: String) {
+        let _ = self.inner.store().remove_reports_for(&item_id, i64::MAX);
+    }
+
     /// Sends the pending reports, in order, as soon as the server answers. Conflict rule: if the
     /// server shows that the item was watched elsewhere more recently than our report, we keep the server.
-    /// Returns the number of items updated on the server.
+    /// A problem with one item does not hold back the others. Returns the number of items updated on the server.
     pub async fn flush_reports(self: Arc<Self>) -> Result<u32, JellyfinError> {
-        let reports = self.inner.store().reports()?;
-        let mut latest: Vec<store::ReportRow> = Vec::new();
-        for report in reports {
-            match latest.iter_mut().find(|r| r.item_id == report.item_id) {
-                Some(existing) => *existing = report,
-                None => latest.push(report),
-            }
-        }
+        let client = self.client();
         let mut sent = 0;
-        for report in latest {
-            let server = self.client.user_data_state(&report.item_id).await?;
-            if offline_report_wins(report.created_at, server.last_played_unix) {
-                let played = server.run_time_ticks.is_some_and(|total| {
-                    total > 0 && report.position_ticks as f64 >= total as f64 * 0.9
-                });
-                self.client
-                    .save_user_data(
-                        &report.item_id,
-                        report.position_ticks,
-                        played,
-                        report.created_at,
-                    )
-                    .await?;
-                sent += 1;
+        for report in self.latest_reports()? {
+            match send_report(&client, &report).await {
+                Ok(true) => sent += 1,
+                Ok(false) => {}
+                Err(ReportError::ItemGone) => {
+                    log::warn!("Offline report dropped: the item is no longer on the server");
+                }
+                // Refused for this item only: kept for the next time.
+                Err(ReportError::Refused(error)) => {
+                    log::warn!("Offline report not accepted: {error}");
+                    continue;
+                }
+                Err(ReportError::NoServer(error)) => return Err(error),
             }
             self.inner
                 .store()
                 .remove_reports_for(&report.item_id, report.id)?;
         }
         Ok(sent)
+    }
+}
+
+impl DownloadManager {
+    /// The last pending report of each item (the only one that counts), in the order of the first ones.
+    fn latest_reports(&self) -> Result<Vec<store::ReportRow>, JellyfinError> {
+        let mut latest: Vec<store::ReportRow> = Vec::new();
+        for report in self.inner.store().reports()? {
+            match latest.iter_mut().find(|r| r.item_id == report.item_id) {
+                Some(existing) => *existing = report,
+                None => latest.push(report),
+            }
+        }
+        Ok(latest)
+    }
+}
+
+/// Position of an item kept until the server receives it.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct PendingPosition {
+    pub item_id: String,
+    pub position_ticks: i64,
+}
+
+/// Why an offline report was not sent.
+enum ReportError {
+    /// Item deleted from the server: its report will never be accepted.
+    ItemGone,
+    /// The server answers but not for this item.
+    Refused(JellyfinError),
+    /// No network or session refused: the next reports would fail too.
+    NoServer(JellyfinError),
+}
+
+impl From<JellyfinError> for ReportError {
+    fn from(error: JellyfinError) -> Self {
+        match error {
+            JellyfinError::Network(_)
+            | JellyfinError::ServerUnreachable(_)
+            | JellyfinError::Unauthorized
+            | JellyfinError::NotLoggedIn => Self::NoServer(error),
+            _ => Self::Refused(error),
+        }
+    }
+}
+
+/// Sends one report. False when the server has a more recent playback: nothing to send.
+async fn send_report(
+    client: &JellyfinClient,
+    report: &store::ReportRow,
+) -> Result<bool, ReportError> {
+    let server = client.user_data_state(&report.item_id).await?;
+    if !offline_report_wins(report.created_at, server.last_played_unix) {
+        return Ok(false);
+    }
+    let played = crate::is_finished(
+        report.position_ticks,
+        server.run_time_ticks,
+        server.item_type,
+    );
+    match client
+        .save_user_data(
+            &report.item_id,
+            report.position_ticks,
+            played,
+            report.created_at,
+        )
+        .await
+    {
+        Ok(()) => Ok(true),
+        Err(JellyfinError::NotFound(_)) => Err(ReportError::ItemGone),
+        Err(error) => Err(error.into()),
     }
 }
 
@@ -1220,7 +1384,7 @@ fn is_retryable(error: &JellyfinError) -> bool {
         JellyfinError::Network(_)
             | JellyfinError::ServerUnreachable(_)
             | JellyfinError::ServerError { .. }
-    )
+    ) && !error.is_definitive_refusal()
 }
 
 fn describe(error: &JellyfinError) -> String {
@@ -1250,11 +1414,12 @@ fn display_title(item: &Movie) -> String {
 }
 
 fn human_bytes(bytes: u64) -> String {
-    let gib = bytes as f64 / (1024.0 * 1024.0 * 1024.0);
-    if gib >= 1.0 {
-        format!("{gib:.1} Go")
+    // Powers of ten, like the sizes shown by the app and by macOS.
+    let gigabytes = bytes as f64 / 1e9;
+    if gigabytes >= 1.0 {
+        format!("{gigabytes:.1} GB")
     } else {
-        format!("{:.0} Mo", bytes as f64 / (1024.0 * 1024.0))
+        format!("{:.0} MB", bytes as f64 / 1e6)
     }
 }
 

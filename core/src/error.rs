@@ -31,27 +31,50 @@ pub enum JellyfinError {
     Storage(String),
 }
 
+impl JellyfinError {
+    /// Error of an HTTP answer that is not a success. The server did answer: never a network failure, which would
+    /// switch the app to offline mode (pitfalls 1 and 21).
+    pub(crate) fn from_status(status: reqwest::StatusCode, detail: String) -> Self {
+        match status.as_u16() {
+            401 => Self::Unauthorized,
+            403 => Self::Forbidden(detail),
+            404 => Self::NotFound(detail),
+            code => Self::ServerError {
+                code,
+                message: status.to_string(),
+            },
+        }
+    }
+
+    /// A refusal that asking again will not change, unlike a busy server (408, 429, 5xx) or a lost network.
+    pub(crate) fn is_definitive_refusal(&self) -> bool {
+        match self {
+            Self::NotFound(_) | Self::Forbidden(_) => true,
+            Self::ServerError { code, .. } => {
+                (400..500).contains(code) && !matches!(code, 408 | 429)
+            }
+            _ => false,
+        }
+    }
+}
+
 impl From<reqwest::Error> for JellyfinError {
     fn from(err: reqwest::Error) -> Self {
         if err.is_timeout() || err.is_connect() {
             Self::ServerUnreachable(err.to_string())
         } else if let Some(status) = err.status() {
-            if status == reqwest::StatusCode::NOT_FOUND {
-                Self::NotFound(err.to_string())
-            } else if status == reqwest::StatusCode::FORBIDDEN {
-                Self::Forbidden(err.to_string())
-            } else if status == reqwest::StatusCode::UNAUTHORIZED {
-                Self::Unauthorized
-            } else if status.is_server_error() {
-                Self::ServerError {
-                    code: status.as_u16(),
-                    message: err.to_string(),
-                }
-            } else {
-                Self::Network(err.to_string())
-            }
+            Self::from_status(status, err.to_string())
+        } else if is_unreadable_answer(&err) {
+            Self::Decode(err.to_string())
         } else {
             Self::Network(err.to_string())
         }
     }
+}
+
+/// Complete answer that is not the expected JSON (the page of a proxy or of a hotel Wi-Fi). reqwest also reports a
+/// connection lost in the middle of an answer as a "decode" error: that one is a network failure.
+fn is_unreadable_answer(err: &reqwest::Error) -> bool {
+    err.is_decode()
+        && std::error::Error::source(err).is_some_and(|source| source.is::<serde_json::Error>())
 }

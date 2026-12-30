@@ -26,7 +26,7 @@ impl JellyfinClient {
     }
 
     /// List of the user's libraries (Movies, Series, Collections...).
-    /// On a network failure or in offline mode, returns the cached libraries.
+    /// On a failure (server not answering…), returns the cached libraries; a refused session is passed on.
     pub async fn user_views(&self) -> Result<Vec<UserView>, JellyfinError> {
         let user_id = self.user_id()?;
         let query = [
@@ -42,6 +42,7 @@ impl JellyfinClient {
                 self.store_views(&res.items);
                 Ok(res.items)
             }
+            Err(JellyfinError::Unauthorized) => Err(JellyfinError::Unauthorized),
             Err(err) => {
                 let cached = self.cached_views();
                 if !cached.is_empty() {
@@ -358,6 +359,7 @@ impl JellyfinClient {
     pub async fn seasons(&self, series_id: String) -> Result<Vec<Movie>, JellyfinError> {
         let user_id = self.user_id()?;
         let path = format!("/Shows/{series_id}/Seasons");
+        let cache_key = format!("seasons_{series_id}");
         let query = [
             ("userId", user_id.as_str()),
             (
@@ -368,18 +370,10 @@ impl JellyfinClient {
 
         match self.get_json::<ItemsResponse<Movie>>(&path, &query).await {
             Ok(response) => {
-                let cache_key = format!("seasons_{series_id}");
                 self.cache_write(&cache_key, &response.items);
                 Ok(response.items)
             }
-            Err(err) => {
-                let cache_key = format!("seasons_{series_id}");
-                if let Some(cached) = self.cache_read::<Vec<Movie>>(&cache_key) {
-                    Ok(cached)
-                } else {
-                    Err(err)
-                }
-            }
+            Err(err) => self.saved_copy(&cache_key, err),
         }
     }
 
@@ -410,6 +404,7 @@ impl JellyfinClient {
     ) -> Result<Vec<Movie>, JellyfinError> {
         let user_id = self.user_id()?;
         let path = format!("/Shows/{series_id}/Episodes");
+        let cache_key = format!("episodes_{series_id}_{season_id}");
         let query = [
             ("userId", user_id.as_str()),
             ("seasonId", season_id.as_str()),
@@ -421,18 +416,10 @@ impl JellyfinClient {
 
         match self.get_json::<ItemsResponse<Movie>>(&path, &query).await {
             Ok(response) => {
-                let cache_key = format!("episodes_{series_id}_{season_id}");
                 self.cache_write(&cache_key, &response.items);
                 Ok(response.items)
             }
-            Err(err) => {
-                let cache_key = format!("episodes_{series_id}_{season_id}");
-                if let Some(cached) = self.cache_read::<Vec<Movie>>(&cache_key) {
-                    Ok(cached)
-                } else {
-                    Err(err)
-                }
-            }
+            Err(err) => self.saved_copy(&cache_key, err),
         }
     }
 
@@ -467,7 +454,7 @@ impl JellyfinClient {
                 self.cache_write(&cache_key, &items);
                 Ok(items)
             }
-            Err(err) => self.cache_read::<Vec<Movie>>(&cache_key).ok_or(err),
+            Err(err) => self.saved_copy(&cache_key, err),
         }
     }
 

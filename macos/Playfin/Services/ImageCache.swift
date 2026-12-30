@@ -7,12 +7,17 @@ import AppKit
 /// "The image cache key must not include the host, so cached images survive
 /// a switch between local and remote addresses."
 ///
-/// Ce cache combine :
+/// This cache combines:
 /// 1. A fast memory cache (`NSCache<NSString, NSImage>`) with cost and item limits.
 /// 2. A persistent disk cache in `~/Library/Caches/<bundle identifier>/images-v2/`.
 /// 3. De-duplication of in-flight network requests to avoid downloading the same resource several times.
 public final class ImageCache: @unchecked Sendable {
-    public static let shared = ImageCache()
+    public static let shared = ImageCache(diskLimitBytes: savedDiskLimit())
+
+    /// Ceiling chosen in Settings › Storage. Read here: the cache is trimmed as soon as it is created.
+    static func savedDiskLimit(in directory: URL = AppPaths.supportDirectory) -> Int {
+        Int(SettingsStore(dir: directory.path).load().imageCacheLimitMb) * 1024 * 1024
+    }
 
     // MARK: - Properties
 
@@ -120,7 +125,7 @@ public final class ImageCache: @unchecked Sendable {
         let pathComponents = url.pathComponents
         let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
 
-        // Structure standard Jellyfin : /Items/{itemId}/Images/{kind}
+        // Standard Jellyfin structure: /Items/{itemId}/Images/{kind}
         if let itemsIdx = pathComponents.firstIndex(of: "Items"),
            itemsIdx + 3 < pathComponents.count,
            pathComponents[itemsIdx + 2].caseInsensitiveCompare("images") == .orderedSame {
@@ -165,7 +170,7 @@ public final class ImageCache: @unchecked Sendable {
             return cached
         }
 
-        // 2. Disque
+        // 2. Disk
         let file = fileURL(forKey: key)
         guard fileManager.fileExists(atPath: file.path),
               let data = try? Data(contentsOf: file),
@@ -230,6 +235,13 @@ public final class ImageCache: @unchecked Sendable {
                     self.lock.withLock {
                         if self.inFlightTasks[key]?.id == id { self.inFlightTasks.removeValue(forKey: key) }
                     }
+                }
+
+                // Image of a downloaded item: read where it is, not copied into the cache.
+                if let url, url.isFileURL {
+                    guard let data = try? Data(contentsOf: url), let localImage = Self.decode(data) else { return nil }
+                    self.memoryCache.setObject(localImage, forKey: key as NSString, cost: self.calculateCost(for: localImage))
+                    return localImage
                 }
 
                 // Disk check off the main thread
@@ -336,7 +348,7 @@ public final class ImageCache: @unchecked Sendable {
         return total
     }
 
-    // MARK: - Utilitaires internes
+    // MARK: - Internal helpers
 
     private static let fileNameCharacters = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "_-"))
 

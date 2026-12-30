@@ -42,6 +42,32 @@ final class ImageCacheTests: XCTestCase {
         XCTAssertEqual(localKey, remoteKey, "Local and remote URLs for the same resource must produce identical host-independent cache keys")
     }
 
+    /// Poster of a downloaded item: read from its file, not from a server, and not copied into the cache.
+    func testTheImageOfADownloadedItemIsReadFromItsFile() async throws {
+        let bitmap = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 4, pixelsHigh: 6, bitsPerSample: 8, samplesPerPixel: 4,
+                                                    hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("poster-\(UUID().uuidString).png")
+        try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+
+        let key = cache.cacheKey(for: file)
+        let image = try await cache.loadImage(forKey: key, from: file)
+        XCTAssertEqual(image?.size, NSSize(width: 4, height: 6))
+        XCTAssertNotNil(cache.memoryImage(forKey: key))
+        XCTAssertEqual(cache.diskCacheSize(), 0)
+        let missing = try await cache.loadImage(forKey: "missing", from: file.appendingPathExtension("gone"))
+        XCTAssertNil(missing)
+    }
+
+    func testTheCacheStartsWithTheLimitOfTheSettings() throws {
+        try FileManager.default.createDirectory(at: tempDirectory, withIntermediateDirectories: true)
+        XCTAssertEqual(ImageCache.savedDiskLimit(in: tempDirectory), 1024 * 1024 * 1024, "default")
+        var settings = defaultSettings()
+        settings.imageCacheLimitMb = 5120
+        _ = try SettingsStore(dir: tempDirectory.path).save(settings: settings)
+        XCTAssertEqual(ImageCache.savedDiskLimit(in: tempDirectory), 5120 * 1024 * 1024)
+    }
+
     func testCacheKeyIncludesImageTag() {
         XCTAssertEqual(
             ImageCache.cacheKey(itemId: "m1", kind: .primary, tag: "abc", maxHeight: 450),

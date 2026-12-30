@@ -1,7 +1,7 @@
-//! SQLite database of a profile: libraries, items and pending playback reports.
+//! SQLite database of a profile: libraries and items.
 //!
-//! One database per profile: no data is shared between two profiles. The client keeps in it the
-//! libraries and their items; the pending playback reports will be used in Phase 3.
+//! One database per profile: no data is shared between two profiles. It is in the Caches (the system may empty it): the
+//! playback reports made offline are kept with the downloads instead.
 
 use crate::JellyfinError;
 use rusqlite::{Connection, params};
@@ -9,17 +9,6 @@ use std::path::Path;
 
 /// Current schema version. Each future migration increments this number.
 pub const SCHEMA_VERSION: i64 = 3;
-
-/// Playback report kept until the server could receive it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PendingReport {
-    pub id: i64,
-    pub item_id: String,
-    /// "start", "progress" or "stopped".
-    pub kind: String,
-    pub position_ticks: i64,
-    pub created_at: i64,
-}
 
 pub struct ProfileStore {
     conn: Connection,
@@ -69,13 +58,6 @@ impl ProfileStore {
                      updated_at INTEGER NOT NULL
                  );
                  CREATE INDEX items_by_library ON items(library_id, name);
-                 CREATE TABLE playback_reports (
-                     id INTEGER PRIMARY KEY AUTOINCREMENT,
-                     item_id TEXT NOT NULL,
-                     kind TEXT NOT NULL,
-                     position_ticks INTEGER NOT NULL,
-                     created_at INTEGER NOT NULL
-                 );
                  PRAGMA user_version = 1;
                  COMMIT;",
             )
@@ -209,7 +191,7 @@ impl ProfileStore {
     }
 
     /// Replaces all the items of a library (a single transaction, order kept).
-    /// `items` : (id, nom, json).
+    /// `items`: (id, name, json).
     pub fn replace_library_items(
         &mut self,
         library_id: &str,
@@ -234,49 +216,6 @@ impl ProfileStore {
             }
         }
         tx.commit().map_err(storage)
-    }
-
-    pub fn queue_report(
-        &self,
-        item_id: &str,
-        kind: &str,
-        position_ticks: i64,
-        now: i64,
-    ) -> Result<(), JellyfinError> {
-        self.conn
-            .execute(
-                "INSERT INTO playback_reports (item_id, kind, position_ticks, created_at) VALUES (?1, ?2, ?3, ?4)",
-                params![item_id, kind, position_ticks, now],
-            )
-            .map_err(storage)?;
-        Ok(())
-    }
-
-    /// Pending reports, in the order in which they were created.
-    pub fn pending_reports(&self) -> Result<Vec<PendingReport>, JellyfinError> {
-        let mut stmt = self
-            .conn
-            .prepare("SELECT id, item_id, kind, position_ticks, created_at FROM playback_reports ORDER BY id")
-            .map_err(storage)?;
-        let rows = stmt
-            .query_map([], |row| {
-                Ok(PendingReport {
-                    id: row.get(0)?,
-                    item_id: row.get(1)?,
-                    kind: row.get(2)?,
-                    position_ticks: row.get(3)?,
-                    created_at: row.get(4)?,
-                })
-            })
-            .map_err(storage)?;
-        rows.collect::<Result<_, _>>().map_err(storage)
-    }
-
-    pub fn remove_report(&self, id: i64) -> Result<(), JellyfinError> {
-        self.conn
-            .execute("DELETE FROM playback_reports WHERE id = ?1", [id])
-            .map_err(storage)?;
-        Ok(())
     }
 }
 
@@ -387,37 +326,21 @@ mod tests {
     }
 
     #[test]
-    fn playback_reports_keep_their_order_until_removed() {
-        let store = ProfileStore::open_in_memory().unwrap();
-        store.queue_report("i1", "start", 0, 10).unwrap();
-        store.queue_report("i1", "progress", 600, 20).unwrap();
-        store.queue_report("i1", "stopped", 900, 30).unwrap();
-
-        let pending = store.pending_reports().unwrap();
-        assert_eq!(
-            pending.iter().map(|r| r.kind.as_str()).collect::<Vec<_>>(),
-            ["start", "progress", "stopped"]
-        );
-        store.remove_report(pending[0].id).unwrap();
-        assert_eq!(store.pending_reports().unwrap().len(), 2);
-    }
-
-    #[test]
     fn each_profile_has_its_own_database_file() {
         let dir = std::env::temp_dir().join(format!("store_{}", uuid::Uuid::new_v4()));
         let a = ProfileStore::open(&dir.join("profile-a").join("store.sqlite")).unwrap();
         let b = ProfileStore::open(&dir.join("profile-b").join("store.sqlite")).unwrap();
-        a.queue_report("i1", "start", 0, 1).unwrap();
-        assert_eq!(a.pending_reports().unwrap().len(), 1);
+        a.upsert_item("i1", "lib", "Avatar", "{}", 1).unwrap();
+        assert_eq!(a.items_in_library("lib").unwrap().len(), 1);
         assert!(
-            b.pending_reports().unwrap().is_empty(),
+            b.items_in_library("lib").unwrap().is_empty(),
             "nothing is shared between profiles"
         );
 
         // Reopening: the data and the version persist.
         drop(a);
         let a_again = ProfileStore::open(&dir.join("profile-a").join("store.sqlite")).unwrap();
-        assert_eq!(a_again.pending_reports().unwrap().len(), 1);
+        assert_eq!(a_again.items_in_library("lib").unwrap().len(), 1);
         assert_eq!(a_again.schema_version().unwrap(), SCHEMA_VERSION);
         let _ = std::fs::remove_dir_all(dir);
     }

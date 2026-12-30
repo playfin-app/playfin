@@ -112,9 +112,9 @@ struct LibraryPreferences: Equatable {
         defaults.set(genre, forKey: Self.key(libraryId, "genre"))
     }
 
-    /// Letter sections and A–Z bar: title order, no search or genre. The same in every library, whatever its size.
+    /// Letter sections and A–Z bar: title order (A → Z or Z → A), no search or genre. The same in every library, whatever its size.
     static func showsLetterSections(sort: MovieSortOption, search: String, genre: String?) -> Bool {
-        sort == .titleAsc && search.isEmpty && genre == nil
+        (sort == .titleAsc || sort == .titleDesc) && search.isEmpty && genre == nil
     }
 }
 
@@ -137,7 +137,8 @@ struct MoviesGridView: View {
     private var gridQuery: GridQuery {
         GridQuery(
             search: search, watchFilter: watchFilter,
-            genre: selectedGenre ?? model.selectedGenreFilter, localSort: sortOption
+            genre: selectedGenre ?? model.selectedGenreFilter, localSort: sortOption,
+            lettersDescending: sortOption == .titleDesc
         )
     }
 
@@ -222,7 +223,7 @@ struct MoviesGridView: View {
 
             // Vertical alphabet bar (PlxNative / Plex style)
             if showsLetterSections {
-                AlphabetJumpBar(activeLetters: activeLetters) { letter in
+                AlphabetJumpBar(activeLetters: activeLetters, isDescending: sortOption == .titleDesc) { letter in
                     gridScroller.scroll(to: letter)
                 }
                 .padding(.trailing, 6)
@@ -676,9 +677,11 @@ struct GridSearchField: View {
 /// Adaptive vertical alphabet jump bar (A-Z) that scales dynamically to fit available window height.
 struct AlphabetJumpBar: View {
     let activeLetters: Set<String>
+    /// Z at the top, like the grid sorted from Z to A.
+    var isDescending = false
     let onSelectLetter: (String) -> Void
 
-    private let alphabet: [String] = ["#"] + (65...90).map { String(UnicodeScalar($0)) }
+    private static let alphabet: [String] = ["#"] + (65...90).map { String(UnicodeScalar($0)) }
 
     var body: some View {
         GeometryReader { geo in
@@ -691,7 +694,7 @@ struct AlphabetJumpBar: View {
             let spacing: CGFloat = available < 420 ? 1 : 2
 
             VStack(spacing: spacing) {
-                ForEach(alphabet, id: \.self) { letter in
+                ForEach(isDescending ? Self.alphabet.reversed() : Self.alphabet, id: \.self) { letter in
                     let isActive = activeLetters.contains(letter)
                     Button {
                         if isActive { onSelectLetter(letter) }

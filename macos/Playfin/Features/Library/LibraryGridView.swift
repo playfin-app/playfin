@@ -56,7 +56,8 @@ struct LibraryGridView: View {
             search: search,
             watchFilter: filterProfile.showsStatusFilter ? watchFilter : .all,
             genre: selectedGenre,
-            localSort: nil
+            localSort: nil,
+            lettersDescending: sortOption == .titleDesc
         )
     }
 
@@ -157,7 +158,7 @@ struct LibraryGridView: View {
 
             // Vertical alphabet bar for quick jumping
             if showsLetterSections {
-                AlphabetJumpBar(activeLetters: activeLetters) { letter in
+                AlphabetJumpBar(activeLetters: activeLetters, isDescending: sortOption == .titleDesc) { letter in
                     gridScroller.scroll(to: letter)
                 }
                 .padding(.trailing, 6)

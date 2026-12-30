@@ -165,6 +165,12 @@ final class LibraryTests: AppTestCase {
         let digits = GridContentBuilder.build(items: items + [tinyMovie("4", name: "1917")], query: GridQuery(localSort: .titleAsc))
         XCTAssertEqual(digits.sections.map(\.letter), ["#", "A", "B"])
         XCTAssertEqual(digits.sectioned.map(\.id), digits.filtered.map(\.id))
+        // From Z to A: the same groups, the other way round.
+        let reversed = GridContentBuilder.build(
+            items: items + [tinyMovie("4", name: "1917")], query: GridQuery(localSort: .titleDesc, lettersDescending: true)
+        )
+        XCTAssertEqual(reversed.sections.map(\.letter), ["B", "A", "#"])
+        XCTAssertEqual(reversed.sectioned.map(\.name), ["Brazil", "Avatar", "Alien", "1917"])
         XCTAssertEqual(all.genres.first { $0.genre == "Drama" }?.count, 2)
 
         let action = GridContentBuilder.build(items: items, query: GridQuery(genre: "Action"))
@@ -348,6 +354,7 @@ final class LibraryPreferencesTests: AppTestCase {
     /// Every library is sorted into letters, even a small one.
     func testLetterSectionsFollowTheSortAndTheFilters() {
         XCTAssertTrue(LibraryPreferences.showsLetterSections(sort: .titleAsc, search: "", genre: nil))
+        XCTAssertTrue(LibraryPreferences.showsLetterSections(sort: .titleDesc, search: "", genre: nil))
         XCTAssertFalse(LibraryPreferences.showsLetterSections(sort: .dateAdded, search: "", genre: nil))
         XCTAssertFalse(LibraryPreferences.showsLetterSections(sort: .titleAsc, search: "a", genre: nil))
         XCTAssertFalse(LibraryPreferences.showsLetterSections(sort: .titleAsc, search: "", genre: "Drama"))

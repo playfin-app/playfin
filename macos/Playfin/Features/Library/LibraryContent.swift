@@ -7,6 +7,8 @@ struct GridQuery: Hashable, Sendable {
     var genre: String?
     /// Sorting done locally (Movies screen). `nil`: the received order is kept (already sorted by the server).
     var localSort: MovieSortOption?
+    /// Letters from Z to A, digits and symbols last.
+    var lettersDescending = false
 }
 
 /// Content ready to display for a grid: computed once per change, never in `body`.
@@ -56,12 +58,13 @@ enum GridContentBuilder {
             let letter = movie.sectionLetter
             grouped[letter, default: []].append(movie)
         }
-        let letters = grouped.keys.sorted { a, b in
+        var letters = grouped.keys.sorted { a, b in
             // Digits and symbols first, as in the A–Z bar and in the server's order.
             if a == "#" { return b != "#" }
             if b == "#" { return false }
             return a < b
         }
+        if query.lettersDescending { letters.reverse() }
 
         var counts: [String: Int] = [:]
         for movie in items { for g in movie.genres { counts[g, default: 0] += 1 } }

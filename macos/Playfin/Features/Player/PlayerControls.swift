@@ -110,6 +110,16 @@ struct PlayerControlsOverlay: View {
 
     // MARK: Unified Cinema Pure bottom dock
 
+    /// Always on one line: an audiobook of more than 10 hours needs more than the usual width.
+    private func timeLabel(_ time: String, minWidth: CGFloat, alignment: Alignment) -> some View {
+        Text(time)
+            .font(.system(size: 12, weight: .medium, design: .monospaced))
+            .foregroundStyle(.white.opacity(0.88))
+            .lineLimit(1)
+            .fixedSize()
+            .frame(minWidth: minWidth, alignment: alignment)
+    }
+
     private var bottomPanel: some View {
         VStack(spacing: 12) {
             if let chapter = currentChapterTitle {
@@ -122,15 +132,10 @@ struct PlayerControlsOverlay: View {
 
             // Seek bar with elapsed and remaining time
             HStack(spacing: 14) {
-                Text(formatPlayerTime(controller.displayedTime))
-                    .font(.system(size: 12, weight: .medium, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.88))
-                    .frame(width: 58, alignment: .leading)
+                timeLabel(formatPlayerTime(controller.displayedTime), minWidth: 58, alignment: .leading)
                 PlayerScrubber(controller: controller, segments: segments)
-                Text("-" + formatPlayerTime(max(0, controller.duration - controller.displayedTime)))
-                    .font(.system(size: 12, weight: .medium, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.88))
-                    .frame(width: 66, alignment: .trailing)
+                timeLabel("-" + formatPlayerTime(max(0, controller.duration - controller.displayedTime)),
+                          minWidth: 66, alignment: .trailing)
             }
 
             // Left: volume · Center: transport · Right: integrated Audio, Subtitles & Options controls

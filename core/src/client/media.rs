@@ -92,6 +92,7 @@ impl JellyfinClient {
         info: TrickplayInfo,
         sheet: u32,
     ) -> Result<Vec<u8>, JellyfinError> {
+        // The file, not the item, also in the path: before Jellyfin 12 the server ignores `mediaSourceId` here.
         let path = format!(
             "/Videos/{}/Trickplay/{}/{sheet}.jpg",
             info.source_id, info.width
@@ -287,10 +288,10 @@ impl JellyfinClient {
     }
 }
 
-/// Letters, digits and "-" only: this identifier goes into an address.
+/// Letters, digits, "-" and "_" only: this identifier goes into an address.
 fn clean_id(id: &str) -> String {
     id.chars()
-        .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
         .collect()
 }
 

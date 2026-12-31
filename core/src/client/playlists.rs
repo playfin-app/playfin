@@ -77,9 +77,12 @@ impl JellyfinClient {
         match status.as_u16() {
             200..=299 => Ok(response.json::<Permission>().await?.can_edit),
             403 => Ok(false),
-            // "User permissions not found": a public playlist of someone else. Without that text, the server is too old
-            // to know the question: the attempt will tell.
-            404 => Ok(!response.text().await?.contains("permission")),
+            // "User permissions not found": a public playlist of someone else. "Playlist not found": deleted since.
+            // Without these texts, the server is too old to know the question: the attempt will tell.
+            404 => {
+                let reason = response.text().await?.to_lowercase();
+                Ok(!reason.contains("permission") && !reason.contains("playlist not found"))
+            }
             _ => Err(JellyfinError::from_status(status, "playlist".into())),
         }
     }

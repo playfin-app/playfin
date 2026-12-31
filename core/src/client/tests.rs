@@ -918,6 +918,7 @@ async fn extras_keep_what_works_and_only_open_web_pages() {
     assert_eq!(extras.trailers[0].item.id, "t1");
     assert_eq!(extras.trailers[0].kind.as_deref(), Some("Trailer"));
     assert!(extras.features.is_empty());
+    assert!(!extras.is_complete, "the bonuses must be asked for again");
     let links: Vec<_> = extras
         .trailer_links
         .iter()
@@ -950,6 +951,7 @@ async fn extras_read_the_bonuses_and_their_images() {
     mount_get(&server, "/Items", 200, r#"{"Items":[{"Id":"film"}]}"#).await;
     let (client, dir) = client_of(&server);
     let extras = client.item_extras("film".into()).await.unwrap();
+    assert!(extras.is_complete);
     assert_eq!(extras.features[0].kind.as_deref(), Some("BehindTheScenes"));
     assert_eq!(extras.features[0].item.image_tags[0].tag, "tag");
     assert_eq!(
@@ -962,14 +964,31 @@ async fn extras_read_the_bonuses_and_their_images() {
 
 #[tokio::test]
 async fn extras_pass_a_refused_session_on() {
-    let server = wiremock::MockServer::start().await;
-    mount_get(&server, "/Items", 401, "").await;
-    let (client, dir) = client_of(&server);
-    assert!(matches!(
-        client.item_extras("film".into()).await,
-        Err(JellyfinError::Unauthorized)
-    ));
-    let _ = std::fs::remove_dir_all(dir);
+    let paths = [
+        "/Items/film/LocalTrailers",
+        "/Items/film/SpecialFeatures",
+        "/Items",
+    ];
+    for refused in paths {
+        let server = wiremock::MockServer::start().await;
+        for path in paths {
+            let body = if path == "/Items" {
+                r#"{"Items":[]}"#
+            } else {
+                "[]"
+            };
+            mount_get(&server, path, if path == refused { 401 } else { 200 }, body).await;
+        }
+        let (client, dir) = client_of(&server);
+        assert!(
+            matches!(
+                client.item_extras("film".into()).await,
+                Err(JellyfinError::Unauthorized)
+            ),
+            "{refused}"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }
 
 #[tokio::test]
@@ -1013,6 +1032,11 @@ fn a_chosen_version_is_in_the_stream_address() {
     assert!(chosen.ends_with("/Videos/film/stream?static=true&mediaSourceId=a1b2"));
     let odd = client.stream_url("film", Some("a&x=/../1".into()));
     assert!(odd.ends_with("&mediaSourceId=ax1"), "{odd}");
+    let plugin = client.stream_url("film", Some("mediasource_a1".into()));
+    assert!(
+        plugin.ends_with("&mediaSourceId=mediasource_a1"),
+        "{plugin}"
+    );
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -1201,9 +1225,45 @@ async fn without_a_file_the_server_chooses_the_sound_track() {
     request.source_id = None;
     let stream = client.negotiate_playback(request).await.unwrap();
     assert_eq!(stream.source_id, "hd");
+    assert_eq!(stream.audio_index, Some(1), "the one of the server");
     let sent = server.received_requests().await.unwrap().pop().unwrap();
     let body: serde_json::Value = serde_json::from_slice(&sent.body).unwrap();
     assert!(body.get("AudioStreamIndex").is_none() && body.get("MediaSourceId").is_none());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A connection lost in the middle of the answer is a network failure, not an unreadable answer: the message shown to
+/// the user depends on it.
+#[tokio::test]
+async fn a_negotiation_tells_a_lost_connection_from_a_wrong_answer() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let mut buffer = [0u8; 8192];
+        let _ = socket.read(&mut buffer).await;
+        let cut = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 5000\r\n\r\n{\"PlaySessionId\":";
+        let _ = socket.write_all(cut.as_bytes()).await;
+        let _ = socket.shutdown().await;
+    });
+    let (client, dir) = client("srv-http", "user-http");
+    client.set_server_url(&format!("http://127.0.0.1:{port}"));
+    let lost = client.negotiate_playback(conversion()).await;
+    assert!(
+        matches!(lost, Err(JellyfinError::Network(_))),
+        "{:?}",
+        lost.err()
+    );
+    let _ = std::fs::remove_dir_all(dir);
+
+    let (_server, client, dir) = negotiation("<html>hotel Wi-Fi</html>").await;
+    let wrong = client.negotiate_playback(conversion()).await;
+    assert!(
+        matches!(wrong, Err(JellyfinError::Decode(_))),
+        "{:?}",
+        wrong.err()
+    );
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -1396,7 +1456,8 @@ async fn the_right_to_change_a_playlist() {
         (200, r#"{"UserId":"user-http","CanEdit":false}"#, false),
         (403, "", false),
         (404, "User permissions not found", false),
-        (404, "", true), // a server too old for this question
+        (404, "\"Playlist not found\"", false), // deleted since
+        (404, "", true),                        // a server too old for this question
     ] {
         let server = wiremock::MockServer::start().await;
         mount_get(&server, "/Playlists/p1/Users/user-http", status, body).await;

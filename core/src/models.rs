@@ -140,6 +140,9 @@ pub struct ItemExtras {
     pub trailers: Vec<ItemExtra>,
     pub trailer_links: Vec<TrailerLink>,
     pub features: Vec<ItemExtra>,
+    /// False if a part could not be read: to be asked for again.
+    #[uniffi(default = true)]
+    pub is_complete: bool,
 }
 
 /// Chapter of an item, as listed by the server.
@@ -294,8 +297,8 @@ pub enum ImageKind {
     Logo,
 }
 
-/// Separate subtitle file (e.g. movie.fr.srt next to the movie).
-#[derive(Debug, Clone, uniffi::Record)]
+/// Separate subtitle file (e.g. movie.fr.srt next to the movie). Its address can hold the access token: never logged.
+#[derive(Clone, uniffi::Record)]
 pub struct ExternalSubtitle {
     pub url: String,
     pub title: String,

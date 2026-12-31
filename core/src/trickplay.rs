@@ -46,8 +46,8 @@ pub fn trickplay_tile(info: &TrickplayInfo, position_ms: u64) -> Option<Trickpla
     let place = index % per_sheet;
     Some(TrickplayTile {
         sheet: index / per_sheet,
-        x: (place % info.columns) * info.width,
-        y: (place / info.columns) * info.height,
+        x: (place % info.columns).checked_mul(info.width)?,
+        y: (place / info.columns).checked_mul(info.height)?,
         width: info.width,
         height: info.height,
     })
@@ -164,6 +164,13 @@ mod tests {
         broken = info(10);
         broken.columns = 0;
         assert_eq!(trickplay_tile(&broken, 0), None);
+        // Too large to be real: no thumbnail rather than a crash.
+        broken = info(100);
+        broken.width = 1_000_000_000;
+        assert_eq!(trickplay_tile(&broken, 50_000), None);
+        broken = info(100);
+        broken.height = 1_000_000_000;
+        assert_eq!(trickplay_tile(&broken, 990_000), None);
     }
 
     fn manifest(json: &str) -> TrickplayManifest {

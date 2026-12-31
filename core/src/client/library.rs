@@ -275,10 +275,20 @@ impl JellyfinClient {
             self.get_json::<Vec<ItemExtra>>(&features_path, &user),
             self.get_json::<ItemsResponse<Item>>("/Items", &links_query),
         );
-        // A refused session is passed on (pitfall 1).
-        if let Err(JellyfinError::Unauthorized) = &links {
+        // A refused session is passed on, whichever request met it (pitfall 1).
+        let errors = [
+            trailers.as_ref().err(),
+            features.as_ref().err(),
+            links.as_ref().err(),
+        ];
+        if errors
+            .iter()
+            .flatten()
+            .any(|e| matches!(e, JellyfinError::Unauthorized))
+        {
             return Err(JellyfinError::Unauthorized);
         }
+        let is_complete = errors.iter().all(Option::is_none);
         let trailer_links = links
             .ok()
             .and_then(|r| r.items.into_iter().next())
@@ -298,6 +308,7 @@ impl JellyfinClient {
             trailers: trailers.unwrap_or_default(),
             trailer_links,
             features: features.unwrap_or_default(),
+            is_complete,
         })
     }
 

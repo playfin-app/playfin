@@ -198,11 +198,12 @@ impl JellyfinClient {
             "DeviceProfile": device_profile(max_bitrate, request.max_width),
         });
         // The server only reads the sound track along with the file it belongs to.
+        let asked_audio = request.source_id.as_ref().and(request.audio_index);
         if let Some(source) = &request.source_id {
             body["MediaSourceId"] = source.as_str().into();
-            if let Some(index) = request.audio_index {
-                body["AudioStreamIndex"] = index.into();
-            }
+        }
+        if let Some(index) = asked_audio {
+            body["AudioStreamIndex"] = index.into();
         }
         let info: PlaybackInfoResponse = self
             .send(
@@ -212,8 +213,7 @@ impl JellyfinClient {
             )
             .await?
             .json()
-            .await
-            .map_err(|e| JellyfinError::Decode(e.to_string()))?;
+            .await?;
 
         if let Some(code) = info.error_code.filter(|c| !c.trim().is_empty()) {
             return Err(match code.as_str() {
@@ -273,7 +273,7 @@ impl JellyfinClient {
             url,
             session_id,
             source_id: source.id.clone(),
-            audio_index: request.audio_index.or(source.default_audio_stream_index),
+            audio_index: asked_audio.or(source.default_audio_stream_index),
             subtitles,
         })
     }

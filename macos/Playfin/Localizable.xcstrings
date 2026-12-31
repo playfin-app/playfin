@@ -3518,6 +3518,16 @@
         }
       }
     },
+    "Music options" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Options de musique"
+          }
+        }
+      }
+    },
     "Mute" : {
       "localizations" : {
         "fr" : {
@@ -4302,16 +4312,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ouvrir le lecteur de musique"
-          }
-        }
-      }
-    },
-    "Open full player" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ouvrir le grand lecteur"
           }
         }
       }

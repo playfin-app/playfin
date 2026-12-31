@@ -91,15 +91,14 @@ struct LyricLines: View {
     }
 }
 
-/// Repeat, same volume and mix, under the queue.
+/// Repeat, same volume and mix: three different things, each between two lines.
 struct MusicOptions: View {
     @Environment(AppModel.self) private var model
     let song: Movie
 
     var body: some View {
         @Bindable var settings = model.settings
-        VStack(alignment: .leading, spacing: 10) {
-            Divider().overlay(Theme.Colors.hairline)
+        VStack(alignment: .leading, spacing: 12) {
             Text("Repeat")
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(.white)
@@ -108,6 +107,7 @@ struct MusicOptions: View {
                 selection: model.musicRepeat,
                 onSelect: { model.musicRepeat = $0 }
             )
+            Divider().overlay(Theme.Colors.hairline)
             Toggle(isOn: $settings.values.sameVolume) {
                 Text("Same volume for every song")
                     .font(.system(size: 13, weight: .medium))
@@ -121,6 +121,7 @@ struct MusicOptions: View {
                 Text(SameVolumeText.detail(isMeasured: song.normalizationGain != nil || song.albumNormalizationGain != nil, gain: model.volumeGain(of: song)))
                     .font(.caption).foregroundStyle(.white.opacity(0.62)).fixedSize(horizontal: false, vertical: true)
             }
+            Divider().overlay(Theme.Colors.hairline)
             Button { model.playInstantMix(from: song) } label: {
                 Label("Mix from this song", systemImage: "wand.and.stars")
                     .font(.system(size: 13, weight: .medium))
@@ -131,8 +132,8 @@ struct MusicOptions: View {
             .buttonStyle(.plain)
             .disabled(model.isServerUnreachable)
         }
-        .padding(.horizontal, 10)
-        .padding(.top, 4)
+        .padding(18)
+        .frame(width: 320)
     }
 }
 

@@ -151,6 +151,7 @@ struct FindSubtitlesButton: View {
     var body: some View {
         if access != .unavailable {
             VStack(alignment: .leading, spacing: 4) {
+                Divider().overlay(Theme.Colors.hairline).padding(.bottom, 10)
                 Button(action: action) {
                     Label("Find subtitles online…", systemImage: "magnifyingglass")
                         .font(.system(size: 13, weight: .medium))

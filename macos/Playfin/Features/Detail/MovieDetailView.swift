@@ -28,8 +28,7 @@ struct MovieDetailView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                // The title sits low enough so the full-bleed backdrop breathes cleanly above it.
-                Color.clear.frame(height: 1).containerRelativeFrame(.vertical) { height, _ in max(90, height * 0.28) }
+                DetailTopSpace()
 
                 if let seriesId { seriesLink(seriesId) }
 
@@ -61,7 +60,6 @@ struct MovieDetailView: View {
                 }
             }
             .padding(.horizontal, Theme.Spacing.screenMargin)
-            .padding(.top, 24)
             .padding(.bottom, 60)
             .musicMiniBarBottomClearance()
         }

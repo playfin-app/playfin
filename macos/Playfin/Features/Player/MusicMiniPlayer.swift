@@ -92,6 +92,8 @@ struct MusicMiniBar: View {
     @State private var showQueuePopover = false
     @State private var showChaptersPopover = false
     @State private var showBookmarksPopover = false
+    @State private var showOptionsPopover = false
+    @State private var isTrackHovered = false
 
     private var isLight: Bool { colorScheme == .light }
 
@@ -133,24 +135,7 @@ struct MusicMiniBar: View {
             withAnimation(Theme.Motion.page) { model.isMusicPlayerExpanded = true }
         } label: {
             HStack(spacing: 12) {
-                AsyncArtwork(
-                    url: model.imageURL(song, .primary, height: 160),
-                    blurHash: model.blurHash(for: song),
-                    targetBlurHashSize: CGSize(width: 24, height: 24),
-                    contentMode: .fill
-                ) {
-                    Theme.Colors.surfaceHover.overlay(
-                        Image(systemName: song.isAudioBook ? "headphones" : "music.note")
-                            .font(.system(size: 16))
-                            .foregroundStyle(Theme.Colors.textTertiary)
-                    )
-                }
-                .frame(width: 42, height: 42)
-                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .strokeBorder(Theme.Colors.hairline, lineWidth: 0.7)
-                )
+                MiniBarCover(song: song, isHovered: isTrackHovered)
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(song.displayTitle)
@@ -167,6 +152,8 @@ struct MusicMiniBar: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .onHover { isTrackHovered = $0 }
+        .animation(Theme.Motion.hover, value: isTrackHovered)
         .help(song.isAudioBook ? "Open full audiobook player" : "Open full music player")
     }
 
@@ -313,10 +300,18 @@ struct MusicMiniBar: View {
                         onSelect: { item in
                             model.playMusicQueueItem(item)
                             showQueuePopover = false
-                        },
-                        options: song.isMusicTrack ? MusicOptions(song: song) : nil
+                        }
                     )
                     .environment(\.colorScheme, .dark)
+                }
+            }
+
+            if song.isMusicTrack {
+                miniIconButton("slider.horizontal.3", isActive: showOptionsPopover, help: tr("Music options")) {
+                    showOptionsPopover.toggle()
+                }
+                .popover(isPresented: $showOptionsPopover, arrowEdge: .top) {
+                    MusicOptions(song: song).environment(\.colorScheme, .dark)
                 }
             }
 
@@ -328,10 +323,6 @@ struct MusicMiniBar: View {
                     BookmarksPopover(close: { showBookmarksPopover = false })
                         .environment(\.colorScheme, .dark)
                 }
-            }
-
-            miniIconButton("arrow.up.left.and.arrow.down.right", help: tr("Open full player")) {
-                withAnimation(Theme.Motion.page) { model.isMusicPlayerExpanded = true }
             }
 
             miniIconButton("xmark", help: tr("Stop playback")) {
@@ -700,6 +691,42 @@ struct ExpandedMusicPlayerView: View {
             )
         }
         return nil
+    }
+}
+
+/// Cover of the song in the mini bar. Under the pointer, it says what a click does: opens the big player.
+struct MiniBarCover: View {
+    @Environment(AppModel.self) private var model
+    let song: Movie
+    let isHovered: Bool
+
+    var body: some View {
+        AsyncArtwork(
+            url: model.imageURL(song, .primary, height: 160),
+            blurHash: model.blurHash(for: song),
+            targetBlurHashSize: CGSize(width: 24, height: 24),
+            contentMode: .fill
+        ) {
+            Theme.Colors.surfaceHover.overlay(
+                Image(systemName: song.isAudioBook ? "headphones" : "music.note")
+                    .font(.system(size: 16))
+                    .foregroundStyle(Theme.Colors.textTertiary)
+            )
+        }
+        .overlay {
+            if isHovered {
+                Color.black.opacity(0.55)
+                    .overlay(
+                        Image(systemName: "arrow.up.left.and.arrow.down.right")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(.white)
+                    )
+                    .transition(.opacity)
+            }
+        }
+        .frame(width: 42, height: 42)
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.Colors.hairline, lineWidth: 0.7))
     }
 }
 

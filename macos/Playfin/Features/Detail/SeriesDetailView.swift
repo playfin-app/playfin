@@ -69,8 +69,7 @@ struct SeriesDetailView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                // Balanced top breathing room so the full-bleed backdrop shines while episodes stay visible below.
-                Color.clear.frame(height: 1).containerRelativeFrame(.vertical) { height, _ in max(72, height * 0.20) }
+                DetailTopSpace()
 
                 MovieLogoOrTitle(movie: currentSeries)
                     .frame(maxWidth: 580, alignment: .leading)
@@ -79,7 +78,7 @@ struct SeriesDetailView: View {
                 metadataRow
 
                 if let overview = currentSeries.cleanOverview {
-                    ExpandableOverview(text: overview, lineLimit: 2, maxWidth: 600)
+                    ExpandableOverview(text: overview, lineLimit: 3, maxWidth: 600)
                 }
 
                 // Buttons on the left; Starring cleanly right-aligned at the same baseline.
@@ -88,7 +87,7 @@ struct SeriesDetailView: View {
                     Spacer(minLength: 24)
                     DetailCredits(item: currentSeries)
                 }
-                .padding(.top, 4)
+                .padding(.top, 6)
 
                 // A single season: no picker, its name is shown above the episodes.
                 if seasonsList.count > 1 { seasonPicker }

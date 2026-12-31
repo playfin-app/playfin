@@ -375,6 +375,15 @@ struct DetailCredits: View {
     }
 }
 
+/// Above the title, so that the picture behind it can be seen: the same place for a film, a series and an episode.
+struct DetailTopSpace: View {
+    static func height(in page: CGFloat) -> CGFloat { max(90, page * 0.28) + 24 }
+
+    var body: some View {
+        Color.clear.frame(height: 1).containerRelativeFrame(.vertical) { height, _ in Self.height(in: height) }
+    }
+}
+
 /// Tracks chosen on the detail page before starting playback. Nothing chosen: the player chooses by itself.
 struct DetailTrackSelection: Equatable {
     var audioId: Int?

@@ -257,9 +257,15 @@ struct PlayerControlsOverlay: View {
                             onSelect: { item in
                                 onSelectQueueItem(item)
                                 openPopover = nil
-                            },
-                            options: model == nil || !movie.isMusicTrack ? nil : MusicOptions(song: movie)
+                            }
                         )
+                    }
+                }
+                if movie.isMusicTrack, model != nil {
+                    PlayerDockPopoverButton(
+                        systemImage: "slider.horizontal.3", help: tr("Music options"), kind: .music, openPopover: $openPopover
+                    ) {
+                        MusicOptions(song: movie)
                     }
                 }
             } else {
@@ -649,7 +655,7 @@ struct PlayerScrubber: View {
 
 // MARK: - Tracks and options (windows that open upwards)
 
-enum PlayerPopoverKind: Hashable { case audio, subtitles, chapters, bookmarks, queue, together, options }
+enum PlayerPopoverKind: Hashable { case audio, subtitles, chapters, bookmarks, queue, music, together, options }
 
 /// Icon of the bottom dock: black on white while it is on.
 struct PlayerDockIcon: View {
@@ -998,8 +1004,6 @@ struct QueuePopover: View {
     let items: [Movie]
     let currentItemId: String
     let onSelect: (Movie) -> Void
-    /// Under the queue, for music.
-    var options: MusicOptions?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -1062,7 +1066,6 @@ struct QueuePopover: View {
                 }
             }
             .frame(maxHeight: 280)
-            options
         }
         .padding(12)
         .frame(width: 340)

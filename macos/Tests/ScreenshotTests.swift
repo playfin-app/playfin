@@ -273,6 +273,7 @@ final class ScreenshotTests: XCTestCase {
                 VStack(spacing: 0) {
                     TrackPopover(kind: .subtitles, groups: controller.subtitleGroups, isActive: true, onSelect: { _ in }, onDisable: {}, onSettings: {})
                     SecondSubtitlesPicker(controller: controller)
+                    FindSubtitlesButton(access: .allowed) {}
                 }.background(Color(white: 0.16))
                 OptionsPopover(controller: controller, movie: film, quality: .original, close: {}).background(Color(white: 0.16))
             }.environment(model).padding(20),
@@ -334,6 +335,14 @@ final class ScreenshotTests: XCTestCase {
         model.remember([episode])
         try await renderOnceLoaded(
             MovieDetailView(movie: episode).environment(model), size: CGSize(width: 1280, height: 1000), name: "check-episode-page", to: dir
+        )
+        // A film and a series side by side: their titles start at the same height.
+        var (film, show) = (demoMovie(1, type: "Movie", name: "A film"), demoMovie(2, type: "Series", name: "A series"))
+        (film.id, show.id) = ("film", "show")
+        model.remember([film, show])
+        try await renderOnceLoaded(
+            HStack(spacing: 0) { MovieDetailView(movie: film); SeriesDetailView(series: show) }.environment(model),
+            size: CGSize(width: 1800, height: 1000), name: "check-film-and-series", to: dir
         )
         try await renderOnceLoaded(
             HStack(spacing: 40) {
@@ -415,14 +424,18 @@ final class ScreenshotTests: XCTestCase {
         model.bookmarks.open(profile: "render", in: dir)
         defer { try? FileManager.default.removeItem(at: dir.appendingPathComponent("bookmarks")) }
         let popovers = HStack(alignment: .top, spacing: 20) {
-            QueuePopover(items: songs, currentItemId: songs[1].id, onSelect: { _ in }, options: MusicOptions(song: songs[1])).background(Color(white: 0.16))
+            QueuePopover(items: songs, currentItemId: songs[1].id, onSelect: { _ in }).background(Color(white: 0.16))
+            VStack(spacing: 20) {
+                MusicOptions(song: songs[1]).background(Color(white: 0.16))
+                HStack(spacing: 20) { MiniBarCover(song: songs[1], isHovered: false); MiniBarCover(song: songs[1], isHovered: true) }
+            }
             VStack(spacing: 20) {
                 MenuBarPlayer().background(Color(white: 0.2))
                 TogetherPanel(video: (movie: songs[0], seconds: { 0 })).padding(18).frame(width: 320).background(Color(white: 0.16))
             }
         }
         try await renderOnceLoaded(
-            popovers.environment(model).padding(20), size: CGSize(width: 740, height: 620), name: "check-extras-popovers", to: dir
+            popovers.environment(model).padding(20), size: CGSize(width: 1080, height: 620), name: "check-extras-popovers", to: dir
         )
 
         let books = (1...2).map { demoMovie($0 + 10, type: "AudioBook", name: "Part \($0)") }

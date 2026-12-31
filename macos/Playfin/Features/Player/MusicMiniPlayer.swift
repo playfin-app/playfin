@@ -19,7 +19,7 @@ struct MusicEngineHost: View {
                     controller: controller,
                     onStart: { model.reportStart(playback, seconds: $0) },
                     onProgress: { model.reportProgress(playback, seconds: $0, isPaused: $1) },
-                    onStop: { model.reportStopped(playback, seconds: $0) },
+                    onStop: { [client = model.client] in model.reportStopped(playback, seconds: $0, to: client) },
                     onClose: { model.stopMusic() },
                     onFailure: { model.offlineAlertMessage = $0 },
                     onFinished: { model.musicPlaybackFinished() }

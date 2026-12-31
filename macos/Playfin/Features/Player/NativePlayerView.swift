@@ -130,7 +130,7 @@ struct NativePlayerView: View {
                 trickplay: trickplay,
                 quality: playback.isStreamed ? model.streamingQuality : nil,
                 onSelectQuality: { quality in
-                    model.changeQuality(quality, of: playback, at: controller.currentTime, tracks: controller.currentTracks)
+                    model.changeQuality(quality, of: playback, at: controller.resumePosition(of: playback), tracks: controller.currentTracks)
                 },
                 isOverlayHovered: $isOverlayHovered,
                 barHeight: $barHeight,
@@ -172,8 +172,8 @@ struct NativePlayerView: View {
                 onVolumeChange(UInt32(max(0, min(100, value))))
             }
         }
-        // Next episode in the same player: we start again from a clean state.
-        .onChange(of: playback.movie.id) { _, _ in
+        // Next episode (or another version) in the same player: we start again from a clean state.
+        .onChange(of: playback.fileKey) { _, _ in
             controller.resetForNewItem()
             controller.trackMemorySeriesId = playback.movie.itemType == "Episode" ? playback.movie.seriesId : nil
             prepareStream()
@@ -227,7 +227,7 @@ struct NativePlayerView: View {
     private func prepareStream() {
         controller.prepare(for: playback)
         controller.onSelectServerAudio = { index in
-            model.changeConvertedAudio(to: index, of: playback, at: controller.currentTime, tracks: controller.currentTracks)
+            model.changeConvertedAudio(to: index, of: playback, at: controller.resumePosition(of: playback), tracks: controller.currentTracks)
         }
     }
 

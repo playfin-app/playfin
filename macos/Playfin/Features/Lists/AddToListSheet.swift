@@ -34,7 +34,7 @@ struct AddToListSheet: View {
     @State private var kind = AppModel.ListKind.playlist
     @State private var lists: [Movie] = []
     @State private var isLoading = true
-    @State private var isWorking = false
+    @State private var action = OneTimeAction()
     @State private var newName = ""
     @State private var message: String?
     /// List that has just received the item: its tick shows for a moment before the window closes.
@@ -64,7 +64,7 @@ struct AddToListSheet: View {
                 TextField(kind == .playlist ? "New playlist" : "New collection", text: $newName)
                     .textFieldStyle(.roundedBorder)
                     .onSubmit(create)
-                Button("Create", action: create).disabled(trimmedName.isEmpty || isWorking)
+                Button("Create", action: create).disabled(trimmedName.isEmpty || action.isBusy)
             }
             if let message { Text(message).font(.caption).foregroundStyle(Theme.Colors.error) }
             HStack {
@@ -97,7 +97,7 @@ struct AddToListSheet: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(ListRowButtonStyle())
-                    .disabled(isWorking)
+                    .disabled(action.isBusy)
                 }
             }
         }
@@ -116,15 +116,10 @@ struct AddToListSheet: View {
         isLoading = true
         lists = []
         message = nil
-        guard let client = model.client else { return }
-        do {
-            let found = try await (kind == .playlist ? client.playlists() : client.collections())
-            guard !Task.isCancelled else { return }
-            lists = found
-        } catch {
-            guard !Task.isCancelled else { return }
-            message = "The lists could not be read."
-        }
+        let found = await model.lists(kind)
+        guard !Task.isCancelled else { return }
+        lists = found ?? []
+        if found == nil { message = "The lists could not be read." }
         isLoading = false
     }
 
@@ -139,7 +134,7 @@ struct AddToListSheet: View {
     }
 
     private func create() {
-        guard !trimmedName.isEmpty, !isWorking else { return }
+        guard !trimmedName.isEmpty else { return }
         let (kind, name) = (kind, trimmedName)
         run(kind, addedTo: nil) { client in
             switch kind {
@@ -150,16 +145,30 @@ struct AddToListSheet: View {
     }
 
     private func run(_ kind: AppModel.ListKind, addedTo id: String?, _ work: @escaping @MainActor (JellyfinClient) async throws -> Void) {
-        isWorking = true
-        message = nil
-        Task {
+        action.run {
+            message = nil
             message = await model.changeList(kind, work)
-            isWorking = false
-            guard message == nil else { return }
+            guard message == nil else { return false }
             addedTo = id
             if id != nil { try? await Task.sleep(for: .milliseconds(450)) }
             dismiss()
+            return true
         }
+    }
+}
+
+/// An action to do once, even when its button is clicked twice: the second click would add the same item again. Ready
+/// again only after a failure.
+@MainActor
+@Observable
+final class OneTimeAction {
+    private(set) var isBusy = false
+
+    /// `work` returns false if it failed.
+    func run(_ work: @escaping @MainActor () async -> Bool) {
+        guard !isBusy else { return }
+        isBusy = true
+        Task { if await !work() { isBusy = false } }
     }
 }
 

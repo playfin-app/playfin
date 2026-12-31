@@ -22,6 +22,9 @@ struct Playback {
         )
     }
 
+    /// The file, whatever the way it is played: another version has its own chapters and its own subtitle delay.
+    var fileKey: String { [movie.id, versionId ?? ""].joined(separator: "/") }
+
     /// Played from the server (and not from a downloaded file).
     var isStreamed: Bool { url.hasPrefix("http") }
 }
@@ -57,16 +60,27 @@ extension AppModel {
         }
         guard !isResolvingPlayback else { return }
         isResolvingPlayback = true
+        playRequest += 1
+        let request = playRequest
         Task {
-            defer { isResolvingPlayback = false }
+            // Another video was started, or another profile opened, while the server was answering: nothing to start.
             if item.isPlaylist {
+                let entries = await playlistEntries(of: item.id)
+                guard request == playRequest else { return }
+                isResolvingPlayback = false
+                guard let items = entries?.map(\.item) else {
+                    offlineAlertMessage = "The content of \"\(item.name)\" could not be read."
+                    return
+                }
                 // In its order, and one after the other: from the item in progress, otherwise the first unwatched.
-                let items = (await playlistEntries(of: item.id) ?? []).map(\.item)
-                let next = PlaybackChooser.next(from: items.filter { !$0.isAudio }) ?? items.first
+                let next = PlaybackChooser.next(from: items.filter { $0.isDirectlyPlayable && !$0.isAudio })
                 playList(items, startingAt: items.firstIndex { $0.id == next?.id } ?? 0)
                 return
             }
-            if let target = await resolvePlayable(item) {
+            let target = await resolvePlayable(item)
+            guard request == playRequest else { return }
+            isResolvingPlayback = false
+            if let target {
                 videoQueue = []
                 startPlayback(target, fromStart: fromStart, startSeconds: startSeconds, tracks: tracks)
             } else {
@@ -203,6 +217,7 @@ extension AppModel {
         tracks: TrackPreference? = nil,
         version: String? = nil
     ) {
+        forgetPlayRequest()
         if movie.isAudio {
             startMusicPlayback(movie, fromStart: fromStart, startSeconds: startSeconds)
             return
@@ -240,6 +255,12 @@ extension AppModel {
         ), isNewItem: true)
     }
 
+    /// What was being looked for (first episode of a series, content of a playlist) no longer has to start.
+    func forgetPlayRequest() {
+        playRequest += 1
+        isResolvingPlayback = false
+    }
+
     /// Gives a playback to the player. `isNewItem` false: the same video in another form (quality, conversion), from
     /// where it was.
     func start(_ next: Playback, isNewItem: Bool) {
@@ -248,7 +269,10 @@ extension AppModel {
             playbackSegments = []
             // A quality is chosen for one video: kept, it was easily forgotten and spoiled the following ones.
             streamingQuality = .original
+            playedQuality = .original
+            isFileUnreadable = false
         }
+        abandonedURL = nil
         playback = next
         if isNewItem {
             loadPlaybackExtras(of: next.movie)
@@ -272,15 +296,15 @@ extension AppModel {
         guard let client, !isServerUnreachable else { return }
         // A version has its own intro, credits and pictures: an extended cut is not cut at the same times.
         let versionId = playback?.versionId
+        let isCurrent = { [weak self] in
+            self?.client === client && self?.playback?.movie.id == movie.id && self?.playback?.versionId == versionId
+        }
         Task {
             let segments = await client.mediaSegments(itemId: versionId ?? movie.id)
-            if self.playback?.movie.id == movie.id { self.playbackSegments = segments }
+            if isCurrent() { self.playbackSegments = segments }
         }
-        // Read before a possible failure: it tells whether the format is the problem (see `recover`).
-        if playback?.isStreamed == true { Task { _ = await mediaVersions(for: movie.id) } }
         Task {
-            guard let info = await client.trickplay(itemId: movie.id, sourceId: versionId),
-                  self.playback?.movie.id == movie.id else { return }
+            guard let info = await client.trickplay(itemId: movie.id, sourceId: versionId), isCurrent() else { return }
             trickplay.start(info) { info, sheet in try? await client.trickplaySheet(info: info, sheet: sheet) }
         }
     }
@@ -326,7 +350,17 @@ extension AppModel {
         }
     }
 
-    func reportStopped(_ playback: Playback, seconds: Double) {
+    /// `owner`: the session that was playing. When another profile is opened, the player closes after it: the position still
+    /// goes to the one who was watching.
+    func reportStopped(_ playback: Playback, seconds: Double, to owner: JellyfinClient? = nil) {
+        if let owner, owner !== client {
+            let previous = lastReport
+            Task {
+                await previous?.value
+                try? await owner.reportPlaybackStopped(target: playback.target, positionTicks: ticks(seconds))
+            }
+            return
+        }
         report(playback.movie, kind: "stopped", ticks: ticks(seconds)) { client, ticks in
             try await client.reportPlaybackStopped(target: playback.target, positionTicks: ticks)
         }

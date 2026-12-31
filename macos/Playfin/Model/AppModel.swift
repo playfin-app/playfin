@@ -48,6 +48,9 @@ final class AppModel {
     /// The page asked comes from "More like this" (see `LibraryView.open`).
     private(set) var isRequestedFromSuggestion = false
     private(set) var openRequests = 0
+    /// Page asked to close by itself (see `closePage`).
+    private(set) var routeToClose: Route?
+    private(set) var closeRequests = 0
     var selectedGenreFilter: String? = nil
     var client: JellyfinClient?
     var movies: [Movie] = [] { didSet { moviesRevision &+= 1 } }
@@ -105,6 +108,9 @@ final class AppModel {
     var isLoadingMovies = false
     /// True while we look for what to play in a series or a folder.
     var isResolvingPlayback = false
+    /// Incremented by each playback asked for, and by a change of profile: an answer that comes after another request must
+    /// not start anything.
+    @ObservationIgnored var playRequest = 0
     /// Application settings (see `SettingsModel`).
     let settings = SettingsModel()
     /// Downloads of the open profile (see `DownloadsModel`).
@@ -123,6 +129,12 @@ final class AppModel {
     /// True while the server is asked for a converted stream (see `AppModel+Conversion`).
     var isConverting = false
     @ObservationIgnored var conversionTask: Task<Void, Never>?
+    /// Quality of the stream being played: the choice goes back to it when another one is refused.
+    @ObservationIgnored var playedQuality: StreamingQuality = .original
+    /// The player failed to read the current file as it is: never asked for again, whatever the quality.
+    @ObservationIgnored var isFileUnreadable = false
+    /// Stream that the player gave up: it shows nothing any more, only another stream can bring the picture back.
+    @ObservationIgnored var abandonedURL: String?
     var pendingSubtitles: [ExternalSubtitle] = []
     /// Passages spotted by the server (intro, credits) of the current playback.
     var playbackSegments: [MediaSegment] = []
@@ -278,6 +290,12 @@ final class AppModel {
 
     func requestGoBack() {
         goBackRequests &+= 1
+    }
+
+    /// Closes the page of an item that no longer exists, on top or under others.
+    func closePage(_ route: Route) {
+        routeToClose = route
+        closeRequests &+= 1
     }
 
     /// `suggestion`: opened from "More like this". Going from one suggestion to the next replaces the page.

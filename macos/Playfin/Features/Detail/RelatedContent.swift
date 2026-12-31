@@ -57,11 +57,12 @@ extension AppModel {
         do {
             let loadedExtras = try await extras
             // Without the similar titles, the page still shows the rest; it asks again at its next opening.
-            let loadedSimilar = try? await similar
+            var loadedSimilar: [Movie]?
+            do { loadedSimilar = try await similar } catch where !isSessionExpired(error) {}
             guard self.client === client else { return RelatedContent() }
             remember(loadedSimilar ?? [])
             let content = RelatedContent(extras: loadedExtras, similar: loadedSimilar ?? [])
-            if loadedSimilar != nil { relatedCache[item.id] = content }
+            if loadedSimilar != nil, loadedExtras.isComplete { relatedCache[item.id] = content }
             return content
         } catch {
             if isSessionExpired(error) { fail(error, for: client) }

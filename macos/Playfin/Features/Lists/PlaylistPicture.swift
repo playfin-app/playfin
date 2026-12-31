@@ -95,9 +95,17 @@ extension AppModel {
         return .covers
     }
 
+    /// Can this account go back to the covers? A photo on the server belongs to everyone: administrators only.
+    func canRemovePhoto(of playlist: Movie) -> Bool {
+        guard case .photo(let url) = picture(of: playlist) else { return false }
+        return url.isFileURL || listRights?.pictures == true
+    }
+
     private func localPhoto(of playlistId: String) -> URL? {
+        // Between two profiles, the page that fades out still asks: "no photo" must not be remembered for the next one.
+        guard let owner = photoOwner else { return nil }
         if let cached = playlistPhotos[playlistId] { return cached.url }
-        let url = photoOwner.flatMap { PlaylistPhotoStore.photo(of: playlistId, owner: $0) }
+        let url = PlaylistPhotoStore.photo(of: playlistId, owner: owner)
         playlistPhotos[playlistId] = CachedPhoto(url: url)
         return url
     }
@@ -124,10 +132,13 @@ extension AppModel {
     /// Gives a photo to a playlist: on the server for an administrator, otherwise on this Mac. Returns the message to
     /// show if it failed.
     func setPhoto(_ data: Data, of playlistId: String) async -> String? {
+        guard let client, let owner = photoOwner else { return nil }
         guard let jpeg = await Task.detached(operation: { PlaylistPhoto.prepare(data) }).value else { return "This file is not a readable image." }
         await loadListRights()
-        guard let owner = photoOwner else { return nil }
-        guard listRights?.pictures == true else {
+        // Another profile was opened meanwhile: this photo is not for its playlists.
+        guard self.client === client else { return nil }
+        guard let rights = listRights else { return Self.unknownRights }
+        guard rights.pictures else {
             do {
                 try PlaylistPhotoStore.save(jpeg, for: playlistId, owner: owner)
             } catch {
@@ -141,11 +152,16 @@ extension AppModel {
         return await changePicture(of: playlistId, owner: owner) { try await $0.setPlaylistPicture(playlistId: playlistId, jpegBase64: text) }
     }
 
+    /// Not known: neither kept on this Mac by mistake, nor sent.
+    private static let unknownRights = "The server could not be reached."
+
     /// Back to the covers.
     func removePhoto(of playlistId: String) async -> String? {
+        guard let client, let owner = photoOwner else { return nil }
         await loadListRights()
-        guard let owner = photoOwner else { return nil }
-        guard listRights?.pictures == true else {
+        guard self.client === client else { return nil }
+        guard let rights = listRights else { return Self.unknownRights }
+        guard rights.pictures else {
             PlaylistPhotoStore.remove(for: playlistId, owner: owner)
             playlistPhotos[playlistId] = nil
             listsRevision &+= 1
@@ -189,8 +205,14 @@ struct PlaylistArtwork: View {
                 }
             }
             .clipped()
-            .task(id: model.listsRevision) { await model.loadCovers(of: playlist.id) }
+            .task(id: CoversKey(revision: model.listsRevision, isOffline: model.isServerUnreachable, areShown: areCoversShown)) {
+                if areCoversShown { await model.loadCovers(of: playlist.id) }
+            }
     }
+
+    /// The covers are asked for again after a change, when the server is back, or once the photo is removed.
+    private struct CoversKey: Equatable { let revision: Int, isOffline: Bool, areShown: Bool }
+    private var areCoversShown: Bool { model.picture(of: playlist) == .covers }
 
     /// One cover fills the picture, two share it, three leave the larger half to the first, four make a square.
     @ViewBuilder

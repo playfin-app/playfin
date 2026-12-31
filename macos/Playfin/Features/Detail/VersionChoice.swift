@@ -22,32 +22,37 @@ enum VersionText {
 }
 
 /// File chosen for an item that has several, remembered on this Mac: "Continue watching" then resumes the same one.
+/// `account`: each profile has its own choices (see `SessionStore.accountKey`).
 enum VersionMemory {
-    private static func key(_ itemId: String) -> String { "Playfin_Version_\(itemId)" }
+    private static func key(_ itemId: String, _ account: String) -> String { "Playfin_Version_\(account)_\(itemId)" }
 
-    @MainActor static func load(itemId: String) -> String? {
-        AppModel.userDefaults.string(forKey: key(itemId))
+    @MainActor static func load(itemId: String, account: String?) -> String? {
+        account.flatMap { AppModel.userDefaults.string(forKey: key(itemId, $0)) }
     }
 
     /// `versionId` nil: back to the default file.
-    @MainActor static func save(_ versionId: String?, itemId: String) {
+    @MainActor static func save(_ versionId: String?, itemId: String, account: String?) {
+        guard let account else { return }
         if let versionId {
-            AppModel.userDefaults.set(versionId, forKey: key(itemId))
+            AppModel.userDefaults.set(versionId, forKey: key(itemId, account))
         } else {
-            AppModel.userDefaults.removeObject(forKey: key(itemId))
+            AppModel.userDefaults.removeObject(forKey: key(itemId, account))
         }
     }
 }
 
 extension AppModel {
+    /// The open profile, for what this Mac remembers about it.
+    var account: String? { client?.sessionInfo().map { SessionStore.accountKey(serverId: $0.serverId, userId: $0.userId) } }
+
     /// Files of an item, the default one first (one request per item and per session).
     func mediaVersions(for itemId: String) async -> [MediaVersion] {
         if let cached = mediaVersionsCache[itemId] { return cached }
         guard let client, let versions = try? await client.mediaVersions(itemId: itemId), self.client === client else { return [] }
         mediaVersionsCache[itemId] = versions
         // The remembered file was deleted from the server: back to the default one.
-        if let remembered = VersionMemory.load(itemId: itemId), !versions.isEmpty, !versions.contains(where: { $0.id == remembered }) {
-            VersionMemory.save(nil, itemId: itemId)
+        if let remembered = VersionMemory.load(itemId: itemId, account: account), !versions.isEmpty, !versions.contains(where: { $0.id == remembered }) {
+            VersionMemory.save(nil, itemId: itemId, account: account)
         }
         return versions
     }
@@ -64,7 +69,7 @@ extension AppModel {
     func playedVersion(of itemId: String, chosen: String?) -> String? {
         if let chosen { return chosen }
         if downloads.localFile(for: itemId) != nil { return downloads.chosenVersion(of: itemId) }
-        return VersionMemory.load(itemId: itemId)
+        return VersionMemory.load(itemId: itemId, account: account)
     }
 }
 
@@ -85,7 +90,7 @@ struct DetailVersionButton: View {
             .popover(isPresented: $isOpen, arrowEdge: .bottom) {
                 VersionPopover(versions: versions, selectedId: model.playedVersion(of: itemId, chosen: selection) ?? versions.first?.id) { id in
                     selection = id
-                    VersionMemory.save(id == versions.first?.id ? nil : id, itemId: itemId)
+                    VersionMemory.save(id == versions.first?.id ? nil : id, itemId: itemId, account: model.account)
                     isOpen = false
                 }
             }

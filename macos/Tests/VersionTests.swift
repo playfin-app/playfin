@@ -79,24 +79,29 @@ final class VersionTests: AppTestCase {
         XCTAssertNil(model.playback?.versionId)
         XCTAssertFalse(try XCTUnwrap(model.playback).url.contains("mediaSourceId"))
 
-        VersionMemory.save("hd", itemId: "film")
+        VersionMemory.save("hd", itemId: "film", account: model.account)
         model.play(film)
         XCTAssertEqual(model.playback?.versionId, "hd")
         XCTAssertEqual(model.playedVersion(of: "film", chosen: "uhd"), "uhd", "the page wins")
         model.play(makeItem(id: "other", type: "Movie"))
         XCTAssertNil(model.playback?.versionId, "the choice of another item does not count")
+
+        VersionMemory.save("uhd", itemId: "film", account: "server:someone-else")
+        XCTAssertEqual(model.playedVersion(of: "film", chosen: nil), "hd", "each profile has its own choice")
+        VersionMemory.save(nil, itemId: "film", account: model.account)
+        XCTAssertNil(model.playedVersion(of: "film", chosen: nil))
     }
 
     @MainActor
     func testARememberedFileDeletedFromTheServerIsForgotten() async throws {
         let (model, _, stop) = try await makeModel()
         defer { stop() }
-        VersionMemory.save("deleted", itemId: "film")
+        VersionMemory.save("deleted", itemId: "film", account: model.account)
         _ = await model.mediaVersions(for: "film")
-        XCTAssertNil(VersionMemory.load(itemId: "film"))
-        VersionMemory.save("hd", itemId: "film")
+        XCTAssertNil(VersionMemory.load(itemId: "film", account: model.account))
+        VersionMemory.save("hd", itemId: "film", account: model.account)
         model.mediaVersionsCache = [:]
         _ = await model.mediaVersions(for: "film")
-        XCTAssertEqual(VersionMemory.load(itemId: "film"), "hd")
+        XCTAssertEqual(VersionMemory.load(itemId: "film", account: model.account), "hd")
     }
 }

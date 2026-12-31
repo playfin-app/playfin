@@ -68,6 +68,12 @@ final class MPVNSView: NSView {
     private var subtitles: [ExternalSubtitle] = []
     private var addedSubtitles = Set<String>()
     private var isFileLoaded = false
+    /// The server was told that this item is being played: only then does a stop report make sense.
+    private var isBeingReported = false
+    /// mpv numbers the files in the order they are asked for: the last one asked for, and the last one it began to open.
+    /// Events of the file before can still arrive after `play`: they must not count for the new one.
+    private var askedFile: Int64 = 0
+    private var openedFile: Int64 = 0
     private var serverProgressTimer: Timer?
     private var playbackSyncTimer: Timer?
     private var isDestroyed = false
@@ -155,6 +161,8 @@ final class MPVNSView: NSView {
         if isVideoShown { setVideoVisible(false) }
         currentURL = playback.url
         isFileLoaded = false
+        isBeingReported = false
+        askedFile += 1
         loadGeneration &+= 1
         // Until mpv gives a position, the item is where it starts (not at 0, nor where the previous item was).
         lastKnownPosition = playback.startSeconds
@@ -172,7 +180,7 @@ final class MPVNSView: NSView {
 
     /// End of the current item when moving to the next one in the same player: stop report with the position.
     func finishCurrentItem() {
-        guard isFileLoaded, !isDestroyed else { return }
+        guard isBeingReported, !isDestroyed else { return }
         onStop?(max(position, lastKnownPosition))
     }
 
@@ -197,8 +205,8 @@ final class MPVNSView: NSView {
         serverProgressTimer = nil
         playbackSyncTimer?.invalidate()
         playbackSyncTimer = nil
-        // Closed before the file was loaded: nothing was played. A stop report would erase the saved position.
-        if isFileLoaded { onStop?(max(position, lastKnownPosition)) }
+        // Closed before the video started: nothing was played. A stop report would erase the saved position.
+        if isBeingReported { onStop?(max(position, lastKnownPosition)) }
         wakeupContext?.view = nil
         mpv_set_wakeup_callback(mpv, nil, nil)
         if let ctx = wakeupContext {
@@ -266,10 +274,10 @@ final class MPVNSView: NSView {
 
     /// Sends the position to the server right away (pause, end of a jump), on top of the report every 10 s.
     private func reportProgressNow() {
-        guard isFileLoaded, !isDestroyed else { return }
+        guard isBeingReported, !isDestroyed else { return }
         // Commands are asynchronous: we let mpv apply the pause / the jump, then read the state again.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
-            guard let self, self.isFileLoaded, !self.isDestroyed else { return }
+            guard let self, self.isBeingReported, !self.isDestroyed else { return }
             self.onProgress?(max(self.position, self.lastKnownPosition), self.isPaused)
         }
     }
@@ -428,15 +436,20 @@ final class MPVNSView: NSView {
 
     private func apply(_ snapshot: MPVSnapshot, isCurrentItem: Bool) {
         guard let controller else { return }
-        if isCurrentItem {
-            cachedPosition = snapshot.position
-            cachedDuration = snapshot.duration
-            if snapshot.position > 0 { lastKnownPosition = snapshot.position }
-        }
         if cachedPaused != snapshot.paused {
             cachedPaused = snapshot.paused
             scheduleSyncTimer()
         }
+        // The file is still opening: mpv gives a position of 0, or the tracks and chapters of the previous one. Shown, they
+        // made a second change of quality start the video again from the beginning.
+        guard isCurrentItem else {
+            if snapshot.tracks != nil || snapshot.chapters != nil { listsChanged = true } // to be read again
+            controller.updateWhileOpening(isPaused: snapshot.paused, isMuted: snapshot.muted, speed: snapshot.speed)
+            return
+        }
+        cachedPosition = snapshot.position
+        cachedDuration = snapshot.duration
+        if snapshot.position > 0 { lastKnownPosition = snapshot.position }
         // No lists in this snapshot (unchanged): keep the ones already shown.
         let audios = snapshot.tracks?.filter { $0.type == "audio" } ?? controller.audioTracks
         let subs = snapshot.tracks?.filter { $0.type == "sub" } ?? controller.subtitleTracks
@@ -524,14 +537,18 @@ final class MPVNSView: NSView {
         while !isDestroyed, let event = mpv_wait_event(mpv, 0)?.pointee,
               event.event_id != MPV_EVENT_NONE {
             switch event.event_id {
-            case MPV_EVENT_FILE_LOADED:
+            case MPV_EVENT_START_FILE:
+                if let data = event.data {
+                    openedFile = data.bindMemory(to: mpv_event_start_file.self, capacity: 1).pointee.playlist_entry_id
+                }
+            case MPV_EVENT_FILE_LOADED where isCurrentFile(openedFile):
                 fileLoaded()
             case MPV_EVENT_VIDEO_RECONFIG:
                 // Video format known (or changed): HDR or SDR output for this video on this display.
                 updateDisplayOutput()
             case MPV_EVENT_PROPERTY_CHANGE:
                 handlePropertyChange(event)
-            case MPV_EVENT_PLAYBACK_RESTART:
+            case MPV_EVENT_PLAYBACK_RESTART where isCurrentFile(openedFile):
                 // Playback really started (first frame ready, at the resume position): the picture fades in.
                 if !isVideoShown {
                     if let problem = missingTrack(), onUnplayable?(problem, lastKnownPosition) == true {
@@ -539,12 +556,14 @@ final class MPVNSView: NSView {
                         break
                     }
                     setVideoVisible(true)
+                    beginReports()
                 }
                 updatePlaybackState()
                 reportProgressNow() // end of a jump in the video
             case MPV_EVENT_END_FILE:
                 if let data = event.data {
                     let endEvent = data.bindMemory(to: mpv_event_end_file.self, capacity: 1).pointee
+                    guard isCurrentFile(endEvent.playlist_entry_id) else { break }
                     if endEvent.reason == MPV_END_FILE_REASON_ERROR {
                         // Never started: the server may have a version that plays. Stopped on the way: a lost connection.
                         if !isVideoShown, onUnplayable?(.cannotOpen, lastKnownPosition) == true {
@@ -563,25 +582,42 @@ final class MPVNSView: NSView {
         }
     }
 
+    /// Never false for the file asked for last, even if mpv opened more files than it was asked to (a list in a file).
+    private func isCurrentFile(_ number: Int64) -> Bool { number >= askedFile }
+
     /// The file has a picture (or a sound) that mpv could not decode: it then plays the rest without it.
     private func missingTrack() -> PlaybackProblem? {
         guard onUnplayable != nil else { return nil }
         var count: Int64 = 0
         mpv_get_property(mpv, "track-list/count", MPV_FORMAT_INT64, &count)
-        var types = Set<String>()
+        var hasVideo = false
+        var audioFormats: [String] = []
         // A cover is not a picture to wait for.
         for index in 0..<count where stringProperty("track-list/\(index)/albumart") != "yes" {
-            types.insert(stringProperty("track-list/\(index)/type"))
+            switch stringProperty("track-list/\(index)/type") {
+            case "video": hasVideo = true
+            case "audio": audioFormats.append(stringProperty("track-list/\(index)/codec"))
+            default: break
+            }
         }
-        if types.contains("video"), stringProperty("vid") == "no" { return .noPicture }
-        if types.contains("audio"), stringProperty("aid") == "no" { return .noSound }
+        if hasVideo, stringProperty("vid") == "no" { return .noPicture }
+        // Without a sound output, a file that is perfectly readable has no sound either: only its format counts.
+        if !audioFormats.isEmpty, stringProperty("aid") == "no", !decodableFormats().isSuperset(of: audioFormats) { return .noSound }
         return nil
+    }
+
+    /// Formats that mpv can decode, as it lists them itself.
+    private func decodableFormats() -> Set<String> {
+        var count: Int64 = 0
+        mpv_get_property(mpv, "decoder-list/count", MPV_FORMAT_INT64, &count)
+        return Set((0..<count).map { stringProperty("decoder-list/\($0)/codec") })
     }
 
     /// This file will not be played: silent while the next one is on its way, and no stop report for it (it would save
     /// the position of a video that was never seen).
     private func abandonFile() {
         isFileLoaded = false
+        isBeingReported = false
         serverProgressTimer?.invalidate()
         playbackSyncTimer?.invalidate()
         command(["stop"])
@@ -598,7 +634,7 @@ final class MPVNSView: NSView {
             updatePlaybackState()
             return
         }
-        guard name == "eof-reached", property.format == MPV_FORMAT_FLAG,
+        guard name == "eof-reached", isCurrentFile(openedFile), property.format == MPV_FORMAT_FLAG,
               let value = property.data?.bindMemory(to: Int32.self, capacity: 1).pointee else { return }
         guard value != 0 else { didReportFinished = false; return } // jumped back: the end can be reported again
         let pos = max(position, lastKnownPosition)
@@ -616,10 +652,17 @@ final class MPVNSView: NSView {
             command(["sub-add", subtitle.url, "auto", subtitle.title, subtitle.language ?? ""])
         }
         subtitles = []
+        // A video only counts as started with its first picture: a file given up just before (see `missingTrack`) stayed
+        // "being watched" on the server.
+        if onUnplayable == nil { beginReports() }
+        scheduleSyncTimer()
+        updatePlaybackState()
+    }
 
-        let startPos = max(position, lastKnownPosition)
-        onStart?(startPos)
-
+    private func beginReports() {
+        guard !isBeingReported else { return }
+        isBeingReported = true
+        onStart?(max(position, lastKnownPosition))
         // Report to the Jellyfin server every 10 s
         serverProgressTimer?.invalidate()
         serverProgressTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
@@ -629,9 +672,6 @@ final class MPVNSView: NSView {
                 self.onProgress?(currentPos, self.isPaused)
             }
         }
-
-        scheduleSyncTimer()
-        updatePlaybackState()
     }
 
     /// Synchronisation to SwiftUI: 4 times per second during playback, once per second in pause

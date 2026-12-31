@@ -31,8 +31,10 @@ struct LibraryView: View {
     @State private var pages: [OpenedPage] = []
     /// Section on screen. It follows `model.selectedSection` with a fade.
     @State private var displayedSection: AppModel.SidebarSection?
-    /// While a page fades in, the one under it stays drawn: the two cross-fade.
-    @State private var showsPageBelow = false
+    /// Pages fading in. Meanwhile the one under stays drawn: the two cross-fade.
+    @State private var openingPages = 0
+    /// Suggestions replaced by the next one, closed once they are hidden.
+    @State private var replacedPages: Set<UUID> = []
     @State private var swipe = SwipeBack()
     /// Key of the first page of the section for `SwipeBack` (the opened pages have their own).
     @State private var rootPageID = UUID()
@@ -114,6 +116,9 @@ struct LibraryView: View {
         .onChange(of: model.goBackRequests) { _, _ in
             _ = goBack()
         }
+        .onChange(of: model.closeRequests) { _, _ in
+            if let route = model.routeToClose { close(route) }
+        }
         .onChange(of: model.openRequests) { _, _ in
             if let route = model.requestedRoute { open(route, isSuggestion: model.isRequestedFromSuggestion) }
         }
@@ -153,7 +158,7 @@ struct LibraryView: View {
     }
 
     /// The first page of the section, then the opened pages over it. Only the top one is shown and can be used;
-    /// the one under it shows while a page fades in (`showsPageBelow`) and during a swipe.
+    /// the one under it shows while a page fades in (`openingPages`) and during a swipe.
     private var pageStack: some View {
         GeometryReader { safe in
             let safeFrame = safe.frame(in: .global)
@@ -185,7 +190,7 @@ struct LibraryView: View {
     private func page(id: UUID, depth: Int, margins: EdgeInsets, @ViewBuilder content: () -> some View) -> some View {
         let isTop = depth == pages.count
         let isBelow = depth == pages.count - 1
-        let isShown = isTop || (isBelow && (showsPageBelow || swipe.isActive))
+        let isShown = isTop || (isBelow && (openingPages > 0 || swipe.isActive))
         return PageHost(
             id: id,
             isShown: isShown,
@@ -253,18 +258,23 @@ struct LibraryView: View {
     /// leads to the title one started from, however many suggestions were looked at.
     private func open(_ route: Route, isSuggestion: Bool = false) {
         guard !swipe.isActive else { return }
-        let replaced = OpenedPage.replacedPage(in: pages, bySuggestion: isSuggestion)
-        showsPageBelow = true
+        if let replaced = OpenedPage.replacedPage(in: pages, bySuggestion: isSuggestion) { replacedPages.insert(replaced) }
+        openingPages += 1
         withAnimation(Theme.Motion.page) {
             pages.append(OpenedPage(route: route, isSuggestion: isSuggestion))
         } completion: {
-            showsPageBelow = false
-            // Hidden by now. Still there on top if the user went back during the fade: it is then the current page.
-            guard let replaced, pages.last?.id != replaced else { return }
-            var transaction = Transaction()
-            transaction.disablesAnimations = true
-            withTransaction(transaction) { pages.removeAll { $0.id == replaced } }
+            openingPages -= 1
+            // Another page may have been opened during this fade: its own end does it.
+            if openingPages == 0 { closeReplacedPages() }
         }
+    }
+
+    private func closeReplacedPages() {
+        guard !replacedPages.isEmpty else { return }
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { pages = OpenedPage.closing(replacedPages, in: pages) }
+        replacedPages = []
     }
 
     /// Closes the current page: it fades out over the previous one. False when there is nothing to close.
@@ -274,7 +284,20 @@ struct LibraryView: View {
         return true
     }
 
+    /// Closes the page of a route. On top, like "Back"; under others, it is simply no longer there when one comes back.
+    private func close(_ route: Route) {
+        if pages.last?.route == route {
+            _ = goBack()
+        } else if !swipe.isActive {
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) { pages.removeAll { $0.route == route } }
+        }
+    }
+
     private func swipeBegan() {
+        // Before the end of the fade, the swipe would uncover the page being replaced.
+        closeReplacedPages()
         guard let top = pages.last else { return }
         let below = pages.count >= 2 ? pages[pages.count - 2].id : rootPageID
         swipe.begin(top: top.id, below: below)

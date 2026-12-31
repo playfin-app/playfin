@@ -375,6 +375,9 @@ extension AppModel {
         offlineAlertMessage = nil
         corruptProfileStorageError = false
         lastLoggedInUsername = ""
+        forgetPlayRequest()
+        // Before the client: it tells the server to stop a conversion that nobody watches any more.
+        playback = nil
         client = nil
         movies = []
         libraries = []
@@ -405,7 +408,6 @@ extension AppModel {
         audiobookChaptersCache = [:]
         chapterTasks.values.forEach { $0.cancel() }
         chapterTasks = [:]
-        playback = nil
         playbackSegments = []
         upNext = nil
         previousEpisode = nil

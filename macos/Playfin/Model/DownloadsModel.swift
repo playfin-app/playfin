@@ -26,6 +26,8 @@ final class DownloadsModel {
 
     @ObservationIgnored private(set) var manager: DownloadManager?
     @ObservationIgnored private var managers: [String: DownloadManager] = [:]
+    /// The open profile (see `SessionStore.accountKey`).
+    @ObservationIgnored private var account: String?
     @ObservationIgnored private var pollTask: Task<Void, Never>?
     @ObservationIgnored private let logger = Logger(subsystem: "com.playfin.app", category: "Downloads")
 
@@ -59,6 +61,7 @@ final class DownloadsModel {
     /// continue in the background and reappear when one comes back.
     func open(client: JellyfinClient, session: SessionInfo, serverName: String, settings: AppSettings) {
         let key = SessionStore.accountKey(serverId: session.serverId, userId: session.userId)
+        account = key
         let safe = key.map { $0.isLetter || $0.isNumber || $0 == "-" ? $0 : "_" }
         let dir = AppPaths.supportDirectory.appendingPathComponent("downloads/\(String(safe))", isDirectory: true)
         if let existing = managers[key] {
@@ -93,6 +96,7 @@ final class DownloadsModel {
         pollTask?.cancel()
         pollTask = nil
         manager = nil
+        account = nil
         canDownload = true
         pendingPositions = [:]
         items = []
@@ -152,7 +156,7 @@ final class DownloadsModel {
     /// `version`: the file chosen on the page of the item. Without one, the last file chosen for it, if any.
     func download(_ items: [Movie], version: String? = nil) {
         guard let manager, !items.isEmpty else { return }
-        let choices = items.map { (item: $0, version: version ?? VersionMemory.load(itemId: $0.id)) }
+        let choices = items.map { (item: $0, version: version ?? VersionMemory.load(itemId: $0.id, account: account)) }
         Task {
             _ = try? await manager.enqueue(items: choices.filter { $0.version == nil }.map(\.item))
             for case (let item, let version?) in choices {

@@ -154,6 +154,8 @@ struct FolderDetailView: View {
     @State private var audiobookShelf: AudiobookShelf?
     @State private var selectedCollectionId: String? = nil
     @State private var isLoading = true
+    /// Films leaving the collection, until the server has answered.
+    @State private var removedIds: Set<String> = []
 
     private var current: Movie { model.movie(id: folder.id) ?? folder }
 
@@ -168,6 +170,8 @@ struct FolderDetailView: View {
         }
         .task(id: folder.id) { await reloadChildren() }
         .task(id: folder.id) { if folder.isCollection { await model.loadListRights() } }
+        // A film was added or removed, here or from another page.
+        .task(id: model.listsRevision) { await refreshCollection() }
     }
 
     private var folderBody: some View {
@@ -243,14 +247,24 @@ struct FolderDetailView: View {
     private func remove(_ movie: Movie) {
         let before = children
         children.removeAll { $0.id == movie.id }
+        removedIds.insert(movie.id)
         Task {
             let failure = await model.changeList(.collection) {
                 try await $0.removeFromCollection(collectionId: folder.id, itemIds: [movie.id])
             }
+            removedIds.remove(movie.id)
             guard let failure else { return }
-            children = before
+            children = ListOrder.putBack(movie, in: children, as: before)
             model.offlineAlertMessage = failure
         }
+    }
+
+    /// Without the waiting screen: what is shown stays until the answer. A newer change cancels this reading.
+    private func refreshCollection() async {
+        guard folder.isCollection, !isLoading else { return }
+        let loaded = await model.children(of: folder.id)
+        guard !Task.isCancelled, !loaded.isEmpty else { return }
+        children = loaded.filter { !removedIds.contains($0.id) }
     }
 
     @ViewBuilder

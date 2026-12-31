@@ -18,6 +18,11 @@ struct OpenedPage: Identifiable, Equatable {
         guard bySuggestion, let current = pages.last, current.isSuggestion else { return nil }
         return current.id
     }
+
+    /// The pages once the replaced ones are closed. The one on top stays: the user went back to it before it was closed.
+    static func closing(_ replaced: Set<UUID>, in pages: [OpenedPage]) -> [OpenedPage] {
+        pages.filter { !replaced.contains($0.id) || $0.id == pages.last?.id }
+    }
 }
 
 /// The two-finger swipe back. The pages are moved by Core Animation, outside SwiftUI: each page is in its own

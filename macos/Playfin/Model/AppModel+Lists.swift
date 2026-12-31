@@ -24,9 +24,7 @@ extension AppModel {
             offlineAlertMessage = "Nothing to play in this list."
             return
         }
-        // The same item twice in a list: played once, otherwise its second place would lead back to the first one.
-        var seen = Set<String>()
-        let queue = playable.map(\.element).filter { $0.isAudio == first.element.isAudio && seen.insert($0.id).inserted }
+        let queue = ListOrder.queue(playable.filter { $0.element.isAudio == first.element.isAudio }.map { ($0.offset, $0.element) }, from: first.offset)
         if first.element.isAudio {
             playAudioQueue(queue, startingAt: queue.firstIndex { $0.id == first.element.id } ?? 0, shuffle: shuffle)
             return
@@ -46,6 +44,17 @@ extension AppModel {
     }
 
     // MARK: Reading
+
+    /// Every playlist (or collection) the user can see, nil if they could not be read.
+    func lists(_ kind: ListKind) async -> [Movie]? {
+        guard let client else { return nil }
+        do {
+            return try await (kind == .playlist ? client.playlists() : client.collections())
+        } catch {
+            if isSessionExpired(error) { fail(error, for: client) }
+            return nil
+        }
+    }
 
     /// Content of a playlist in its order, nil if it could not be read.
     func playlistEntries(of playlistId: String) async -> [PlaylistEntry]? {
@@ -86,6 +95,17 @@ extension AppModel {
         return nil
     }
 
+    /// The new name shows everywhere at once: the library is only read again when it is the one on screen.
+    func renamePlaylist(_ playlist: Movie, to name: String) async -> String? {
+        await changeList(.playlist) { client in
+            try await client.renamePlaylist(playlistId: playlist.id, name: name)
+            guard self.client === client else { return }
+            var renamed = self.movie(id: playlist.id) ?? playlist
+            renamed.name = name
+            self.replaceEverywhere(renamed)
+        }
+    }
+
     static func listMessage(for error: Error, kind: ListKind) -> String {
         let name = kind == .playlist ? "playlist" : "collection"
         return switch error as? JellyfinError {
@@ -112,6 +132,24 @@ extension AppModel {
 
 /// Positions in a list that is reordered (pure functions, tested).
 enum ListOrder {
+    /// Items to play one after the other, each one once: present twice, an item would lead back to its first place. The one
+    /// that is started keeps the place where it was clicked, so what follows it is what follows it on screen.
+    static func queue(_ items: [(place: Int, item: Movie)], from place: Int) -> [Movie] {
+        guard let started = items.first(where: { $0.place == place })?.item else { return [] }
+        var seen: Set<String> = [started.id]
+        return items.compactMap { place == $0.place ? started : (seen.insert($0.item.id).inserted ? $0.item : nil) }
+    }
+
+    /// Puts back an item whose removal was refused, where it was in `before`. The other changes made since stay.
+    static func putBack(_ item: Movie, in list: [Movie], as before: [Movie]) -> [Movie] {
+        guard !list.contains(where: { $0.id == item.id }) else { return list }
+        let shown = Set(list.map(\.id))
+        let place = before.prefix { $0.id != item.id }.filter { shown.contains($0.id) }.count
+        var result = list
+        result.insert(item, at: place)
+        return result
+    }
+
     /// Final place of the item moved by a drag. SwiftUI gives the place where it is dropped, counted with the item still
     /// at its old place; the server wants its place once moved.
     static func finalIndex(from source: Int, droppedAt destination: Int) -> Int {

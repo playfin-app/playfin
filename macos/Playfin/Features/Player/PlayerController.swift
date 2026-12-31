@@ -108,8 +108,10 @@ final class PlayerController {
     var isVideoShown = false
 
     /// Sound tracks of the file when the server converts it: the stream itself only has the selected one. Nil in direct
-    /// play: mpv's own tracks.
+    /// play: mpv's own tracks. Empty if the server could not describe the file.
     var serverAudioTracks: [TrackItem]?
+    /// Tracks to offer in place of mpv's own.
+    private var offeredAudioTracks: [TrackItem]? { serverAudioTracks.flatMap { $0.isEmpty ? nil : $0 } }
     /// Another of these tracks was chosen: the server must prepare another stream.
     @ObservationIgnored var onSelectServerAudio: ((Int) -> Void)?
 
@@ -122,7 +124,7 @@ final class PlayerController {
     var preferredSubtitleLanguages: [String] = []
 
     var audioGroups: [LanguageGroup] {
-        TrackGrouping.groups(serverAudioTracks ?? audioTracks, preferred: preferredAudioLanguages)
+        TrackGrouping.groups(offeredAudioTracks ?? audioTracks, preferred: preferredAudioLanguages)
     }
 
     var subtitleGroups: [LanguageGroup] {
@@ -199,6 +201,19 @@ final class PlayerController {
         if !videoResolution.isEmpty, self.videoResolution != videoResolution { self.videoResolution = videoResolution }
         if self.cacheDuration != cacheDuration { self.cacheDuration = cacheDuration }
         if !hwdecCurrent.isEmpty, self.hwdecCurrent != hwdecCurrent { self.hwdecCurrent = hwdecCurrent }
+    }
+
+    /// Before the file is loaded, only what does not depend on it.
+    func updateWhileOpening(isPaused: Bool, isMuted: Bool, speed: Double) {
+        if self.isPaused != isPaused { self.isPaused = isPaused }
+        if self.isMuted != isMuted { self.isMuted = isMuted }
+        if playbackSpeed != speed { playbackSpeed = speed }
+    }
+
+    /// Where another stream of the same video must start: the position on screen, or the one this stream was asked for
+    /// while it has not shown anything yet.
+    func resumePosition(of playback: Playback) -> Double {
+        isVideoShown ? currentTime : playback.startSeconds
     }
 
     func togglePlayPause() {
@@ -320,7 +335,7 @@ final class PlayerController {
     /// The tracks being used, to find them again in another stream or in the next episode.
     var currentTracks: TrackPreference {
         TrackMemory.preference(
-            audio: serverAudioTracks.map { $0.first(where: \.isSelected) } ?? audioTracks.first { $0.id == selectedAudioId },
+            audio: offeredAudioTracks.map { $0.first(where: \.isSelected) } ?? audioTracks.first { $0.id == selectedAudioId },
             subtitle: subtitleTracks.first { $0.id == selectedSubtitleId }
         )
     }
@@ -347,7 +362,7 @@ final class PlayerController {
     /// The user's choice: applied and remembered for the series.
     func selectAudio(id: Int) {
         initialTrackChoice?.audioLanguage = nil
-        if let tracks = serverAudioTracks {
+        if let tracks = offeredAudioTracks {
             guard tracks.first(where: \.isSelected)?.id != id else { return }
             serverAudioTracks = tracks.map { track in
                 var updated = track

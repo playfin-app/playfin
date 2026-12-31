@@ -165,7 +165,315 @@ final class ListTests: AppTestCase {
         XCTAssertTrue(requests.withLock { $0.isEmpty })
     }
 
+    /// `[A, B, A, C]` started from its third row: B before, C after.
+    @MainActor
+    func testAListStartsFromThePlaceThatWasClicked() async throws {
+        let (model, _, stop) = try await makeModel()
+        defer { stop() }
+        model.playList([film("a"), film("b"), film("a"), film("c")], startingAt: 2)
+        XCTAssertEqual(model.videoQueue.map(\.id), ["b", "a", "c"])
+        XCTAssertEqual(model.previousEpisode?.id, "b")
+        XCTAssertEqual(model.upNext?.id, "c")
+        model.playList([song("a"), film("x"), song("b"), song("a"), song("c")], startingAt: 3)
+        XCTAssertEqual(model.musicQueue.map(\.id), ["b", "a", "c"])
+        XCTAssertEqual(model.nextMusicTrack?.id, "c")
+    }
+
+    /// The content of a playlist arrives after the user has moved on to something else.
+    @MainActor
+    func testALatePlaylistStartsNothing() async throws {
+        for switchesProfile in [true, false] {
+            let latch = AsyncLatch()
+            let (model, _, stop) = try await makeModel { line in
+                guard line.contains("/Playlists/p1/Items") else { return nil }
+                latch.requestReceived()
+                return (200, #"{"Items":[{"Id":"old","Name":"Old","Type":"Movie","PlaylistItemId":"1"}]}"#)
+            }
+            defer { stop() }
+            model.play(makeItem(id: "p1", type: "Playlist"))
+            try await latch.waitForRequest()
+            if switchesProfile { model.reset() } else { model.play(film("other")) }
+            XCTAssertFalse(model.isResolvingPlayback, "another list can be started at once")
+            latch.unblock()
+            try await Task.sleep(nanoseconds: 250_000_000)
+            XCTAssertEqual(model.playback?.movie.id, switchesProfile ? nil : "other")
+            XCTAssertNil(model.offlineAlertMessage)
+        }
+    }
+
+    // MARK: Changes made quickly
+
+    private static let abc: @Sendable ([String]) -> String = { ids in
+        #"{"Items":["# + ids.map { #"{"Id":"\#($0)","Name":"\#($0)","Type":"Movie","PlaylistItemId":"e\#($0)"}"# }.joined(separator: ",") + "]}"
+    }
+
+    /// An answer asked for before a change does not bring back the title just removed.
+    @MainActor
+    func testAnOldAnswerDoesNotUndoAChange() async throws {
+        let latch = AsyncLatch()
+        let state = OSAllocatedUnfairLock(initialState: (reads: 0, ids: ["a", "b", "c"]))
+        let (model, _, stop) = try await makeModel { line in
+            if line.hasPrefix("DELETE /Playlists/p1/Items") {
+                state.withLock { $0.ids.removeAll { $0 == "b" } }
+                return (204, "")
+            }
+            guard line.hasPrefix("GET /Playlists/p1/Items") else { return nil }
+            // The second reading leaves with the list as it was, and arrives late.
+            let (read, ids) = state.withLock { state in state.reads += 1; return (state.reads, state.ids) }
+            if read == 2 { latch.requestReceived() }
+            return (200, Self.abc(ids))
+        }
+        defer { stop() }
+        let content = PlaylistContent(playlistId: "p1")
+        await content.load(model)
+        XCTAssertEqual(content.items.map(\.id), ["a", "b", "c"])
+        let late = Task { await content.load(model) }
+        try await latch.waitForRequest()
+        content.remove(content.rows[1], model)
+        latch.unblock()
+        await late.value
+        XCTAssertEqual(content.items.map(\.id), ["a", "c"])
+        for _ in 0..<200 where content.pendingChanges > 0 { try await Task.sleep(nanoseconds: 10_000_000) }
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertEqual(content.items.map(\.id), ["a", "c"])
+    }
+
+    /// The old answer comes even later: the change is done, and the list already read again.
+    @MainActor
+    func testAnAnswerLateBySeveralReadingsIsIgnored() async throws {
+        let latch = AsyncLatch()
+        let state = OSAllocatedUnfairLock(initialState: (reads: 0, ids: ["a", "b", "c"]))
+        let (model, _, stop) = try await makeModel { line in
+            if line.hasPrefix("DELETE /Playlists/p1/Items") {
+                state.withLock { $0.ids.removeAll { $0 == "b" } }
+                return (204, "")
+            }
+            guard line.hasPrefix("GET /Playlists/p1/Items") else { return nil }
+            let (read, ids) = state.withLock { state in state.reads += 1; return (state.reads, state.ids) }
+            if read == 2 { latch.requestReceived() }
+            return (200, Self.abc(ids))
+        }
+        defer { stop() }
+        let content = PlaylistContent(playlistId: "p1")
+        await content.load(model)
+        let late = Task { await content.load(model) }
+        try await latch.waitForRequest()
+        content.remove(content.rows[1], model)
+        for _ in 0..<150 where content.pendingChanges > 0 || state.withLock({ $0.reads }) < 3 { try await Task.sleep(nanoseconds: 10_000_000) }
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertEqual(state.withLock { $0.reads }, 3, "read again before the old answer")
+        latch.unblock()
+        await late.value
+        XCTAssertEqual(content.items.map(\.id), ["a", "c"])
+    }
+
+    /// The first change is refused: the next one was counted on a list that never existed.
+    @MainActor
+    func testAChangeMadeAfterARefusedOneIsNotSent() async throws {
+        let (model, requests, stop) = try await makeModel { line in
+            if line.hasPrefix("DELETE /Playlists/p1/Items") { return (403, "") }
+            return line.hasPrefix("GET /Playlists/p1/Items") ? (200, Self.abc(["a", "b", "c"])) : nil
+        }
+        defer { stop() }
+        let content = PlaylistContent(playlistId: "p1")
+        await content.load(model)
+        content.remove(content.rows[0], model)
+        content.move(from: 1, to: 0, model)
+        XCTAssertEqual(content.items.map(\.id), ["c", "b"], "shown at once")
+        for _ in 0..<200 where content.pendingChanges > 0 || content.rows.count < 3 { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertEqual(content.items.map(\.id), ["a", "b", "c"], "the real list")
+        XCTAssertFalse(requests.withLock { $0.contains { $0.contains("/Move/") } })
+        XCTAssertEqual(model.offlineAlertMessage, "You are not allowed to change this playlist.")
+    }
+
+    /// Opened from the search, a playlist is not in the library on screen: its old name came back.
+    @MainActor
+    func testANewNameShowsEverywhere() async throws {
+        let refuses = OSAllocatedUnfairLock(initialState: false)
+        let (model, _, stop) = try await makeModel { line in
+            line.hasPrefix("POST /Playlists/p1 ") ? (refuses.withLock { $0 } ? 403 : 204, "") : nil
+        }
+        defer { stop() }
+        var playlist = makeItem(id: "p1", type: "Playlist")
+        playlist.name = "Halloween"
+        model.remember([playlist])
+        let failure = await model.renamePlaylist(playlist, to: "Spooky")
+        XCTAssertNil(failure)
+        XCTAssertEqual(model.movie(id: "p1")?.name, "Spooky")
+        refuses.withLock { $0 = true }
+        let refusal = await model.renamePlaylist(playlist, to: "Other")
+        XCTAssertNotNil(refusal)
+        XCTAssertEqual(model.movie(id: "p1")?.name, "Spooky")
+    }
+
+    /// A and B removed one after the other, A refused: only A comes back, in its place.
+    func testARefusedRemovalOnlyPutsItsOwnFilmBack() {
+        let before = ["a", "b", "c", "d"].map(film)
+        func putBack(_ id: String, _ list: [String]) -> [String] { ListOrder.putBack(film(id), in: list.map(film), as: before).map(\.id) }
+        XCTAssertEqual(putBack("a", ["c", "d"]), ["a", "c", "d"])
+        XCTAssertEqual(putBack("c", ["a", "d"]), ["a", "c", "d"])
+        XCTAssertEqual(putBack("d", ["a", "new"]), ["a", "d", "new"], "added meanwhile: it stays")
+        XCTAssertEqual(putBack("b", ["a", "b"]), ["a", "b"], "already read again")
+        XCTAssertEqual(putBack("b", []), ["b"])
+    }
+
+    @MainActor
+    private func show(_ view: some View, _ model: AppModel) -> () -> Void {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 600), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: view.environment(model))
+        window.orderFront(nil)
+        return { window.close() }
+    }
+
+    @MainActor
+    private func waitFor(_ requests: Requests, _ part: String, times: Int = 1) async -> Int {
+        func count() -> Int { requests.withLock { $0.filter { $0.contains(part) }.count } }
+        for _ in 0..<200 where count() < times { try? await Task.sleep(nanoseconds: 10_000_000) }
+        return count()
+    }
+
+    /// Opened offline, then the server comes back: the covers and the right to change the list are asked for by themselves.
+    @MainActor
+    func testAPlaylistOpenedOfflineIsCompletedOnceBackOnline() async throws {
+        let (model, requests, stop) = try await makeModel()
+        defer { stop() }
+        model.isServerUnreachable = true
+        let close = show(PlaylistDetailView(playlist: makeItem(id: "p1", type: "Playlist")), model)
+        defer { close() }
+        _ = await waitFor(requests, "/Playlists/p1/Users/")
+        let before = requests.withLock { $0.filter { $0.contains("/Playlists/p1/Users/") }.count }
+        let coversBefore = requests.withLock { $0.filter { $0.contains("limit=24") }.count }
+        XCTAssertEqual(coversBefore, 0)
+        model.isServerUnreachable = false
+        let rights = await waitFor(requests, "/Playlists/p1/Users/", times: before + 1)
+        XCTAssertEqual(rights, before + 1)
+        let covers = await waitFor(requests, "limit=24")
+        XCTAssertEqual(covers, 1)
+    }
+
+    /// A film added from another page: the collection left open under it shows it on the way back.
+    @MainActor
+    func testAnOpenCollectionFollowsItsChanges() async throws {
+        let (model, requests, stop) = try await makeModel { line in
+            line.contains("parentId=box") ? (200, #"{"Items":[{"Id":"a","Name":"A","Type":"Movie"}],"TotalRecordCount":1}"#) : nil
+        }
+        defer { stop() }
+        let close = show(FolderDetailView(folder: makeItem(id: "box", type: "BoxSet")), model)
+        defer { close() }
+        let first = await waitFor(requests, "parentId=box")
+        XCTAssertEqual(first, 1)
+        try await Task.sleep(nanoseconds: 150_000_000)
+        _ = await model.changeList(.collection) { try await $0.addToCollection(collectionId: "box", itemIds: ["b"]) }
+        let second = await waitFor(requests, "parentId=box", times: 2)
+        XCTAssertEqual(second, 2)
+    }
+
+    /// A page was opened over the playlist while it was being deleted: that page stays.
+    @MainActor
+    func testADeletedPlaylistClosesItsOwnPageOnly() async throws {
+        let (model, _, stop) = try await makeModel()
+        defer { stop() }
+        model.remember([makeItem(id: "p1", type: "Playlist"), film("a")])
+        model.selectedSection = .favorites
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 640), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: LibraryView().environment(model))
+        window.orderFront(nil)
+        defer { window.close() }
+        func hosts(_ view: NSView?) -> [PageHostView] {
+            guard let view else { return [] }
+            return (view as? PageHostView).map { [$0] } ?? view.subviews.flatMap(hosts)
+        }
+        func wait(for count: Int) async -> [PageHostView] {
+            for _ in 0..<300 where hosts(window.contentView).count != count { try? await Task.sleep(nanoseconds: 10_000_000) }
+            try? await Task.sleep(nanoseconds: 400_000_000) // end of the fade
+            return hosts(window.contentView)
+        }
+        _ = await wait(for: 1)
+        model.openPage(.movie("p1"))
+        _ = await wait(for: 2)
+        model.openPage(.movie("a"))
+        let opened = await wait(for: 3)
+        XCTAssertEqual(opened.count, 3)
+        let film = try XCTUnwrap(opened.first { !$0.isHidden })
+        model.closePage(.movie("p1"))
+        let left = await wait(for: 2)
+        XCTAssertEqual(left.count, 2)
+        XCTAssertTrue(left.contains { $0 === film && !$0.isHidden }, "the film is still on screen")
+        // On top, it closes like with "Back".
+        model.closePage(.movie("a"))
+        let root = await wait(for: 1)
+        XCTAssertEqual(root.count, 1)
+    }
+
+    @MainActor
+    func testADoubleClickAddsOnce() async throws {
+        let action = OneTimeAction()
+        var count = 0
+        var succeeds = false
+        let work: @MainActor () async -> Bool = { count += 1; try? await Task.sleep(nanoseconds: 20_000_000); return succeeds }
+        action.run(work)
+        action.run(work)
+        for _ in 0..<100 where action.isBusy { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertEqual(count, 1)
+        succeeds = true
+        action.run(work) // after a failure, it can be tried again
+        try await Task.sleep(nanoseconds: 150_000_000)
+        action.run(work) // done: the window is closing
+        XCTAssertEqual(count, 2)
+        XCTAssertTrue(action.isBusy)
+    }
+
+    @MainActor
+    func testAnExpiredSessionIsSeenWhenTheListsAreRead() async throws {
+        let (model, _, stop) = try await makeModel { _ in (401, "") }
+        defer { stop() }
+        let lists = await model.lists(.playlist)
+        XCTAssertNil(lists)
+        XCTAssertNil(model.client)
+        XCTAssertEqual(model.loginError, AppModel.sessionExpiredMessage)
+    }
+
     // MARK: Picture
+
+    /// While the page of the old profile fades out, there is no profile at all.
+    @MainActor
+    func testAPhotoOfTheNextProfileIsNotForgotten() async throws {
+        let (model, _, stop) = try await makeModel()
+        defer { stop(); PlaylistPhotoStore.remove(for: "p7", owner: "srv-libuser-lib") }
+        try PlaylistPhotoStore.save(Data([1]), for: "p7", owner: "srv-libuser-lib")
+        let playlist = makeItem(id: "p7", type: "Playlist", ratio: 1)
+        let client = model.client
+        model.client = nil
+        XCTAssertEqual(model.picture(of: playlist), .covers)
+        model.client = client
+        XCTAssertNotEqual(model.picture(of: playlist), .covers)
+    }
+
+    @MainActor
+    func testAPhotoGoesToNoOtherProfile() async throws {
+        let latch = AsyncLatch()
+        let (model, _, stop) = try await makeModel { line in
+            guard line.contains("/Users/Me") else { return nil }
+            latch.requestReceived()
+            return (200, #"{"Policy":{}}"#)
+        }
+        let (other, _, stopOther) = try await makeModel()
+        defer { stop(); stopOther() }
+        let photo = try image(40, 20)
+        let sending = Task { await model.setPhoto(photo, of: "p8") }
+        try await latch.waitForRequest()
+        model.client = JellyfinClient.restore(
+            info: SessionInfo(serverUrl: try XCTUnwrap(other.client).serverUrl(), serverId: "srv2", userId: "user2", accessToken: "t"),
+            cacheDir: FileManager.default.temporaryDirectory.path
+        )
+        model.listRights = ListRights(collections: false, pictures: false)
+        latch.unblock()
+        _ = await sending.value
+        XCTAssertNil(PlaylistPhotoStore.photo(of: "p8", owner: "srv2user2"))
+        XCTAssertNil(PlaylistPhotoStore.photo(of: "p8", owner: "srv-libuser-lib"))
+    }
 
     /// PNG of one colour.
     private func image(_ width: Int, _ height: Int) throws -> Data {
@@ -233,6 +541,9 @@ final class ListTests: AppTestCase {
         guard case .photo(let url) = model.picture(of: playlist) else { return XCTFail("the photo must show at once") }
         XCTAssertTrue(url.absoluteString.contains("tag=new"), url.absoluteString)
         XCTAssertNil(PlaylistPhotoStore.photo(of: "p1", owner: "srv-libuser-lib"), "nothing kept on this Mac")
+        XCTAssertTrue(model.canRemovePhoto(of: playlist))
+        model.listRights = ListRights(collections: true, pictures: false)
+        XCTAssertFalse(model.canRemovePhoto(of: playlist), "the server would refuse")
         XCTAssertTrue(requests.withLock { $0.contains { $0.hasPrefix("POST /Items/p1/Images/Primary") } })
     }
 
@@ -252,9 +563,11 @@ final class ListTests: AppTestCase {
         XCTAssertFalse(requests.withLock { $0.contains { $0.contains("/Images/") } }, "the server is not asked for what it would refuse")
         XCTAssertEqual(model.picture(of: makeItem(id: "p", type: "Playlist", ratio: 1)), .covers, "not the photo of another playlist")
 
+        XCTAssertTrue(model.canRemovePhoto(of: playlist))
         let removal = await model.removePhoto(of: "p9")
         XCTAssertNil(removal)
         XCTAssertEqual(model.picture(of: playlist), .covers)
+        XCTAssertFalse(model.canRemovePhoto(of: playlist))
         let unreadable = await model.setPhoto(Data("text".utf8), of: "p9")
         XCTAssertEqual(unreadable, "This file is not a readable image.")
     }
@@ -277,7 +590,7 @@ final class ListTests: AppTestCase {
 
     func testRowsOfAnItemPresentTwiceStayDistinct() {
         let entries = ["e1", "e2", "e1"].map { PlaylistEntry(item: film("x"), entryId: $0) }
-        XCTAssertEqual(Set(PlaylistDetailView.Row.rows(entries).map(\.id)).count, 3)
+        XCTAssertEqual(Set(PlaylistContent.Row.rows(entries).map(\.id)).count, 3)
     }
 
     func testTextsAndWhatAListTakes() {

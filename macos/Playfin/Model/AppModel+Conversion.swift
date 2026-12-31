@@ -112,6 +112,16 @@ enum ConversionTracks {
               language != TrackGrouping.languageCode(audioLanguage) else { return nil }
         return TrackPreference(subtitleLanguage: language, subtitleKind: TrackKind.main.rawValue)
     }
+
+    /// The choices made, with the default subtitles if they only concern the sound.
+    static func complete(_ preference: TrackPreference?, with subtitles: TrackPreference?) -> TrackPreference? {
+        guard var result = preference else { return subtitles }
+        if result.subtitleLanguage == nil, !result.subtitlesOff {
+            result.subtitleLanguage = subtitles?.subtitleLanguage
+            result.subtitleKind = subtitles?.subtitleKind
+        }
+        return result
+    }
 }
 
 /// Conversion by the server, for what cannot be played as it is: a format the player cannot read, or a connection too
@@ -136,9 +146,9 @@ extension AppModel {
     /// for the server), then with everything converted. False: nothing more to try.
     func recover(from problem: PlaybackProblem, of failed: Playback, at seconds: Double) -> Bool {
         guard client != nil, !isServerUnreachable, playback?.url == failed.url, failed.conversion?.allowsCopy != false else { return false }
-        // Without a sound output, a file that is perfectly readable has no sound either: only the format counts.
-        if problem == .noSound, !hasUnreadableSound(failed) { return false }
         logger.info("Playback problem, asking the server for a conversion")
+        abandonedURL = failed.url
+        if failed.conversion == nil { isFileUnreadable = true }
         // The file may have been replaced or deleted since its description was read.
         if problem == .cannotOpen, failed.conversion == nil { mediaVersionsCache[failed.movie.id] = nil }
         requestStream(StreamRequest(
@@ -149,24 +159,19 @@ extension AppModel {
         return true
     }
 
-    private func hasUnreadableSound(_ playback: Playback) -> Bool {
-        guard playback.conversion == nil, let versions = mediaVersionsCache[playback.movie.id],
-              let version = versions.first(where: { $0.id == playback.versionId }) ?? versions.first else { return false }
-        return !playbackSupport(info: version.info).directPlay
-    }
-
     /// Quality chosen in the player, from the current position. `tracks`: those being used.
     func changeQuality(_ quality: StreamingQuality, of current: Playback, at seconds: Double, tracks: TrackPreference) {
         guard quality != streamingQuality else { return }
-        let previous = streamingQuality
         streamingQuality = quality
-        // A file the player cannot read stays converted, whatever the quality.
-        let wasUnreadable = current.conversion != nil && previous == .original
+        // Chosen while the player waits for a conversion: there is no picture to go back to, and a conversion that has just
+        // failed must not be asked for again.
+        let isAbandoned = abandonedURL == current.url
+        let copyFailed = isAbandoned && current.conversion != nil
         requestStream(StreamRequest(
             movie: current.movie, versionId: current.versionId, startSeconds: seconds, tracks: tracks,
             audioIndex: current.conversion?.audioTracks.first(where: \.isSelected)?.id,
-            allowDirectPlay: !wasUnreadable, allowCopy: current.conversion?.allowsCopy ?? true
-        ), onFailure: { [weak self] in self?.streamingQuality = previous })
+            allowDirectPlay: !isFileUnreadable, allowCopy: !copyFailed && current.conversion?.allowsCopy != false
+        ), playerStopped: isAbandoned)
     }
 
     /// Another sound track of a converted video: the stream only has one, the server prepares another stream.
@@ -175,14 +180,14 @@ extension AppModel {
         requestStream(StreamRequest(
             movie: current.movie, versionId: current.versionId, startSeconds: seconds, tracks: tracks, audioIndex: index,
             allowDirectPlay: false, allowCopy: conversion.allowsCopy
-        ))
+        ), playerStopped: abandonedURL == current.url)
     }
 
     // MARK: Request
 
     /// Asks the server, then starts the stream in place of the playback in progress. `playerStopped`: that playback
     /// already failed, there is nothing to go back to.
-    private func requestStream(_ request: StreamRequest, playerStopped: Bool = false, onFailure: (() -> Void)? = nil) {
+    private func requestStream(_ request: StreamRequest, playerStopped: Bool = false) {
         guard let client else { return }
         conversionTask?.cancel()
         isConverting = true
@@ -191,16 +196,21 @@ extension AppModel {
                 let next = try await stream(for: request, from: client)
                 guard !Task.isCancelled, self.client === client else { return }
                 isConverting = false
+                playedQuality = streamingQuality
+                // Another file than the unreadable one (deleted since): this one has not failed.
+                if next.conversion == nil { isFileUnreadable = false }
                 start(next, isNewItem: false)
             } catch {
-                // Another video was started, or the player closed: this answer no longer concerns anyone.
-                guard !Task.isCancelled, self.client === client else { return }
-                isConverting = false
-                onFailure?()
+                guard self.client === client else { return }
+                // Before the cancellation: a refused session counts whatever happened meanwhile (pitfall 25).
                 if isSessionExpired(error) {
                     fail(error, for: client)
                     return
                 }
+                // Another video was started, or the player closed: this answer no longer concerns anyone.
+                guard !Task.isCancelled else { return }
+                isConverting = false
+                streamingQuality = playedQuality
                 if playerStopped { playback = nil }
                 offlineAlertMessage = Self.conversionMessage(for: error)
             }
@@ -236,7 +246,8 @@ extension AppModel {
         )
         async let chapters = fileChapters(of: movie, version: version, from: client)
         let answer = try await client.negotiatePlayback(request: ConversionRequest(
-            itemId: movie.id, sourceId: version?.id, audioIndex: audioIndex.map { Int32($0) },
+            // Not described (the server did not answer): still the file that was chosen.
+            itemId: movie.id, sourceId: version?.id ?? versionId, audioIndex: audioIndex.map { Int32($0) },
             maxBitrate: streamingQuality.maxBitrate, maxWidth: streamingQuality.maxWidth,
             allowDirectPlay: allowDirectPlay, allowCopy: request.allowCopy
         ))
@@ -256,7 +267,7 @@ extension AppModel {
         )
         return Playback(
             movie: movie, url: answer.url, httpHeader: header, startSeconds: request.startSeconds, subtitles: answer.subtitles,
-            initialTracks: preference ?? subtitleDefault, versionId: versionId,
+            initialTracks: ConversionTracks.complete(preference, with: subtitleDefault), versionId: versionId,
             conversion: Conversion(
                 sessionId: answer.sessionId, method: answer.method, audioTracks: audio, chapters: await chapters, allowsCopy: request.allowCopy
             )

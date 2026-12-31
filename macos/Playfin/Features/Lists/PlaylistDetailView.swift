@@ -6,32 +6,12 @@ struct PlaylistDetailView: View {
     @Environment(AppModel.self) private var model
     let playlist: Movie
 
-    /// A place in the list. The server gives the same identifier to an item present twice: its rank tells them apart.
-    struct Row: Identifiable, Equatable {
-        let entry: PlaylistEntry
-        let occurrence: Int
-        var id: String { "\(entry.entryId)#\(occurrence)" }
-
-        static func == (a: Row, b: Row) -> Bool { a.id == b.id && a.entry.item == b.entry.item }
-
-        static func rows(_ entries: [PlaylistEntry]) -> [Row] {
-            var count: [String: Int] = [:]
-            return entries.map { entry in
-                let occurrence = count[entry.entryId, default: 0]
-                count[entry.entryId] = occurrence + 1
-                return Row(entry: entry, occurrence: occurrence)
-            }
-        }
-    }
-
     /// A `List` adds 8 points on each side of its rows.
     private static let margin = Theme.Spacing.screenMargin - 8
 
-    @State private var rows: [Row] = []
-    @State private var isLoading = true
-    @State private var hasFailed = false
+    @State private var list: PlaylistContent
     @State private var canEdit = false
-    /// New name just given, before the server's lists are read again.
+    /// New name just given, until the server has answered.
     @State private var newName: String?
     @State private var isRenaming = false
     @State private var typedName = ""
@@ -39,14 +19,16 @@ struct PlaylistDetailView: View {
     @State private var isChoosingPicture = false
     @State private var isImportingPhoto = false
     @State private var isSavingPhoto = false
-    /// Changes leave one at a time, in order: each place depends on the change before.
-    @State private var lastChange: Task<Void, Never>?
-    @State private var pendingChanges = 0
-    @State private var isShown = true
 
+    init(playlist: Movie) {
+        self.playlist = playlist
+        _list = State(initialValue: PlaylistContent(playlistId: playlist.id))
+    }
+
+    private var rows: [PlaylistContent.Row] { list.rows }
     private var current: Movie { model.movie(id: playlist.id) ?? playlist }
     private var name: String { newName ?? current.name }
-    private var items: [Movie] { rows.map(\.entry.item) }
+    private var items: [Movie] { list.items }
     private var isEditable: Bool { canEdit && !model.isServerUnreachable }
 
     var body: some View {
@@ -66,15 +48,10 @@ struct PlaylistDetailView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.Colors.background.ignoresSafeArea())
         .background(alignment: .top) { CinemaAmbientTopWash() }
-        .task(id: playlist.id) {
-            await load()
-            await model.loadListRights()
-            canEdit = (try? await model.client?.canEditPlaylist(playlistId: playlist.id)) ?? false
-        }
+        // Offline, what is shown stays. Back online, it is read again, with the right to change it.
+        .task(id: model.isServerUnreachable) { if !model.isServerUnreachable || list.isLoading { await load() } }
         // Changed from elsewhere (an item added from a menu). Our own changes read the list again by themselves.
-        .onChange(of: model.listsRevision) { _, _ in if pendingChanges == 0 { Task { await load() } } }
-        .onAppear { isShown = true }
-        .onDisappear { isShown = false }
+        .onChange(of: model.listsRevision) { _, _ in Task { await list.load(model) } }
         .alert("Rename the playlist", isPresented: $isRenaming) {
             TextField("Name", text: $typedName)
             Button("Rename", action: rename).disabled(typedName.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -82,7 +59,9 @@ struct PlaylistDetailView: View {
         }
         .confirmationDialog("Picture of the playlist", isPresented: $isChoosingPicture) {
             Button("Choose a photo…") { isImportingPhoto = true }
-            if hasPhoto { Button("Use the covers of its titles", action: removePhoto) }
+            if model.canRemovePhoto(of: current) {
+                Button(model.listRights?.pictures == true ? "Use the covers of its titles" : "Remove your photo", action: removePhoto)
+            }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text(model.listRights?.pictures == true
@@ -140,8 +119,6 @@ struct PlaylistDetailView: View {
         }
     }
 
-    private var hasPhoto: Bool { model.picture(of: current) != .covers }
-
     /// Its owner clicks on it to choose another one.
     private var picture: some View {
         Button { isChoosingPicture = true } label: {
@@ -160,13 +137,13 @@ struct PlaylistDetailView: View {
 
     @ViewBuilder
     private var content: some View {
-        if isLoading && rows.isEmpty {
+        if list.isLoading && rows.isEmpty {
             ProgressView().frame(maxWidth: .infinity).padding(.top, 48)
         } else if rows.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                Text(hasFailed ? "The content of this playlist could not be read." : "This playlist is empty. Right-click a title to add it.")
+                Text(list.hasFailed ? "The content of this playlist could not be read." : "This playlist is empty. Right-click a title to add it.")
                     .foregroundStyle(Theme.Colors.textSecondary)
-                if hasFailed { Button("Try again") { Task { await load() } } }
+                if list.hasFailed { Button("Try again") { Task { await load() } } }
             }
             .padding(.top, 8)
         } else {
@@ -176,23 +153,23 @@ struct PlaylistDetailView: View {
             }
             .onMove(perform: isEditable ? { source, destination in
                 guard let index = source.first else { return }
-                move(from: index, to: ListOrder.finalIndex(from: index, droppedAt: destination))
+                list.move(from: index, to: ListOrder.finalIndex(from: index, droppedAt: destination), model)
             } : nil)
         }
     }
 
     @ViewBuilder
-    private func menu(for row: Row, at index: Int) -> some View {
+    private func menu(for row: PlaylistContent.Row, at index: Int) -> some View {
         Button("Play", systemImage: "play.fill") { model.playList(items, startingAt: index) }
         WatchedMenuItems(movie: row.entry.item)
         AddToListMenuItem(movie: row.entry.item)
         if isEditable {
             Divider()
-            Button("Move to the top", systemImage: "arrow.up.to.line") { move(from: index, to: 0) }.disabled(index == 0)
-            Button("Move up", systemImage: "arrow.up") { move(from: index, to: index - 1) }.disabled(index == 0)
-            Button("Move down", systemImage: "arrow.down") { move(from: index, to: index + 1) }.disabled(index == rows.count - 1)
+            Button("Move to the top", systemImage: "arrow.up.to.line") { list.move(from: index, to: 0, model) }.disabled(index == 0)
+            Button("Move up", systemImage: "arrow.up") { list.move(from: index, to: index - 1, model) }.disabled(index == 0)
+            Button("Move down", systemImage: "arrow.down") { list.move(from: index, to: index + 1, model) }.disabled(index == rows.count - 1)
             Divider()
-            Button("Remove from the playlist", systemImage: "minus.circle") { remove(row) }
+            Button("Remove from the playlist", systemImage: "minus.circle") { list.remove(row, model) }
         }
         Divider()
         RouteLink("Details", value: Route.movie(row.entry.item.id))
@@ -201,36 +178,10 @@ struct PlaylistDetailView: View {
     // MARK: Actions
 
     private func load() async {
-        let entries = await model.playlistEntries(of: playlist.id)
-        guard !Task.isCancelled else { return }
-        isLoading = false
-        hasFailed = entries == nil
-        if let entries { rows = Row.rows(entries) }
-    }
-
-    private func move(from source: Int, to destination: Int) {
-        guard rows.indices.contains(source), rows.indices.contains(destination), source != destination else { return }
-        let row = rows.remove(at: source)
-        rows.insert(row, at: destination)
-        change { try await $0.moveInPlaylist(playlistId: playlist.id, entryId: row.entry.entryId, newIndex: UInt32(destination)) }
-    }
-
-    private func remove(_ row: Row) {
-        withAnimation(Theme.Motion.standard) { rows.removeAll { $0.id == row.id } }
-        change { try await $0.removeFromPlaylist(playlistId: playlist.id, entryIds: [row.entry.entryId]) }
-    }
-
-    /// The list already shows the change. Once the last one is done, the real list is read again: a change may have been
-    /// refused, and the server does not tell an item present twice apart.
-    private func change(_ work: @escaping @MainActor (JellyfinClient) async throws -> Void) {
-        pendingChanges += 1
-        let previous = lastChange
-        lastChange = Task {
-            await previous?.value
-            if let failure = await model.changeList(.playlist, work) { model.offlineAlertMessage = failure }
-            pendingChanges -= 1
-            if pendingChanges == 0 { await load() }
-        }
+        await list.load(model)
+        await model.loadListRights()
+        let answer = try? await model.client?.canEditPlaylist(playlistId: playlist.id)
+        if !Task.isCancelled { canEdit = answer ?? false }
     }
 
     private func setPhoto(from url: URL) {
@@ -258,13 +209,11 @@ struct PlaylistDetailView: View {
     private func rename() {
         let name = typedName.trimmingCharacters(in: .whitespaces)
         guard !name.isEmpty, name != self.name else { return }
-        let before = newName
         newName = name
         Task {
-            if let failure = await model.changeList(.playlist, { try await $0.renamePlaylist(playlistId: playlist.id, name: name) }) {
-                newName = before
-                model.offlineAlertMessage = failure
-            }
+            let failure = await model.renamePlaylist(current, to: name)
+            newName = nil
+            if let failure { model.offlineAlertMessage = failure }
         }
     }
 
@@ -275,10 +224,8 @@ struct PlaylistDetailView: View {
                 return
             }
             model.forgetPhoto(of: playlist.id)
-            if isShown {
-                // Unless another page was opened meanwhile: this is not the one to close.
-                model.requestGoBack()
-            }
+            // This page, wherever it is: another one may have been opened over it meanwhile.
+            model.closePage(.movie(playlist.id))
         }
     }
 }

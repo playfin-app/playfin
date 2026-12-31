@@ -100,6 +100,39 @@ final class RelatedContentTests: AppTestCase {
         XCTAssertEqual(loaded.similar.map(\.id), ["other"])
     }
 
+    @MainActor
+    func testAnExpiredSessionIsSeenOnAPage() async throws {
+        for refused in ["/Similar", "/SpecialFeatures", "/LocalTrailers"] {
+            let (model, server, dir) = try await model { line in
+                if line.contains(refused) { return (401, "") }
+                return line.contains("/Items/film/") && !line.contains("/Similar") ? (200, "[]") : (200, #"{"Items":[]}"#)
+            }
+            defer { server.stop(); try? FileManager.default.removeItem(at: dir) }
+            _ = await model.relatedContent(for: makeItem(id: "film", type: "Movie"))
+            XCTAssertNil(model.client, refused)
+            XCTAssertEqual(model.loginError, AppModel.sessionExpiredMessage, refused)
+        }
+    }
+
+    /// The server in trouble for a moment: an episode asked for nothing more until the app was opened again.
+    @MainActor
+    func testAnIncompleteAnswerIsAskedForAgain() async throws {
+        let failing = OSAllocatedUnfairLock(initialState: true)
+        let (model, server, dir) = try await model { line in
+            if line.contains("/SpecialFeatures") {
+                return failing.withLock { $0 } ? (500, "") : (200, #"[{"Id":"s1","Name":"Bonus","Type":"Video","ExtraType":"Interview"}]"#)
+            }
+            return line.contains("/LocalTrailers") ? (200, "[]") : (200, #"{"Items":[]}"#)
+        }
+        defer { server.stop(); try? FileManager.default.removeItem(at: dir) }
+        let episode = makeItem(id: "ep", type: "Episode")
+        let first = await model.relatedContent(for: episode)
+        XCTAssertTrue(first.extras.isEmpty)
+        failing.withLock { $0 = false }
+        let second = await model.relatedContent(for: episode)
+        XCTAssertEqual(second.extras.map(\.item.id), ["s1"])
+    }
+
     /// Library → A → suggestion B → suggestion C: "Back" leads to A, then to the library.
     func testSuggestionsDoNotPileUp() {
         let a = OpenedPage(route: .movie("a"))
@@ -109,6 +142,12 @@ final class RelatedContentTests: AppTestCase {
         XCTAssertNil(OpenedPage.replacedPage(in: [a, b], bySuggestion: false), "an actor opened from a suggestion leads back to it")
         XCTAssertNil(OpenedPage.replacedPage(in: [a, b, OpenedPage(route: .person(id: "p", name: "P"))], bySuggestion: true))
         XCTAssertNil(OpenedPage.replacedPage(in: [], bySuggestion: true))
+
+        // Two suggestions opened quickly, or a swipe during the fade: "Back" must uncover A.
+        let c = OpenedPage(route: .movie("c"), isSuggestion: true)
+        let d = OpenedPage(route: .movie("d"), isSuggestion: true)
+        XCTAssertEqual(OpenedPage.closing([b.id, c.id], in: [a, b, c, d]), [a, d])
+        XCTAssertEqual(OpenedPage.closing([b.id], in: [a, b]), [a, b], "gone back to before it was closed: it is the current page")
     }
 
     /// The same thing in the real main view: how many pages it keeps, and where "Back" leads.

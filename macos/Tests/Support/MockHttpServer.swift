@@ -30,7 +30,8 @@ final class MockHttpServer: @unchecked Sendable {
         handler: (@Sendable (String) -> (Int, String))? = nil,
         statusCode: Int = 200,
         responseBody: String = "",
-        contentType: String = "application/json"
+        contentType: String = "application/json",
+        file: (@Sendable (String) -> Data?)? = nil
     ) async throws -> MockHttpServer {
         let params = NWParameters.tcp
         let listener = try NWListener(using: params, on: .any)
@@ -69,6 +70,13 @@ final class MockHttpServer: @unchecked Sendable {
                 connection.start(queue: .global(qos: .userInitiated))
                 connection.receive(minimumIncompleteLength: 1, maximumLength: 4096) { data, _, _, _ in
                     let reqString = data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+                    if let content = file?(reqString) {
+                        connection.send(content: fileResponse(content, to: reqString), completion: .contentProcessed({ _ in
+                            connection.cancel()
+                            serverRef.withLock { $0?.untrack(connection) }
+                        }))
+                        return
+                    }
                     let (code, body) = handler?(reqString) ?? (statusCode, responseBody)
                     let bodyData = body.data(using: .utf8) ?? Data()
                     let header = "HTTP/1.1 \(code) OK\r\nContent-Type: \(contentType)\r\nContent-Length: \(bodyData.count)\r\nConnection: close\r\n\r\n"
@@ -82,6 +90,24 @@ final class MockHttpServer: @unchecked Sendable {
             }
             listener.start(queue: .global(qos: .userInitiated))
         }
+    }
+
+    /// Answer with a file, or the part of it asked for (a player jumps in the file).
+    private static func fileResponse(_ content: Data, to request: String) -> Data {
+        var range = 0..<content.count
+        var status = "200 OK"
+        var extra = ""
+        if let line = request.components(separatedBy: "\r\n").first(where: { $0.lowercased().hasPrefix("range: bytes=") }) {
+            let bounds = line.dropFirst("range: bytes=".count).split(separator: "-", omittingEmptySubsequences: false)
+            let start = min(Int(bounds.first ?? "0") ?? 0, content.count)
+            let end = min((bounds.count > 1 ? Int(bounds[1]) : nil).map { $0 + 1 } ?? content.count, content.count)
+            range = start..<max(start, end)
+            status = "206 Partial Content"
+            extra = "Content-Range: bytes \(range.lowerBound)-\(max(range.lowerBound, range.upperBound - 1))/\(content.count)\r\n"
+        }
+        let header = "HTTP/1.1 \(status)\r\nContent-Type: application/octet-stream\r\nAccept-Ranges: bytes\r\n\(extra)"
+            + "Content-Length: \(range.count)\r\nConnection: close\r\n\r\n"
+        return Data(header.utf8) + content.subdata(in: range)
     }
 
     func stop() {

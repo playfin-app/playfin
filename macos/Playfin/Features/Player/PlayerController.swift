@@ -104,6 +104,15 @@ final class PlayerController {
     /// "SDR", "HDR (PQ), shown in HDR"… (Stream details).
     var dynamicRange: String = ""
 
+    /// False until the first picture of the current file.
+    var isVideoShown = false
+
+    /// Sound tracks of the file when the server converts it: the stream itself only has the selected one. Nil in direct
+    /// play: mpv's own tracks.
+    var serverAudioTracks: [TrackItem]?
+    /// Another of these tracks was chosen: the server must prepare another stream.
+    @ObservationIgnored var onSelectServerAudio: ((Int) -> Void)?
+
     /// Not observed: `MPVPlayerView` assigns it during every view update; a view reading it would then
     /// be redrawn endlessly.
     @ObservationIgnored weak var engine: (any PlayerEngine)?
@@ -113,7 +122,7 @@ final class PlayerController {
     var preferredSubtitleLanguages: [String] = []
 
     var audioGroups: [LanguageGroup] {
-        TrackGrouping.groups(audioTracks, preferred: preferredAudioLanguages)
+        TrackGrouping.groups(serverAudioTracks ?? audioTracks, preferred: preferredAudioLanguages)
     }
 
     var subtitleGroups: [LanguageGroup] {
@@ -266,7 +275,7 @@ final class PlayerController {
         else { return }
         appliedTrackMemory = true
         guard let preference = TrackMemory.load(seriesId: seriesId) else { return }
-        if let audio = TrackMemory.audioChoice(audioTracks, preference: preference), audio != selectedAudioId {
+        if serverAudioTracks == nil, let audio = TrackMemory.audioChoice(audioTracks, preference: preference), audio != selectedAudioId {
             applyAudio(id: audio)
         }
         if let subtitle = TrackMemory.subtitleChoice(subtitleTracks, preference: preference), subtitle != selectedSubtitleId {
@@ -282,7 +291,8 @@ final class PlayerController {
         guard var choice = initialTrackChoice, !audioTracks.isEmpty else { return }
         var applied = false
         if choice.audioLanguage != nil {
-            if let audio = TrackMemory.audioChoice(audioTracks, preference: choice), audio != selectedAudioId {
+            // A converted stream was already asked for with the right one.
+            if serverAudioTracks == nil, let audio = TrackMemory.audioChoice(audioTracks, preference: choice), audio != selectedAudioId {
                 applyAudio(id: audio)
                 applied = true
             }
@@ -304,16 +314,50 @@ final class PlayerController {
 
     private func rememberTracks() {
         guard let seriesId = trackMemorySeriesId else { return }
-        let preference = TrackMemory.preference(
-            audio: audioTracks.first { $0.id == selectedAudioId },
+        TrackMemory.save(currentTracks, seriesId: seriesId)
+    }
+
+    /// The tracks being used, to find them again in another stream or in the next episode.
+    var currentTracks: TrackPreference {
+        TrackMemory.preference(
+            audio: serverAudioTracks.map { $0.first(where: \.isSelected) } ?? audioTracks.first { $0.id == selectedAudioId },
             subtitle: subtitleTracks.first { $0.id == selectedSubtitleId }
         )
-        TrackMemory.save(preference, seriesId: seriesId)
+    }
+
+    /// Another stream of the same video (quality, conversion): its tracks have other numbers, everything else stays.
+    func prepare(for playback: Playback) {
+        serverAudioTracks = playback.conversion?.audioTracks
+        audioTracks = []
+        subtitleTracks = []
+        selectedAudioId = nil
+        selectedSubtitleId = nil
+        lastSubtitleId = nil
+        pendingSeekTarget = nil
+        // Those read in the file before the conversion are kept, otherwise the server's.
+        if let conversion = playback.conversion, chapters.isEmpty { chapters = conversion.chapters }
+        // Already in `initialTracks`.
+        appliedTrackMemory = playback.conversion != nil
+        initialTrackChoice = playback.initialTracks
+        videoCodec = ""
+        hwdecCurrent = ""
+        videoResolution = ""
     }
 
     /// The user's choice: applied and remembered for the series.
     func selectAudio(id: Int) {
         initialTrackChoice?.audioLanguage = nil
+        if let tracks = serverAudioTracks {
+            guard tracks.first(where: \.isSelected)?.id != id else { return }
+            serverAudioTracks = tracks.map { track in
+                var updated = track
+                updated.isSelected = track.id == id
+                return updated
+            }
+            rememberTracks()
+            onSelectServerAudio?(id)
+            return
+        }
         applyAudio(id: id)
         rememberTracks()
     }
@@ -412,7 +456,18 @@ final class PlayerController {
         jumpToChapter(chapters[idx + 1].index)
     }
 
+    /// List read by mpv in the stream. A converted stream has no chapter: those of the file stay.
+    func receiveChapters(_ list: [ChapterItem]) {
+        guard serverAudioTracks == nil || !list.isEmpty, chapters != list else { return }
+        chapters = list
+    }
+
     func jumpToChapter(_ index: Int) {
+        // mpv does not know the chapters of a converted video: a jump to their time instead.
+        if serverAudioTracks != nil {
+            if let chapter = chapters.first(where: { $0.index == index }) { seek(absolute: chapter.timeSeconds) }
+            return
+        }
         if let chapter = chapters.first(where: { $0.index == index }) {
             pendingSeekTarget = chapter.timeSeconds
             pendingSeekDeadline = Date().addingTimeInterval(4)
@@ -461,6 +516,7 @@ final class PlayerController {
         pendingSeekTarget = nil
         appliedTrackMemory = false
         initialTrackChoice = nil
+        serverAudioTracks = nil
         videoCodec = ""
         audioCodec = ""
         audioCodecName = ""

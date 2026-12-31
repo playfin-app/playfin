@@ -149,12 +149,25 @@ final class DownloadsModel {
 
     // MARK: Actions
 
-    func download(_ items: [Movie]) {
+    /// `version`: the file chosen on the page of the item. Without one, the last file chosen for it, if any.
+    func download(_ items: [Movie], version: String? = nil) {
         guard let manager, !items.isEmpty else { return }
+        let choices = items.map { (item: $0, version: version ?? VersionMemory.load(itemId: $0.id)) }
         Task {
-            _ = try? await manager.enqueue(items: items)
+            _ = try? await manager.enqueue(items: choices.filter { $0.version == nil }.map(\.item))
+            for case (let item, let version?) in choices {
+                _ = try? await manager.enqueueVersion(item: item, sourceId: version)
+            }
             refresh()
         }
+    }
+
+    /// File downloaded for an item (nil: its own one).
+    func chosenVersion(of itemId: String) -> String? { manager?.chosenSource(itemId: itemId) }
+
+    /// Is this file of the item the downloaded one? An item's own file has the identifier of the item.
+    func isDownloaded(version: String?, of itemId: String) -> Bool {
+        downloadedIds.contains(itemId) && version == (chosenVersion(of: itemId) ?? itemId)
     }
 
     func downloadSeries(_ seriesId: String, seasonId: String? = nil) {

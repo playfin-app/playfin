@@ -25,13 +25,6 @@ extension AppModel {
         if !shown.isEmpty { changedItems.merge(shown, uniquingKeysWith: { _, new in new }) }
     }
 
-    func mediaInfo(for itemId: String) async -> MediaInfo? {
-        if let cached = mediaInfoCache[itemId] { return cached }
-        guard let client, let info = try? await client.mediaInfo(itemId: itemId) else { return nil }
-        mediaInfoCache[itemId] = info
-        return info
-    }
-
     /// Everything a person appears in (actor, director), for the person page.
     func itemsWithPerson(_ personId: String) async throws -> [Movie] {
         guard let client else { return [] }
@@ -242,7 +235,8 @@ extension AppModel {
     /// Asks for an album/child cover, once, for any artist or non-series container missing a primary image.
     /// The search does not belong to the card: a quick scroll cancelled it, and the cover then never came.
     func requestFallbackArtwork(for item: Movie) {
-        guard item.imageTag(.primary) == nil,
+        // A playlist puts its own covers together (`PlaylistArtwork`).
+        guard !item.isPlaylist, item.imageTag(.primary) == nil,
               item.isMusicArtist || (item.isContainer && !item.isSeries),
               fallbackArtwork[item.id] == nil,
               client != nil, !isServerUnreachable,

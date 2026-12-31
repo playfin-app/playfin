@@ -288,7 +288,7 @@ enum LibraryFilterProfile: Equatable {
 
     static func resolve(collectionType: String?, name: String? = nil, items: [Movie] = []) -> Self {
         switch collectionType?.lowercased() {
-        case "music", "musicvideos":
+        case "music", "musicvideos", "playlists":
             return .music
         case "audiobooks":
             return .audiobooks

@@ -29,6 +29,11 @@ struct PlayerControlsOverlay: View {
     var headerLeadingInset: CGFloat = 0
     /// Intro, credits… spotted by the server: shown on the seek bar.
     var segments: [MediaSegment] = []
+    /// Pictures shown above the seek bar.
+    var trickplay: TrickplayPreview?
+    /// Quality of the stream (nil: no choice, the file is on this Mac or it is music).
+    var quality: StreamingQuality?
+    var onSelectQuality: (StreamingQuality) -> Void = { _ in }
     @Binding var isOverlayHovered: Bool
     @Binding var barHeight: CGFloat
     /// A window (tracks, options) is open: the controls do not hide.
@@ -133,7 +138,7 @@ struct PlayerControlsOverlay: View {
             // Seek bar with elapsed and remaining time
             HStack(spacing: 14) {
                 timeLabel(formatPlayerTime(controller.displayedTime), minWidth: 58, alignment: .leading)
-                PlayerScrubber(controller: controller, segments: segments)
+                PlayerScrubber(controller: controller, segments: segments, trickplay: trickplay)
                 timeLabel("-" + formatPlayerTime(max(0, controller.duration - controller.displayedTime)),
                           minWidth: 66, alignment: .trailing)
             }
@@ -260,7 +265,10 @@ struct PlayerControlsOverlay: View {
                 }
             }
             PlayerDockPopoverButton(systemImage: "ellipsis", help: "Options", kind: .options, openPopover: $openPopover) {
-                OptionsPopover(controller: controller, isAudio: movie.isAudio, close: { openPopover = nil })
+                OptionsPopover(controller: controller, isAudio: movie.isAudio, quality: quality, onSelectQuality: { value in
+                    openPopover = nil
+                    onSelectQuality(value)
+                }, close: { openPopover = nil })
             }
         }
     }
@@ -428,12 +436,65 @@ struct PlayerIconButton: View {
 
 // MARK: - Playback bar
 
-/// Seek bar: fixed height (nothing moves on hover), time bubble under the mouse, already-loaded area,
+/// What the seek bar previews: another instant, or the first pictures of the video, ask for a sheet.
+private struct PreviewedInstant: Equatable {
+    let seconds: Double?
+    let info: TrickplayInfo?
+}
+
+/// Places the bubble just above the seek bar, centred on the mouse but kept inside the bar (it is wide with a picture or
+/// a chapter name).
+struct ScrubberBubbleLayout: Layout {
+    let x: CGFloat
+    static let gap: CGFloat = 6
+
+    static func leading(x: CGFloat, bubbleWidth: CGFloat, barWidth: CGFloat) -> CGFloat {
+        min(max(x - bubbleWidth / 2, 0), max(barWidth - bubbleWidth, 0))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions()
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for subview in subviews {
+            let width = subview.sizeThatFits(.unspecified).width
+            let leading = Self.leading(x: x, bubbleWidth: width, barWidth: bounds.width)
+            subview.place(at: CGPoint(x: bounds.minX + leading, y: bounds.minY - Self.gap), anchor: .bottomLeading, proposal: .unspecified)
+        }
+    }
+}
+
+/// Picture of the instant under the mouse. Its place is kept while it loads: the bubble does not jump.
+private struct ScrubberThumbnail: View {
+    let image: CGImage?
+    let size: CGSize
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.72)
+            if let image {
+                Image(decorative: image, scale: 1)
+                    .resizable()
+                    .interpolation(.high)
+            }
+        }
+        .frame(width: size.width, height: size.height)
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.white.opacity(0.28), lineWidth: 0.9))
+        .shadow(color: .black.opacity(0.45), radius: 12, y: 4)
+    }
+}
+
+/// Seek bar: fixed height (nothing moves on hover), picture and time under the mouse, already-loaded area,
 /// and the chosen position stays displayed while mpv reaches the target (no visual step back).
 struct PlayerScrubber: View {
     @Bindable var controller: PlayerController
     var segments: [MediaSegment] = []
-    @State private var hoverX: CGFloat?
+    /// Nil in the small window: no room for a picture.
+    var trickplay: TrickplayPreview?
+    /// Not private: a rendering test puts the mouse on the bar.
+    @State var hoverX: CGFloat?
     @State private var dragFraction: Double?
 
     private let trackHeight: CGFloat = 3.5
@@ -479,26 +540,37 @@ struct PlayerScrubber: View {
                 if let bubbleX = dragFraction.map({ $0 * width }) ?? hoverX, controller.duration > 0 {
                     let seconds = min(max(bubbleX / width, 0), 1) * controller.duration
                     let name = ScrubberMarks.label(at: seconds, chapters: controller.chapters, segments: segments)
-                    Text(name.map { "\($0) · \(formatPlayerTime(seconds))" } ?? formatPlayerTime(seconds))
-                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 3)
-                        .background(GlassCapsule())
-                        .fixedSize()
-                        .alignmentGuide(.leading) { d in
-                            // Centred on the mouse, kept inside the bar (the text is longer with a chapter name).
-                            -min(max(bubbleX - d.width / 2, 0), max(width - d.width, 0))
+                    ScrubberBubbleLayout(x: bubbleX) {
+                        VStack(spacing: 6) {
+                            if let trickplay, let size = trickplay.displaySize {
+                                ScrubberThumbnail(image: trickplay.thumbnail(at: seconds), size: size)
+                            }
+                            Text(name.map { "\($0) · \(formatPlayerTime(seconds))" } ?? formatPlayerTime(seconds))
+                                .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 3)
+                                .background(GlassCapsule())
                         }
-                        .offset(y: -26)
-                        .allowsHitTesting(false)
-                        .transaction { $0.animation = nil }
+                    }
+                    .allowsHitTesting(false)
+                    .transaction { $0.animation = nil }
                 }
+            }
+            // Follows the position and not the mouse events: the picture also comes when the server answers, or when the
+            // duration is known, with the mouse already there and still.
+            .onChange(of: PreviewedInstant(
+                seconds: (dragFraction ?? hoverX.map { $0 / width }).map { $0 * controller.duration }, info: trickplay?.info
+            ), initial: true) { _, instant in
+                if let seconds = instant.seconds { trickplay?.request(at: seconds) } else { trickplay?.hoverEnded() }
             }
             .onContinuousHover(coordinateSpace: .local) { phase in
                 switch phase {
-                case .active(let point): hoverX = min(max(point.x, 0), width)
-                case .ended: hoverX = nil
+                case .active(let point):
+                    hoverX = min(max(point.x, 0), width)
+                case .ended:
+                    hoverX = nil
                 }
             }
             .gesture(
@@ -959,6 +1031,9 @@ struct QueuePopover: View {
 struct OptionsPopover: View {
     @Bindable var controller: PlayerController
     var isAudio = false
+    /// Nil: no choice of quality.
+    var quality: StreamingQuality?
+    var onSelectQuality: (StreamingQuality) -> Void = { _ in }
     let close: () -> Void
 
     private static let aspectOptions: [(label: String, value: String)] = [
@@ -993,6 +1068,22 @@ struct OptionsPopover: View {
                             }
                         }
                     )
+                }
+            }
+            if !isAudio, let quality {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Quality")
+                        .font(.headline)
+                        .foregroundStyle(.white)
+                    PopoverSegmentedBar(
+                        options: StreamingQuality.allCases.map { ($0.label, $0) },
+                        selection: quality,
+                        onSelect: onSelectQuality
+                    )
+                    Text(quality.explanation)
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.62))
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             if !isAudio && !controller.chapters.isEmpty {

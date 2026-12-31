@@ -10,6 +10,20 @@ struct Playback {
     let subtitles: [ExternalSubtitle]
     /// Tracks chosen on the detail page before playback (`nil`: the player chooses automatically).
     var initialTracks: TrackPreference?
+    /// File played, for an item that has several (`nil`: the default one).
+    var versionId: String?
+    /// Stream converted by the server (`nil`: the file as it is).
+    var conversion: Conversion?
+
+    /// What the reports tell the server: it keeps one position per file, and a conversion alive as long as it is watched.
+    var target: PlaybackTarget {
+        PlaybackTarget(
+            itemId: movie.id, sourceId: versionId, sessionId: conversion?.sessionId, method: conversion?.method ?? .directPlay
+        )
+    }
+
+    /// Played from the server (and not from a downloaded file).
+    var isStreamed: Bool { url.hasPrefix("http") }
 }
 
 /// Playback: starting, next episode, progress reports to the server.
@@ -20,10 +34,16 @@ extension AppModel {
     /// Universal playback: works for any item (movie, episode, audiobook, series, season,
     /// folder, author, album…). A directly playable item starts at once; otherwise we look for what to
     /// play inside (in progress, otherwise first unwatched, otherwise the first). All screens go through here.
-    func play(_ item: Movie, fromStart: Bool = false, startSeconds: Double? = nil, tracks: TrackPreference? = nil) {
+    /// `version`: the file chosen on the page of the item, if it has several. `queue`: the videos of the list it is played
+    /// from (see `playList`).
+    func play(
+        _ item: Movie, fromStart: Bool = false, startSeconds: Double? = nil, tracks: TrackPreference? = nil, version: String? = nil,
+        queue: [Movie] = []
+    ) {
         // A downloaded item is always played from disk, whether the server is reachable or not.
         if downloads.localFile(for: item.id) != nil {
-            startPlayback(item, fromStart: fromStart, startSeconds: startSeconds, tracks: tracks)
+            videoQueue = queue
+            startPlayback(item, fromStart: fromStart, startSeconds: startSeconds, tracks: tracks, version: version)
             return
         }
         if isServerUnreachable {
@@ -31,14 +51,23 @@ extension AppModel {
             return
         }
         if item.isDirectlyPlayable {
-            startPlayback(item, fromStart: fromStart, startSeconds: startSeconds, tracks: tracks)
+            videoQueue = queue
+            startPlayback(item, fromStart: fromStart, startSeconds: startSeconds, tracks: tracks, version: version)
             return
         }
         guard !isResolvingPlayback else { return }
         isResolvingPlayback = true
         Task {
             defer { isResolvingPlayback = false }
+            if item.isPlaylist {
+                // In its order, and one after the other: from the item in progress, otherwise the first unwatched.
+                let items = (await playlistEntries(of: item.id) ?? []).map(\.item)
+                let next = PlaybackChooser.next(from: items.filter { !$0.isAudio }) ?? items.first
+                playList(items, startingAt: items.firstIndex { $0.id == next?.id } ?? 0)
+                return
+            }
             if let target = await resolvePlayable(item) {
+                videoQueue = []
                 startPlayback(target, fromStart: fromStart, startSeconds: startSeconds, tracks: tracks)
             } else {
                 offlineAlertMessage = "Nothing to play in \"\(item.name)\"."
@@ -46,9 +75,9 @@ extension AppModel {
         }
     }
 
-    /// Natural end of a video: the next episode starts when auto-play is on.
+    /// Natural end of a video: the next episode, or the next video of the list, starts when auto-play is on.
     func playbackFinished() {
-        guard settings.values.autoPlayNext, playback?.movie.itemType == "Episode" else { return }
+        guard goesOnAutomatically else { return }
         playUpNext()
     }
 
@@ -123,6 +152,14 @@ extension AppModel {
     private func prepareUpNext(after movie: Movie) {
         upNext = nil
         previousEpisode = nil
+        // From a list: its order, not the one of the series.
+        if videoQueue.contains(where: { $0.id == movie.id }) {
+            let queue = isServerUnreachable
+                ? videoQueue.filter { $0.id == movie.id || downloads.localFile(for: $0.id) != nil } : videoQueue
+            upNext = PlaybackChooser.episode(after: movie.id, in: queue)
+            previousEpisode = PlaybackChooser.episode(before: movie.id, in: queue)
+            return
+        }
         guard movie.itemType == "Episode", let seriesId = movie.seriesId, !seriesId.isEmpty else { return }
         let offline = downloads.downloadedItems()
             .filter { $0.seriesId == seriesId }
@@ -163,58 +200,88 @@ extension AppModel {
         _ movie: Movie,
         fromStart: Bool,
         startSeconds: Double? = nil,
-        tracks: TrackPreference? = nil
+        tracks: TrackPreference? = nil,
+        version: String? = nil
     ) {
         if movie.isAudio {
             startMusicPlayback(movie, fromStart: fromStart, startSeconds: startSeconds)
             return
         }
+        cancelStreamRequest()
         // Stop background audio before starting video so sound never overlaps.
         if musicPlayback != nil { stopMusic() }
-        defer { prepareUpNext(after: movie) }
         // The list it was clicked in may hold an older position than the one reached offline.
         let resolvedStart = startSeconds ?? (fromStart ? 0.0 : downloads.withPendingPosition(movie).resumeSeconds)
-        if let path = downloads.localFile(for: movie.id) {
+        // The position does not depend on the file: the server gives the one of the file watched last.
+        let versionId = playedVersion(of: movie.id, chosen: version)
+        // Another file than the downloaded one was asked for: it is streamed, unless the server is unreachable.
+        let wantsLocalFile = version == nil || isServerUnreachable || downloads.isDownloaded(version: version, of: movie.id)
+        if wantsLocalFile, let path = downloads.localFile(for: movie.id) {
             // Playing the downloaded file: no network, subtitles saved alongside.
-            pendingSubtitles = []
-            playbackSegments = []
-            playback = Playback(
+            start(Playback(
                 movie: movie, url: path, httpHeader: "",
                 startSeconds: resolvedStart, subtitles: downloads.localSubtitles(for: movie.id),
-                initialTracks: tracks
-            )
-            if let client, !isServerUnreachable {
-                Task {
-                    let segments = await client.mediaSegments(itemId: movie.id)
-                    if self.playback?.movie.id == movie.id { self.playbackSegments = segments }
-                }
-            }
+                initialTracks: tracks, versionId: downloads.chosenVersion(of: movie.id)
+            ), isNewItem: true)
             return
         }
-        guard let client, let header = try? client.playbackHeader() else { return }
-
-        pendingSubtitles = []
-        playback = Playback(
+        guard let client, let header = try? client.playbackHeader() else {
+            prepareUpNext(after: movie)
+            return
+        }
+        start(Playback(
             movie: movie,
-            url: client.streamUrl(itemId: movie.id),
+            url: client.streamUrl(itemId: movie.id, sourceId: versionId),
             httpHeader: header,
             startSeconds: resolvedStart,
             subtitles: [],
-            initialTracks: tracks
-        )
+            initialTracks: tracks,
+            versionId: versionId
+        ), isNewItem: true)
+    }
 
-        playbackSegments = []
-        Task {
-            let segments = await client.mediaSegments(itemId: movie.id)
-            if self.playback?.movie.id == movie.id { self.playbackSegments = segments }
+    /// Gives a playback to the player. `isNewItem` false: the same video in another form (quality, conversion), from
+    /// where it was.
+    func start(_ next: Playback, isNewItem: Bool) {
+        pendingSubtitles = []
+        if isNewItem {
+            playbackSegments = []
+            // A quality is chosen for one video: kept, it was easily forgotten and spoiled the following ones.
+            streamingQuality = .original
         }
-
-        // Fetches the subtitles in the background without blocking the video opening
+        playback = next
+        if isNewItem {
+            loadPlaybackExtras(of: next.movie)
+            prepareUpNext(after: next.movie)
+        }
+        // Fetches the subtitles in the background without blocking the video opening. Those of a downloaded file are
+        // saved with it, those of a conversion came with its address.
+        guard next.isStreamed, next.conversion == nil, let client else { return }
         Task {
-            let subs = (try? await client.externalSubtitles(itemId: movie.id)) ?? []
-            if self.playback?.movie.id == movie.id, !subs.isEmpty {
+            let subs = (try? await client.externalSubtitles(itemId: next.movie.id, sourceId: next.versionId)) ?? []
+            if self.playback?.url == next.url, !subs.isEmpty {
                 self.pendingSubtitles = subs
             }
+        }
+    }
+
+    /// What the server knows besides the video: intro and credits, pictures of the seek bar. The video opens without
+    /// waiting for them, and plays the same without them.
+    private func loadPlaybackExtras(of movie: Movie) {
+        trickplay.reset()
+        guard let client, !isServerUnreachable else { return }
+        // A version has its own intro, credits and pictures: an extended cut is not cut at the same times.
+        let versionId = playback?.versionId
+        Task {
+            let segments = await client.mediaSegments(itemId: versionId ?? movie.id)
+            if self.playback?.movie.id == movie.id { self.playbackSegments = segments }
+        }
+        // Read before a possible failure: it tells whether the format is the problem (see `recover`).
+        if playback?.isStreamed == true { Task { _ = await mediaVersions(for: movie.id) } }
+        Task {
+            guard let info = await client.trickplay(itemId: movie.id, sourceId: versionId),
+                  self.playback?.movie.id == movie.id else { return }
+            trickplay.start(info) { info, sheet in try? await client.trickplaySheet(info: info, sheet: sheet) }
         }
     }
 
@@ -247,23 +314,23 @@ extension AppModel {
         )
     }
 
-    func reportStart(_ movie: Movie, seconds: Double) {
-        report(movie, kind: "start", ticks: ticks(seconds)) { client, ticks in
-            try await client.reportPlaybackStart(itemId: movie.id, positionTicks: ticks)
+    func reportStart(_ playback: Playback, seconds: Double) {
+        report(playback.movie, kind: "start", ticks: ticks(seconds)) { client, ticks in
+            try await client.reportPlaybackStart(target: playback.target, positionTicks: ticks)
         }
     }
 
-    func reportProgress(_ movie: Movie, seconds: Double, isPaused: Bool) {
-        report(movie, kind: "progress", ticks: ticks(seconds)) { client, ticks in
-            try await client.reportPlaybackProgress(itemId: movie.id, positionTicks: ticks, isPaused: isPaused)
+    func reportProgress(_ playback: Playback, seconds: Double, isPaused: Bool) {
+        report(playback.movie, kind: "progress", ticks: ticks(seconds)) { client, ticks in
+            try await client.reportPlaybackProgress(target: playback.target, positionTicks: ticks, isPaused: isPaused)
         }
     }
 
-    func reportStopped(_ movie: Movie, seconds: Double) {
-        report(movie, kind: "stopped", ticks: ticks(seconds)) { client, ticks in
-            try await client.reportPlaybackStopped(itemId: movie.id, positionTicks: ticks)
+    func reportStopped(_ playback: Playback, seconds: Double) {
+        report(playback.movie, kind: "stopped", ticks: ticks(seconds)) { client, ticks in
+            try await client.reportPlaybackStopped(target: playback.target, positionTicks: ticks)
         }
-        deleteDownloadIfWatched(movie, seconds: seconds)
+        deleteDownloadIfWatched(playback.movie, seconds: seconds)
     }
 
     /// Sends a report to the server. Offline, or if the server cannot take it, it is kept and sent later; the app

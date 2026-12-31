@@ -1,0 +1,155 @@
+import AppKit
+import os
+import SwiftUI
+import XCTest
+@testable import Playfin
+
+/// Trailers, bonuses and similar titles of the detail pages.
+final class RelatedContentTests: AppTestCase {
+    private func extra(_ id: String, _ kind: String) -> ItemExtra {
+        ItemExtra(item: makeItem(id: id, type: kind == "Trailer" ? "Trailer" : "Video"), kind: kind)
+    }
+
+    func testATrailerOfTheServerComesBeforeAWebsite() {
+        let link = TrailerLink(url: "https://example.com/t", name: nil)
+        let both = RelatedContent(extras: ItemExtras(trailers: [extra("t1", "Trailer")], trailerLinks: [link], features: []), similar: [])
+        XCTAssertEqual(both.trailer, .item(makeItem(id: "t1", type: "Trailer")))
+        XCTAssertTrue(both.extras.isEmpty, "the only trailer is already the button")
+
+        let web = RelatedContent(extras: ItemExtras(trailers: [], trailerLinks: [link], features: []), similar: [])
+        XCTAssertEqual(web.trailer, URL(string: "https://example.com/t").map { .link($0) })
+        XCTAssertNil(RelatedContent(extras: ItemExtras(trailers: [], trailerLinks: [], features: []), similar: []).trailer)
+    }
+
+    func testOtherTrailersShowWithTheBonuses() {
+        let content = RelatedContent(
+            extras: ItemExtras(trailers: [extra("t1", "Trailer"), extra("t2", "Trailer")], trailerLinks: [], features: [extra("s1", "Scene")]),
+            similar: []
+        )
+        XCTAssertEqual(content.extras.map(\.item.id), ["t1", "t2", "s1"])
+    }
+
+    func testBonusNames() {
+        XCTAssertEqual(ExtraKind.label("DeletedScene"), "Deleted scene")
+        XCTAssertNil(ExtraKind.label("Sample"))
+        XCTAssertNil(ExtraKind.label(nil))
+    }
+
+    @MainActor
+    private func model(answering handler: @escaping @Sendable (String) -> (Int, String)) async throws -> (AppModel, MockHttpServer, URL) {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("jn-related-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        let server = try await MockHttpServer.start(handler: { handler($0.components(separatedBy: "\r\n").first ?? "") })
+        return (makeLibraryModel(server: server, tempDir: tempDir), server, tempDir)
+    }
+
+    @MainActor
+    func testAMoviePageLoadsEverythingOnce() async throws {
+        let lines = OSAllocatedUnfairLock(initialState: [String]())
+        let (model, server, dir) = try await model { line in
+            lines.withLock { $0.append(line) }
+            if line.contains("/Similar") { return (200, #"{"Items":[{"Id":"other","Name":"Other","Type":"Movie"}],"TotalRecordCount":1}"#) }
+            if line.contains("/SpecialFeatures") { return (200, #"[{"Id":"s1","Name":"Bonus","Type":"Video","ExtraType":"Interview"}]"#) }
+            if line.contains("/LocalTrailers") { return (200, #"[{"Id":"t1","Name":"Trailer","Type":"Trailer","ExtraType":"Trailer"}]"#) }
+            return (200, #"{"Items":[{"Id":"film"}]}"#)
+        }
+        defer { server.stop(); try? FileManager.default.removeItem(at: dir) }
+
+        let content = await model.relatedContent(for: makeItem(id: "film", type: "Movie"))
+        XCTAssertEqual(content.similar.map(\.id), ["other"])
+        XCTAssertEqual(content.extras.map(\.item.id), ["s1"])
+        XCTAssertNotNil(model.movie(id: "other"), "its page opens without waiting")
+        let count = lines.withLock { $0.count }
+        _ = await model.relatedContent(for: makeItem(id: "film", type: "Movie"))
+        XCTAssertEqual(lines.withLock { $0.count }, count, "the second opening asks nothing")
+
+        // The trailer plays in the app.
+        guard case .item(let trailer) = content.trailer else { return XCTFail("trailer expected") }
+        model.play(trailer, fromStart: true)
+        XCTAssertTrue(try XCTUnwrap(model.playback).url.contains("/Videos/t1/stream"))
+    }
+
+    @MainActor
+    func testAnEpisodeDoesNotAskForSimilarTitles() async throws {
+        let lines = OSAllocatedUnfairLock(initialState: [String]())
+        let (model, server, dir) = try await model { line in
+            lines.withLock { $0.append(line) }
+            return line.contains("/Items/ep/") ? (200, "[]") : (200, #"{"Items":[]}"#)
+        }
+        defer { server.stop(); try? FileManager.default.removeItem(at: dir) }
+        let content = await model.relatedContent(for: makeItem(id: "ep", type: "Episode"))
+        XCTAssertEqual(content, RelatedContent())
+        XCTAssertFalse(lines.withLock { $0.contains { $0.contains("/Similar") } })
+    }
+
+    /// Offline, or with a server in trouble: the page simply does not show these rows, and tries again later.
+    @MainActor
+    func testAFailureIsNotRemembered() async throws {
+        let failing = OSAllocatedUnfairLock(initialState: true)
+        let (model, server, dir) = try await model { line in
+            if failing.withLock({ $0 }) { return (500, "") }
+            return line.contains("/Similar") ? (200, #"{"Items":[{"Id":"other","Name":"Other"}]}"#)
+                : line.contains("/Items/film/") ? (200, "[]") : (200, #"{"Items":[]}"#)
+        }
+        defer { server.stop(); try? FileManager.default.removeItem(at: dir) }
+        let movie = makeItem(id: "film", type: "Movie")
+        let failed = await model.relatedContent(for: movie)
+        XCTAssertEqual(failed, RelatedContent())
+        failing.withLock { $0 = false }
+        let loaded = await model.relatedContent(for: movie)
+        XCTAssertEqual(loaded.similar.map(\.id), ["other"])
+    }
+
+    /// Library → A → suggestion B → suggestion C: "Back" leads to A, then to the library.
+    func testSuggestionsDoNotPileUp() {
+        let a = OpenedPage(route: .movie("a"))
+        let b = OpenedPage(route: .movie("b"), isSuggestion: true)
+        XCTAssertNil(OpenedPage.replacedPage(in: [a], bySuggestion: true), "the title one started from stays")
+        XCTAssertEqual(OpenedPage.replacedPage(in: [a, b], bySuggestion: true), b.id)
+        XCTAssertNil(OpenedPage.replacedPage(in: [a, b], bySuggestion: false), "an actor opened from a suggestion leads back to it")
+        XCTAssertNil(OpenedPage.replacedPage(in: [a, b, OpenedPage(route: .person(id: "p", name: "P"))], bySuggestion: true))
+        XCTAssertNil(OpenedPage.replacedPage(in: [], bySuggestion: true))
+    }
+
+    /// The same thing in the real main view: how many pages it keeps, and where "Back" leads.
+    @MainActor
+    func testBackFromAnySuggestionLeadsToTheStart() async throws {
+        let (model, server, dir) = try await model { _ in (200, #"{"Items":[],"TotalRecordCount":0}"#) }
+        defer { server.stop(); try? FileManager.default.removeItem(at: dir) }
+        model.remember(["a", "b", "c", "d"].map { makeItem(id: $0, type: "Movie") })
+        model.selectedSection = .favorites
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 640), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: LibraryView().environment(model))
+        window.orderFront(nil)
+        defer { window.close() }
+
+        func pageCount(_ view: NSView?) -> Int {
+            guard let view else { return 0 }
+            return (view is PageHostView ? 1 : 0) + view.subviews.reduce(0) { $0 + pageCount($1) }
+        }
+        func pages(become count: Int) async -> Int {
+            for _ in 0..<300 where pageCount(window.contentView) != count { try? await Task.sleep(nanoseconds: 10_000_000) }
+            return pageCount(window.contentView)
+        }
+        // The first page of the section is one too.
+        let first = await pages(become: 1)
+        XCTAssertEqual(first, 1)
+        model.openPage(.movie("a"))
+        let start = await pages(become: 2)
+        XCTAssertEqual(start, 2)
+        for id in ["b", "c", "d"] {
+            model.openPage(.movie(id), suggestion: true)
+            let during = await pages(become: id == "b" ? 3 : 4) // the replaced page stays under the fade
+            XCTAssertGreaterThanOrEqual(during, 3)
+            let after = await pages(become: 3)
+            XCTAssertEqual(after, 3, "start + one suggestion, not one page per suggestion")
+        }
+        model.requestGoBack()
+        let back = await pages(become: 2)
+        XCTAssertEqual(back, 2, "one click: the title one started from")
+        model.requestGoBack()
+        let root = await pages(become: 1)
+        XCTAssertEqual(root, 1, "a second one: the section")
+    }
+}

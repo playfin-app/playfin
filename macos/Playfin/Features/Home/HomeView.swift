@@ -745,6 +745,7 @@ struct ContinueCard: View {
             }
             Divider()
             WatchedMenuItems(movie: movie)
+            AddToListMenuItem(movie: movie)
             Divider()
             RouteLink("Details", value: Route.movie(movie.id))
         }

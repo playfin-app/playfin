@@ -257,6 +257,8 @@ struct DownloadButton: View {
     @Environment(AppModel.self) private var model
     let item: Movie
     var seasonId: String?
+    /// File chosen on the page, for an item that has several.
+    var versionId: String?
 
     private var downloads: DownloadsModel { model.downloads }
     private var info: DownloadInfo? { downloads.info(for: item.id) }
@@ -309,7 +311,7 @@ struct DownloadButton: View {
             return
         }
         guard isAvailable else { return }
-        if item.isSeries { isAskingSeriesScope = true } else { downloads.download([item]) }
+        if item.isSeries { isAskingSeriesScope = true } else { downloads.download([item], version: versionId) }
     }
 
     private var forbiddenHelp: String {

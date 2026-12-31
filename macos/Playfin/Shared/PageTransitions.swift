@@ -10,6 +10,14 @@ import QuartzCore
 struct OpenedPage: Identifiable, Equatable {
     let id = UUID()
     let route: Route
+    /// Opened from "More like this".
+    var isSuggestion = false
+
+    /// Page that a new one takes the place of: the current one, when both are suggestions.
+    static func replacedPage(in pages: [OpenedPage], bySuggestion: Bool) -> UUID? {
+        guard bySuggestion, let current = pages.last, current.isSuggestion else { return nil }
+        return current.id
+    }
 }
 
 /// The two-finger swipe back. The pages are moved by Core Animation, outside SwiftUI: each page is in its own
@@ -181,15 +189,18 @@ struct PageBackButton: View {
 struct RouteLink<Label: View>: View {
     @Environment(AppModel.self) private var model
     let route: Route
+    /// Link of "More like this": see `AppModel.openPage`.
+    let isSuggestion: Bool
     let label: Label
 
-    init(value: Route, @ViewBuilder label: () -> Label) {
+    init(value: Route, isSuggestion: Bool = false, @ViewBuilder label: () -> Label) {
         route = value
+        self.isSuggestion = isSuggestion
         self.label = label()
     }
 
     var body: some View {
-        Button { model.openPage(route) } label: { label }
+        Button { model.openPage(route, suggestion: isSuggestion) } label: { label }
     }
 }
 

@@ -284,7 +284,7 @@ struct AlbumInlineRow: View {
     }
 }
 
-/// Dedicated album or playlist detail page (when opened directly from Home "Recently added" or Search).
+/// Dedicated album detail page (when opened directly from Home "Recently added" or Search).
 struct MusicAlbumDetailView: View {
     @Environment(AppModel.self) private var model
     let album: Movie
@@ -510,6 +510,7 @@ struct AudioTrackRow: View {
         .onHover { isHovered = $0 }
         .contextMenu {
             Button("Play", systemImage: "play.fill", action: onPlay)
+            AddToListMenuItem(movie: current)
             if current.isDirectlyPlayable, model.downloads.canDownload {
                 if model.downloads.downloadedIds.contains(current.id) {
                     Button("Delete download", systemImage: "trash") { model.downloads.remove(current.id) }

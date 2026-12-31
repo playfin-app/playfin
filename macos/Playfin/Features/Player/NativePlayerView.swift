@@ -11,9 +11,11 @@ struct NativePlayerView: View {
     var onClose: () -> Void
     var onFailure: (String) -> Void = { _ in }
     var onFinished: () -> Void = {}
+    var onUnplayable: ((PlaybackProblem, Double) -> Bool)?
     var skipBackSeconds: UInt32 = 10
     var skipForwardSeconds: UInt32 = 10
     var segments: [MediaSegment] = []
+    var trickplay: TrickplayPreview?
     var initialVolume: UInt32 = 100
     var onVolumeChange: (UInt32) -> Void = { _ in }
     /// "Next episode" card (only when the automatic playback is on: it counts down).
@@ -54,8 +56,14 @@ struct NativePlayerView: View {
                 onStop: onStop,
                 onClose: onClose,
                 onFailure: onFailure,
-                onFinished: onFinished
+                onFinished: onFinished,
+                onUnplayable: onUnplayable
             )
+
+            // 1 bis. The first pictures of a conversion take a few seconds.
+            if model.isConverting || (playback.conversion != nil && !controller.isVideoShown) {
+                ConversionNotice(isCompact: controller.isMiniPlayer)
+            }
 
             // 2. Click area on the video: pause reacts on the first click (without waiting for a possible double click);
             // a double click silently cancels that pause and goes full screen.
@@ -119,6 +127,11 @@ struct NativePlayerView: View {
                 onToggleMiniPlayer: toggleMiniPlayer,
                 episodeNavigation: episodeNavigation,
                 segments: segments,
+                trickplay: trickplay,
+                quality: playback.isStreamed ? model.streamingQuality : nil,
+                onSelectQuality: { quality in
+                    model.changeQuality(quality, of: playback, at: controller.currentTime, tracks: controller.currentTracks)
+                },
                 isOverlayHovered: $isOverlayHovered,
                 barHeight: $barHeight,
                 isPopoverOpen: $isPopoverOpen
@@ -129,7 +142,7 @@ struct NativePlayerView: View {
 
             // 5. Modal window of the playback information
             if controller.showInfoSheet {
-                PlayerInfoSheet(movie: playback.movie, controller: controller)
+                PlayerInfoSheet(movie: playback.movie, controller: controller, conversion: playback.conversion)
                     .transition(Theme.Motion.panelTransition)
             }
             if controller.showSubtitleSettings {
@@ -163,10 +176,16 @@ struct NativePlayerView: View {
         .onChange(of: playback.movie.id) { _, _ in
             controller.resetForNewItem()
             controller.trackMemorySeriesId = playback.movie.itemType == "Episode" ? playback.movie.seriesId : nil
-            controller.initialTrackChoice = playback.initialTracks
+            prepareStream()
             upNextDismissed = false
             nowPlaying.setItem(playback.movie, artworkURL: model.imageURL(playback.movie, .primary, height: 600))
             revealControls()
+        }
+        // Same video, another stream (quality, conversion).
+        .onChange(of: playback.url) { _, _ in prepareStream() }
+        // Another sound track was refused: the menu goes back to the one that is heard.
+        .onChange(of: model.isConverting) { _, isConverting in
+            if !isConverting { controller.serverAudioTracks = playback.conversion?.audioTracks }
         }
         // The episodes around arrive a little after the start (server request).
         .onChange(of: nextEpisode?.id, initial: true) { _, _ in
@@ -192,7 +211,7 @@ struct NativePlayerView: View {
             controller.preferredAudioLanguages = preferredAudioLanguages
             controller.preferredSubtitleLanguages = preferredSubtitleLanguages
             controller.trackMemorySeriesId = playback.movie.itemType == "Episode" ? playback.movie.seriesId : nil
-            controller.initialTrackChoice = playback.initialTracks
+            prepareStream()
             revealControls()
             setupKeyMonitor()
             nowPlaying.start(controller: controller)
@@ -205,12 +224,22 @@ struct NativePlayerView: View {
         }
     }
 
-    /// Previous / next buttons, for an episode only.
+    private func prepareStream() {
+        controller.prepare(for: playback)
+        controller.onSelectServerAudio = { index in
+            model.changeConvertedAudio(to: index, of: playback, at: controller.currentTime, tracks: controller.currentTracks)
+        }
+    }
+
+    /// Previous / next buttons, for an episode or a video played from a list.
     private var episodeNavigation: EpisodeNavigation? {
-        guard playback.movie.itemType == "Episode" else { return nil }
+        let isInList = model.isPlayingVideoQueue
+        guard isInList || playback.movie.itemType == "Episode" else { return nil }
         return EpisodeNavigation(
             hasPrevious: previousEpisode != nil,
             hasNext: nextEpisode != nil,
+            previousHelp: isInList ? "Previous in the list (P)" : "Previous episode (P)",
+            nextHelp: isInList ? "Next in the list (N)" : "Next episode (N)",
             onPrevious: onPlayPrevious,
             onNext: onPlayUpNext
         )
@@ -399,10 +428,28 @@ private struct UpNextOverlay: View {
     }
 }
 
+/// Shown while the server prepares a converted stream.
+struct ConversionNotice: View {
+    var isCompact = false
+
+    var body: some View {
+        VStack(spacing: 12) {
+            ProgressView().controlSize(isCompact ? .small : .regular)
+            if !isCompact {
+                Text("The server is converting this video…").font(.system(size: 13, weight: .medium)).foregroundStyle(.white.opacity(0.82))
+            }
+        }
+        .environment(\.colorScheme, .dark)
+        .allowsHitTesting(false)
+        .transition(.opacity)
+    }
+}
+
 /// Window of technical information about the current playback.
 struct PlayerInfoSheet: View {
     let movie: Movie
     let controller: PlayerController
+    var conversion: Conversion?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -426,7 +473,7 @@ struct PlayerInfoSheet: View {
             Divider()
             VStack(alignment: .leading, spacing: 10) {
                 InfoRow(label: "Title", value: movie.displayTitle)
-                InfoRow(label: "Mode", value: "Direct play (raw stream, no conversion)")
+                InfoRow(label: "Mode", value: Conversion.modeText(conversion))
                 if movie.isAudio {
                     audioDetailRows
                 } else {
@@ -632,7 +679,7 @@ struct UpNextCard: View {
             .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.small))
 
             VStack(alignment: .leading, spacing: 6) {
-                Text("Next episode\(secondsLeft > 0 ? " in \(secondsLeft) s" : "")")
+                Text("\(episode.itemType == "Episode" ? "Next episode" : "Up next")\(secondsLeft > 0 ? " in \(secondsLeft) s" : "")")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(Theme.Colors.textSecondary)
                 Text(episode.episodeSubtitle ?? episode.name)

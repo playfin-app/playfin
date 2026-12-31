@@ -167,6 +167,7 @@ struct FolderDetailView: View {
             }
         }
         .task(id: folder.id) { await reloadChildren() }
+        .task(id: folder.id) { if folder.isCollection { await model.loadListRights() } }
     }
 
     private var folderBody: some View {
@@ -229,6 +230,27 @@ struct FolderDetailView: View {
 
     private var genericPosterGrid: some View {
         PosterGrid(items: children, columnRange: (150, 190))
+            .environment(\.removeFromCollection, removal)
+    }
+
+    /// What the cards offer when this is a collection that the account may change.
+    private var removal: (@MainActor @Sendable (Movie) -> Void)? {
+        guard current.isCollection, model.listRights?.collections == true else { return nil }
+        return { movie in remove(movie) }
+    }
+
+    /// The film leaves the collection, not the server.
+    private func remove(_ movie: Movie) {
+        let before = children
+        children.removeAll { $0.id == movie.id }
+        Task {
+            let failure = await model.changeList(.collection) {
+                try await $0.removeFromCollection(collectionId: folder.id, itemIds: [movie.id])
+            }
+            guard let failure else { return }
+            children = before
+            model.offlineAlertMessage = failure
+        }
     }
 
     @ViewBuilder

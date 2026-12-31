@@ -45,6 +45,8 @@ final class AppModel {
     private(set) var goBackRequests = 0
     /// Page asked by a link (`RouteLink`): the main view opens it in the visible section.
     private(set) var requestedRoute: Route?
+    /// The page asked comes from "More like this" (see `LibraryView.open`).
+    private(set) var isRequestedFromSuggestion = false
     private(set) var openRequests = 0
     var selectedGenreFilter: String? = nil
     var client: JellyfinClient?
@@ -107,14 +109,42 @@ final class AppModel {
     let settings = SettingsModel()
     /// Downloads of the open profile (see `DownloadsModel`).
     let downloads = DownloadsModel()
-    var playback: Playback?
+    var playback: Playback? {
+        didSet {
+            if playback == nil {
+                trickplay.reset()
+                cancelStreamRequest()
+            }
+            if let old = oldValue?.conversion, old.sessionId != playback?.conversion?.sessionId { endConversion(old) }
+        }
+    }
+    /// Quality chosen in the player, for the current video only.
+    var streamingQuality: StreamingQuality = .original
+    /// True while the server is asked for a converted stream (see `AppModel+Conversion`).
+    var isConverting = false
+    @ObservationIgnored var conversionTask: Task<Void, Never>?
     var pendingSubtitles: [ExternalSubtitle] = []
     /// Passages spotted by the server (intro, credits) of the current playback.
     var playbackSegments: [MediaSegment] = []
+    /// Pictures shown above the seek bar of the current playback.
+    let trickplay = TrickplayPreview()
     /// Episode that follows the one playing ("Next episode" card and automatic playback).
     var upNext: Movie?
     /// Episode before the one playing (button and P key of the player).
     var previousEpisode: Movie?
+    /// Videos of the list being played, in order (empty: a video played on its own). `upNext` and `previousEpisode` are
+    /// then taken from it.
+    @ObservationIgnored var videoQueue: [Movie] = []
+    /// Item to add to a playlist or a collection: the window to choose it is open.
+    var addToListRequest: AddToListRequest?
+    /// Incremented after each change of a playlist or a collection: a playlist page reads its content again.
+    var listsRevision = 0
+    /// What this account may change on the server. Nil until asked (see `loadListRights`).
+    var listRights: ListRights?
+    /// Covers shown in the picture of each playlist (see `PlaylistPicture`).
+    var playlistCovers: [String: [URL]] = [:]
+    /// Photos kept on this Mac, already looked for on the disk.
+    @ObservationIgnored var playlistPhotos: [String: CachedPhoto] = [:]
     /// Active music track (`Audio`): plays inline with the bottom mini bar without leaving the current page.
     var musicPlayback: Playback?
     /// True when the bottom music mini bar is expanded into the full music player view.
@@ -198,8 +228,11 @@ final class AppModel {
     /// Server names obtained at validation, by server identifier (to name the profile created afterwards).
     var validatedServerNames: [String: String] = [:]
 
-    /// File descriptions already read (one request per item and per session).
-    @ObservationIgnored var mediaInfoCache: [String: MediaInfo] = [:]
+    /// Files of the items already read (one request per item and per session, see `VersionChoice`).
+    @ObservationIgnored var mediaVersionsCache: [String: [MediaVersion]] = [:]
+
+    /// Trailers, bonuses and similar titles already read (see `RelatedContent`).
+    @ObservationIgnored var relatedCache: [String: RelatedContent] = [:]
 
     /// Fallback album/child artwork for artists or folders that have no primary image of their own.
     struct FallbackArtwork: Equatable {
@@ -231,6 +264,12 @@ final class AppModel {
 
     func movie(id: String) -> Movie? { known[id] }
 
+    func cancelStreamRequest() {
+        conversionTask?.cancel()
+        conversionTask = nil
+        isConverting = false
+    }
+
     /// Shows the first page of a section (sidebar click, menu shortcut), even if it is already selected.
     func showSection(_ section: SidebarSection) {
         selectedSection = section
@@ -241,8 +280,10 @@ final class AppModel {
         goBackRequests &+= 1
     }
 
-    func openPage(_ route: Route) {
+    /// `suggestion`: opened from "More like this". Going from one suggestion to the next replaces the page.
+    func openPage(_ route: Route, suggestion: Bool = false) {
         requestedRoute = route
+        isRequestedFromSuggestion = suggestion
         openRequests &+= 1
     }
 

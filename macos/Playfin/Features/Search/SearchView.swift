@@ -13,7 +13,8 @@ enum SearchGrouping {
         let groups: [(title: String, types: [String])] = [
             ("Movies", ["Movie"]), ("Series", ["Series"]), ("Episodes", ["Episode"]),
             ("Audiobooks", ["AudioBook"]), ("Books", ["Book"]),
-            ("Music", ["Audio", "MusicAlbum", "MusicArtist"]), ("Collections", ["BoxSet"])
+            ("Music", ["Audio", "MusicAlbum", "MusicArtist"]), ("Collections", ["BoxSet"]),
+            ("Playlists", ["Playlist"])
         ]
         var used = Set<String>()
         var result: [SearchSection] = []

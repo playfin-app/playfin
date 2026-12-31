@@ -14,6 +14,8 @@ struct MPVPlayerView: NSViewRepresentable {
     var onClose: () -> Void
     var onFailure: (String) -> Void = { _ in }
     var onFinished: () -> Void = {}
+    /// The video cannot be played as it is. True: another stream is on its way, the player waits for it.
+    var onUnplayable: ((PlaybackProblem, Double) -> Bool)?
 
     func makeNSView(context: Context) -> MPVNSView {
         let view = MPVNSView()
@@ -51,6 +53,7 @@ struct MPVPlayerView: NSViewRepresentable {
         view.onClose = onClose
         view.onFailure = onFailure
         view.onFinished = onFinished
+        view.onUnplayable = onUnplayable
     }
 
     static func dismantleNSView(_ nsView: MPVNSView, coordinator: ()) {
@@ -84,6 +87,7 @@ final class MPVNSView: NSView {
     var onClose: (() -> Void)?
     var onFailure: ((String) -> Void)?
     var onFinished: (() -> Void)?
+    var onUnplayable: ((PlaybackProblem, Double) -> Bool)?
 
     private final class WakeupContext {
         weak var view: MPVNSView?
@@ -460,7 +464,7 @@ final class MPVNSView: NSView {
             cacheDuration: snapshot.cacheDuration,
             hwdecCurrent: snapshot.hwdec
         )
-        if let chapters = snapshot.chapters, controller.chapters != chapters { controller.chapters = chapters }
+        if let chapters = snapshot.chapters { controller.receiveChapters(chapters) }
     }
 
     // MARK: - HDR and display
@@ -503,6 +507,7 @@ final class MPVNSView: NSView {
     /// Explicit animation: the implicit ones of a view's own layer are turned off by AppKit.
     private func setVideoVisible(_ visible: Bool) {
         isVideoShown = visible
+        controller?.isVideoShown = visible
         let fade = CABasicAnimation(keyPath: "opacity")
         fade.fromValue = mpvLayer.presentation()?.opacity ?? mpvLayer.opacity
         fade.toValue = visible ? 1 : 0
@@ -528,18 +533,25 @@ final class MPVNSView: NSView {
                 handlePropertyChange(event)
             case MPV_EVENT_PLAYBACK_RESTART:
                 // Playback really started (first frame ready, at the resume position): the picture fades in.
-                if !isVideoShown { setVideoVisible(true) }
+                if !isVideoShown {
+                    if let problem = missingTrack(), onUnplayable?(problem, lastKnownPosition) == true {
+                        abandonFile()
+                        break
+                    }
+                    setVideoVisible(true)
+                }
                 updatePlaybackState()
                 reportProgressNow() // end of a jump in the video
             case MPV_EVENT_END_FILE:
                 if let data = event.data {
                     let endEvent = data.bindMemory(to: mpv_event_end_file.self, capacity: 1).pointee
                     if endEvent.reason == MPV_END_FILE_REASON_ERROR {
-                        // No transcoding in this version: if direct play is impossible, we say so clearly.
-                        onFailure?(
-                            "This file could not be played: unsupported format or unreachable server. "
-                                + "This version plays files as they are, without converting them."
-                        )
+                        // Never started: the server may have a version that plays. Stopped on the way: a lost connection.
+                        if !isVideoShown, onUnplayable?(.cannotOpen, lastKnownPosition) == true {
+                            abandonFile()
+                            break
+                        }
+                        onFailure?("This file could not be played: unsupported format or unreachable server.")
                         onClose?()
                     } else if endEvent.reason == MPV_END_FILE_REASON_EOF {
                         onFinished?()
@@ -549,6 +561,30 @@ final class MPVNSView: NSView {
                 break
             }
         }
+    }
+
+    /// The file has a picture (or a sound) that mpv could not decode: it then plays the rest without it.
+    private func missingTrack() -> PlaybackProblem? {
+        guard onUnplayable != nil else { return nil }
+        var count: Int64 = 0
+        mpv_get_property(mpv, "track-list/count", MPV_FORMAT_INT64, &count)
+        var types = Set<String>()
+        // A cover is not a picture to wait for.
+        for index in 0..<count where stringProperty("track-list/\(index)/albumart") != "yes" {
+            types.insert(stringProperty("track-list/\(index)/type"))
+        }
+        if types.contains("video"), stringProperty("vid") == "no" { return .noPicture }
+        if types.contains("audio"), stringProperty("aid") == "no" { return .noSound }
+        return nil
+    }
+
+    /// This file will not be played: silent while the next one is on its way, and no stop report for it (it would save
+    /// the position of a video that was never seen).
+    private func abandonFile() {
+        isFileLoaded = false
+        serverProgressTimer?.invalidate()
+        playbackSyncTimer?.invalidate()
+        command(["stop"])
     }
 
     private var didReportFinished = false

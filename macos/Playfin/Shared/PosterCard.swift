@@ -4,6 +4,7 @@ import SwiftUI
 /// glass rim highlight and discreet bottom-right play button on hover.
 struct PosterCard: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.removeFromCollection) private var removeFromCollection
     let movie: Movie
     /// Height requested from the server (chosen by the grid or row depending on the display size).
     var imageHeight: UInt32 = 600
@@ -41,25 +42,33 @@ struct PosterCard: View {
         return "film"
     }
 
+    private var artwork: some View {
+        AsyncArtwork(
+            url: model.imageURL(movie, .primary, height: imageHeight),
+            blurHash: model.blurHash(for: movie),
+            targetBlurHashSize: blurHashSize,
+            contentMode: .fill
+        ) {
+            Theme.Colors.surface.overlay(
+                Image(systemName: placeholderSymbol)
+                    .font(.system(size: 32))
+                    .foregroundStyle(Theme.Colors.textTertiary)
+            )
+        }
+        .artworkAlignment(artworkAlignment)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: Self.captionSpacing) {
             ZStack {
                 Color.clear
                     .aspectRatio(cardRatio, contentMode: .fit)
                     .overlay {
-                        AsyncArtwork(
-                            url: model.imageURL(movie, .primary, height: imageHeight),
-                            blurHash: model.blurHash(for: movie),
-                            targetBlurHashSize: blurHashSize,
-                            contentMode: .fill
-                        ) {
-                            Theme.Colors.surface.overlay(
-                                Image(systemName: placeholderSymbol)
-                                    .font(.system(size: 32))
-                                    .foregroundStyle(Theme.Colors.textTertiary)
-                            )
+                        if movie.isPlaylist {
+                            Theme.Colors.surface.overlay { PlaylistArtwork(playlist: movie) }
+                        } else {
+                            artwork
                         }
-                        .artworkAlignment(artworkAlignment)
                     }
                     .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
                     .overlay(
@@ -124,7 +133,12 @@ struct PosterCard: View {
                 }
             }
             Divider()
-            WatchedMenuItems(movie: movie)
+            // The server has no "watched" state for a list.
+            if !movie.isPlaylist { WatchedMenuItems(movie: movie) }
+            AddToListMenuItem(movie: movie)
+            if let removeFromCollection {
+                Button("Remove from this collection", systemImage: "minus.circle") { removeFromCollection(movie) }
+            }
             if movie.isDirectlyPlayable, model.downloads.canDownload {
                 if model.downloads.downloadedIds.contains(movie.id) {
                     Button("Delete download", systemImage: "trash") { model.downloads.remove(movie.id) }

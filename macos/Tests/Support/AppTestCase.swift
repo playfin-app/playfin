@@ -122,3 +122,19 @@ class AppTestCase: XCTestCase {
         )
     }
 }
+
+/// Reports of an item played from its default file: what most tests need.
+@MainActor
+extension AppModel {
+    private func playback(of movie: Movie) -> Playback {
+        Playback(movie: movie, url: "", httpHeader: "", startSeconds: 0, subtitles: [])
+    }
+
+    func reportStart(_ movie: Movie, seconds: Double) { reportStart(playback(of: movie), seconds: seconds) }
+
+    func reportProgress(_ movie: Movie, seconds: Double, isPaused: Bool) {
+        reportProgress(playback(of: movie), seconds: seconds, isPaused: isPaused)
+    }
+
+    func reportStopped(_ movie: Movie, seconds: Double) { reportStopped(playback(of: movie), seconds: seconds) }
+}

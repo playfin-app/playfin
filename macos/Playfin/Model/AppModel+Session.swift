@@ -412,7 +412,13 @@ extension AppModel {
         stopMusic()
         musicQueue = []
         audioSiblingsByItemId = [:]
-        mediaInfoCache = [:]
+        mediaVersionsCache = [:]
+        relatedCache = [:]
+        videoQueue = []
+        addToListRequest = nil
+        listRights = nil
+        playlistCovers = [:]
+        playlistPhotos = [:]
         settledReports = [:]
         pendingSubtitles = []
         selectedSection = .home

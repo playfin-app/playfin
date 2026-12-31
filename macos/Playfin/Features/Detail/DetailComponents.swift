@@ -415,6 +415,8 @@ struct DetailTrackSelection: Equatable {
 struct DetailTrackButtons: View {
     @Environment(AppModel.self) private var model
     let itemId: String
+    /// File chosen on the page: its tracks are not those of the others.
+    var versionId: String?
     @Binding var selection: DetailTrackSelection
     @State private var info: MediaInfo?
     @State private var openKind: TrackMenu.Kind?
@@ -460,10 +462,12 @@ struct DetailTrackButtons: View {
         }
         // A stack is lined up by its middle: by the circles here (not circles + words), like a single button.
         .alignmentGuide(VerticalAlignment.center) { _ in DetailCircleButton.diameter / 2 }
-        .task(id: itemId) { info = await model.mediaInfo(for: itemId) }
-        // Another item (next episode…) has other tracks: the previous choice no longer applies to it.
-        .onChange(of: itemId) { _, _ in selection = DetailTrackSelection() }
+        .task(id: fileKey) { info = await model.mediaInfo(for: itemId, versionId: versionId) }
+        // Another item (next episode…) or another file has other tracks: the previous choice no longer applies to it.
+        .onChange(of: fileKey) { _, _ in selection = DetailTrackSelection() }
     }
+
+    private var fileKey: [String] { [itemId, versionId ?? ""] }
 
     private func toggle(_ kind: TrackMenu.Kind) { openKind = openKind == kind ? nil : kind }
 
@@ -498,6 +502,8 @@ struct DetailAboutSection: View {
     @Environment(AppModel.self) private var model
     let item: Movie
     var fileItemId: String?
+    /// File chosen on the page, for an item that has several.
+    var versionId: String?
     @State private var info: MediaInfo?
     /// Collapsed at first: a click on the title (or the arrow) unfolds it.
     @State private var isExpanded = false
@@ -518,9 +524,9 @@ struct DetailAboutSection: View {
             }
         }
         // Outside the `if`: the file must be read even when the other columns are empty.
-        .task(id: fileItemId) {
+        .task(id: [fileItemId, versionId]) {
             guard let fileItemId else { return }
-            info = await model.mediaInfo(for: fileItemId)
+            info = await model.mediaInfo(for: fileItemId, versionId: versionId)
         }
     }
 

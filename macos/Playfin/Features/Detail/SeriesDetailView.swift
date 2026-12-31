@@ -9,6 +9,10 @@ struct SeriesDetailView: View {
 
     /// Audio and subtitles chosen before starting playback (for the episode that will be played).
     @State private var trackSelection = DetailTrackSelection()
+    @State private var related = RelatedContent()
+    /// Files of the episode that will be played, and the one chosen on this page.
+    @State private var versions: [MediaVersion] = []
+    @State private var versionId: String?
     @State private var seasonsList: [Movie] = []
     @State private var selectedSeasonId: String? = nil
     @State private var episodesList: [Movie] = []
@@ -93,7 +97,8 @@ struct SeriesDetailView: View {
                 AfterPageChange {
                     CastCrewSection(movie: currentSeries)
                         .padding(.top, 8)
-                    DetailAboutSection(item: currentSeries, fileItemId: nextEpisode?.id)
+                    RelatedSections(content: related)
+                    DetailAboutSection(item: currentSeries, fileItemId: nextEpisode?.id, versionId: versionId)
                 }
 
                 Spacer().frame(height: 60)
@@ -108,6 +113,19 @@ struct SeriesDetailView: View {
             await model.loadDetails(of: series.id)
             await loadSeasons()
         }
+        .task {
+            let content = await model.relatedContent(for: series)
+            withAnimation(Theme.Motion.fade) { related = content }
+        }
+        // Another episode to play has its own files.
+        .task(id: nextEpisode?.id) {
+            versionId = nil
+            versions = []
+            guard let id = nextEpisode?.id else { return }
+            let files = await model.mediaVersions(for: id)
+            guard !Task.isCancelled else { return }
+            withAnimation(Theme.Motion.fade) { versions = files }
+        }
         // `task(id:)` cancels the request of the old season when another one is chosen.
         .task(id: selectedSeasonId) {
             if let id = selectedSeasonId {
@@ -117,7 +135,7 @@ struct SeriesDetailView: View {
         // Space plays the next episode from anywhere on the page.
         .onKeyPress(.space) {
             guard let ep = nextEpisode else { return .ignored }
-            model.play(ep, fromStart: false, tracks: trackSelection.forPlayback)
+            play(ep, fromStart: false)
             return .handled
         }
     }
@@ -161,14 +179,20 @@ struct SeriesDetailView: View {
                 PlayButton(title: nextEp.playButtonTitle) { play(nextEp, fromStart: false) }
                     .keyboardShortcut(.defaultAction) // Return plays
 
+                TrailerButton(trailer: related.trailer)
+
                 if nextEp.resumeSeconds > 0 {
                     DetailCircleButton(systemName: "arrow.counterclockwise", caption: "Restart", help: "Play from the beginning") {
                         play(nextEp, fromStart: true)
                     }
                 }
 
-                DetailTrackButtons(itemId: nextEp.id, selection: $trackSelection)
+                DetailTrackButtons(itemId: nextEp.id, versionId: versionId, selection: $trackSelection)
+            } else {
+                TrailerButton(trailer: related.trailer)
             }
+
+            DownloadButton(item: currentSeries, seasonId: selectedSeasonId)
 
             DetailCircleButton(
                 systemName: currentSeries.isWatched ? "checkmark.circle.fill" : "checkmark",
@@ -186,7 +210,11 @@ struct SeriesDetailView: View {
                 action: toggleFavorite
             )
 
-            DownloadButton(item: currentSeries, seasonId: selectedSeasonId)
+            AddToListButton(item: currentSeries)
+            // Last: it only exists for some episodes, and arrives a moment after the others.
+            if let nextEp = nextEpisode {
+                DetailVersionButton(itemId: nextEp.id, versions: versions, selection: $versionId)
+            }
         }
         .fixedSize()
     }
@@ -276,7 +304,7 @@ struct SeriesDetailView: View {
     }
 
     private func play(_ episode: Movie, fromStart: Bool) {
-        model.play(episode, fromStart: fromStart, tracks: trackSelection.forPlayback)
+        model.play(episode, fromStart: fromStart, tracks: trackSelection.forPlayback, version: versionId)
     }
 
     private func toggleWatched() { Task { await model.toggleWatched(currentSeries) } }
@@ -368,6 +396,7 @@ struct EpisodeRowCard: View {
                 }
             }
             WatchedMenuItems(movie: currentEpisode)
+            AddToListMenuItem(movie: currentEpisode)
             Divider()
             if model.downloads.downloadedIds.contains(currentEpisode.id) {
                 Button("Delete download", systemImage: "trash", role: .destructive) {

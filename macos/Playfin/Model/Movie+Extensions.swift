@@ -242,6 +242,8 @@ extension Movie {
 
     var isSeason: Bool { typeIs(["Season"]) }
 
+    var isMovie: Bool { typeIs(["Movie"]) }
+
     private func typeIs(_ names: [String]) -> Bool {
         guard let itemType else { return false }
         return names.contains { itemType.caseInsensitiveCompare($0) == .orderedSame }
@@ -273,9 +275,20 @@ extension Movie {
         typeIs(["Audio"])
     }
 
-    /// Music album or playlist whose children should stay in track order.
+    /// Music album, whose tracks stay in their order.
     var isMusicAlbum: Bool {
-        typeIs(["MusicAlbum", "Playlist"])
+        typeIs(["MusicAlbum"])
+    }
+
+    /// List made by a user, of videos as well as songs (see `PlaylistDetailView`).
+    var isPlaylist: Bool { typeIs(["Playlist"]) }
+
+    /// Films that belong together (a saga).
+    var isCollection: Bool { typeIs(["BoxSet"]) }
+
+    /// Can it be added to a playlist or a collection? (a series, a season or an album adds what it contains)
+    var canJoinList: Bool {
+        typeIs(["Movie", "Series", "Season", "Episode", "Video", "MusicVideo", "Audio", "MusicAlbum", "MusicArtist", "AudioBook"])
     }
 
     /// Music artist portrait container.
@@ -291,6 +304,7 @@ extension Movie {
     /// Cover aspect ratio: movie poster (2:3), square cover for audio.
     var cardAspectRatio: Double {
         if isSeries || typeIs(["Movie", "Episode", "Video"]) { return 2.0 / 3.0 }
+        if isPlaylist { return 1 } // whatever the photo chosen
         if let ratio = primaryImageAspectRatio, ratio > 0 { return min(max(ratio, 0.5), 1.8) }
         return isAudio || typeIs(["MusicAlbum", "MusicArtist"]) ? 1.0 : 2.0 / 3.0
     }

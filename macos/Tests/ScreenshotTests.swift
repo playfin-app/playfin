@@ -14,15 +14,33 @@ final class ScreenshotTests: XCTestCase {
     }
 
     private func render<V: View>(_ view: V, size: CGSize, name: String, to dir: URL, scheme: ColorScheme = .dark) throws {
+        let window = show(view, size: size, scheme: scheme)
+        // Long enough for what comes just after a page has opened (cast, cards beside the screen).
+        RunLoop.main.run(until: Date().addingTimeInterval(1))
+        try save(window, name: name, to: dir)
+    }
+
+    /// For a screen that asks a (fake) server for its content: the run loop alone does not let its tasks go on.
+    private func renderOnceLoaded<V: View>(_ view: V, size: CGSize, name: String, to dir: URL) async throws {
+        let window = show(view, size: size, scheme: .dark)
+        try await Task.sleep(for: .seconds(1))
+        try save(window, name: name, to: dir)
+    }
+
+    private func show<V: View>(_ view: V, size: CGSize, scheme: ColorScheme) -> NSWindow {
         let host = NSHostingView(rootView: view.environment(\.colorScheme, scheme))
         host.frame = CGRect(origin: .zero, size: size)
         host.appearance = NSAppearance(named: scheme == .light ? .aqua : .darkAqua)
         let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.appearance = host.appearance
+        window.isReleasedWhenClosed = false
         window.contentView = host
         host.layoutSubtreeIfNeeded()
-        // Long enough for what comes just after a page has opened (cast, cards beside the screen).
-        RunLoop.main.run(until: Date().addingTimeInterval(1))
+        return window
+    }
+
+    private func save(_ window: NSWindow, name: String, to dir: URL) throws {
+        let host = try XCTUnwrap(window.contentView)
         guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return XCTFail("rendering impossible") }
         host.cacheDisplay(in: host.bounds, to: rep)
         let png = try XCTUnwrap(rep.representation(using: .png, properties: [:]))
@@ -107,10 +125,10 @@ final class ScreenshotTests: XCTestCase {
         return movie
     }
 
-    private func seedImages(model: AppModel, items: [Movie]) {
+    private func seedImages(model: AppModel, items: [Movie], heights: [UInt32] = [240, 360, 400, 450, 500, 540, 600, 650, 850, 1080, 1440]) {
         for (index, item) in items.enumerated() {
             for (kind, size) in [(ImageKind.primary, CGSize(width: 300, height: 450)), (.backdrop, CGSize(width: 1280, height: 720))] {
-                for height: UInt32 in [240, 360, 400, 450, 500, 540, 600, 650, 850, 1080, 1440] {
+                for height in heights {
                     if let url = model.imageURL(item, kind, height: height) {
                         let title = kind == .primary ? item.displayTitle : ""
                         ImageCache.shared.store(image: demoImage(index, size: size, title: title), forKey: ImageCache.shared.cacheKey(for: url))
@@ -122,6 +140,168 @@ final class ScreenshotTests: XCTestCase {
                 }
             }
         }
+    }
+
+    /// Sheet of 10 × 10 demo thumbnails, for the pictures above the seek bar.
+    private func demoSheet() throws -> Data {
+        let sheet = NSImage(size: CGSize(width: 1600, height: 900))
+        sheet.lockFocus()
+        for index in 0..<100 {
+            let image = demoImage(index, size: CGSize(width: 160, height: 90), title: "\(index)")
+            image.draw(in: NSRect(x: (index % 10) * 160, y: 900 - (index / 10 + 1) * 90, width: 160, height: 90))
+        }
+        sheet.unlockFocus()
+        return try XCTUnwrap(sheet.tiffRepresentation)
+    }
+
+    /// The seek bar with the mouse in its middle, near its left end, and without any picture.
+    func testRenderSeekBarPreview() async throws {
+        guard let dir = outputDirectory else { throw XCTSkip("RENDER_SCREENSHOTS not set") }
+        let sheet = try demoSheet()
+        let preview = TrickplayPreview()
+        preview.start(TrickplayInfo(sourceId: "f", width: 160, height: 90, columns: 10, rows: 10, count: 100, intervalMs: 60_000)) { _, _ in sheet }
+        preview.request(at: 0)
+        for _ in 0..<100 where preview.thumbnail(at: 0) == nil { try await Task.sleep(nanoseconds: 20_000_000) }
+        let controller = PlayerController()
+        controller.duration = 5400
+        controller.currentTime = 1234
+        controller.chapters = [ChapterItem(index: 0, title: "Opening", timeSeconds: 0), ChapterItem(index: 1, title: "The storm", timeSeconds: 2000)]
+        try render(
+            ZStack {
+                Color(white: 0.3)
+                VStack(spacing: 190) {
+                    PlayerScrubber(controller: controller, trickplay: preview, hoverX: 350)
+                    PlayerScrubber(controller: controller, trickplay: preview, hoverX: 5)
+                    PlayerScrubber(controller: controller, hoverX: 350)
+                }
+                .padding(.horizontal, 50)
+                .padding(.top, 150)
+            },
+            size: CGSize(width: 800, height: 640), name: "check-seek-preview", to: dir
+        )
+    }
+
+    /// The bottom of a movie page (bonuses, similar titles) and its buttons with a trailer.
+    func testRenderRelatedContent() throws {
+        guard let dir = outputDirectory else { throw XCTSkip("RENDER_SCREENSHOTS not set") }
+        let model = AppModel()
+        model.client = JellyfinClient.restore(
+            info: SessionInfo(serverUrl: "http://demo.example.com", serverId: "demo", userId: "demo", accessToken: "t"),
+            cacheDir: FileManager.default.temporaryDirectory.appendingPathComponent("jn-demo").path
+        )
+        let movies = (1...8).map { demoMovie($0, name: ["Horizon", "The Shadows", "Odyssey", "Vertigo", "North", "Atlas", "Echo", "Light"][$0 - 1]) }
+        let bonus = [("The making of", "BehindTheScenes"), ("The lost village, a longer scene than the others", "DeletedScene"), ("Unknown", "Sample")]
+            .enumerated().map { ItemExtra(item: demoMovie(30 + $0.offset, type: "Video", name: $0.element.0), kind: $0.element.1) }
+        seedImages(model: model, items: movies + bonus.map(\.item), heights: [360, 600, 1440])
+        var content = RelatedContent()
+        content.extras = bonus
+        content.similar = Array(movies.dropFirst())
+        try render(
+            RelatedSections(content: content).padding(.horizontal, Theme.Spacing.screenMargin).padding(.vertical, 30)
+                .background(Theme.Colors.background).environment(model),
+            size: CGSize(width: 1280, height: 660), name: "check-related", to: dir
+        )
+        model.relatedCache[movies[0].id] = RelatedContent(
+            extras: ItemExtras(trailers: [], trailerLinks: [TrailerLink(url: "https://videos.example.com/watch?v=1", name: nil)], features: []),
+            similar: content.similar
+        )
+        model.remember(movies)
+        try render(MovieDetailView(movie: movies[0]).environment(model),
+                   size: CGSize(width: 1280, height: 1100), name: "check-movie-trailer", to: dir)
+    }
+
+    private func demoVersion(_ id: String, name: String?, width: Int32, height: Int32, range: String, codec: String, bytes: Int64) -> MediaVersion {
+        MediaVersion(
+            id: id, name: name, sizeBytes: bytes, bitrate: nil, runTimeTicks: nil,
+            info: MediaInfo(container: "mkv", videoCodec: codec, width: width, height: height, videoRange: range, audio: [], subtitles: [])
+        )
+    }
+
+    /// Window that lists the files of a movie.
+    func testRenderVersions() throws {
+        guard let dir = outputDirectory else { throw XCTSkip("RENDER_SCREENSHOTS not set") }
+        let versions = [
+            demoVersion("a", name: "2160p", width: 3840, height: 2160, range: "DOVIWithHDR10", codec: "hevc", bytes: 48_000_000_000),
+            demoVersion("b", name: "Extended cut with a rather long name that does not fit", width: 1920, height: 1080, range: "SDR", codec: "h264",
+                        bytes: 8_400_000_000),
+            demoVersion("c", name: nil, width: 1280, height: 720, range: "SDR", codec: "h264", bytes: 900_000_000)
+        ]
+        try render(
+            VersionPopover(versions: versions, selectedId: "b") { _ in }.background(Color(white: 0.16)),
+            size: CGSize(width: 340, height: 210), name: "check-popover-versions", to: dir
+        )
+    }
+
+    /// Quality in the options window, and the player waiting for a conversion.
+    func testRenderConversion() throws {
+        guard let dir = outputDirectory else { throw XCTSkip("RENDER_SCREENSHOTS not set") }
+        try render(
+            VStack(spacing: 0) {
+                OptionsPopover(controller: PlayerController(), quality: .original, close: {})
+                OptionsPopover(controller: PlayerController(), quality: .medium, close: {})
+                ConversionNotice().frame(maxWidth: .infinity, maxHeight: .infinity).background(.black)
+            }.background(Color(white: 0.16)),
+            size: CGSize(width: 340, height: 700), name: "check-quality", to: dir
+        )
+    }
+
+    private func makeListItem(_ index: Int) -> Movie { demoMovie(index, type: index == 4 ? "Audio" : "Movie", name: "") }
+
+    /// Page of a playlist (films and an episode) and the window that adds to a list, over a fake server.
+    func testRenderLists() async throws {
+        guard let dir = outputDirectory else { throw XCTSkip("RENDER_SCREENSHOTS not set") }
+        let items = #"""
+        {"Items":[
+          {"Id":"demo-1","Name":"Horizon","Type":"Movie","ProductionYear":2011,"RunTimeTicks":72000000000,"PlaylistItemId":"e1","UserData":{"Played":true,"PlaybackPositionTicks":0}},
+          {"Id":"demo-2","Name":"The Crossing","Type":"Episode","SeriesName":"The Explorers","IndexNumber":2,"ParentIndexNumber":1,"RunTimeTicks":27000000000,"PlaylistItemId":"e2"},
+          {"Id":"demo-3","Name":"Odyssey, a film with a title far too long to be shown whole on a single line of this page","Type":"Movie","ProductionYear":2013,"RunTimeTicks":81000000000,"PlaylistItemId":"e3"},
+          {"Id":"demo-4","Name":"Main theme","Type":"Audio","RunTimeTicks":2280000000,"PlaylistItemId":"e4"}]}
+        """#
+        let server = try await MockHttpServer.start(handler: { request in
+            let line = request.components(separatedBy: "\r\n").first ?? ""
+            if line.contains("/Playlists/"), line.contains("/Items") {
+                // One, two, three then four different covers.
+                let count = line.contains("/c1/") ? 1 : line.contains("/c2/") ? 2 : line.contains("/c3/") ? 3 : 4
+                guard line.contains("limit=") else { return (200, items) }
+                return (200, #"{"Items":["# + (1...count).map { #"{"Id":"demo-\#($0)","Name":"x","Type":"Movie","PlaylistItemId":"e\#($0)","ImageTags":{"Primary":"t\#($0)"}}"# }
+                    .joined(separator: ",") + "]}")
+            }
+            if line.contains("/Playlists/p1/Users") { return (200, #"{"CanEdit":true}"#) }
+            if line.contains("/Users/Me") { return (200, #"{"Policy":{"EnableCollectionManagement":true}}"#) }
+            return (200, #"{"Items":[{"Id":"p1","Name":"Halloween","Type":"Playlist"},{"Id":"p2","Name":"Sunday films","Type":"Playlist"}]}"#)
+        })
+        defer { server.stop() }
+        let model = AppModel()
+        model.client = JellyfinClient.restore(
+            info: SessionInfo(serverUrl: "http://127.0.0.1:\(server.port)", serverId: "demo", userId: "demo", accessToken: "t"),
+            cacheDir: FileManager.default.temporaryDirectory.appendingPathComponent("jn-demo").path
+        )
+        var playlist = demoMovie(50, type: "Playlist", name: "Halloween")
+        playlist.id = "p1"
+        seedImages(model: model, items: (0...4).map { index in
+            var item = makeListItem(index)
+            item.imageTags = []
+            item.backdropImageTags = []
+            return item
+        }, heights: [240])
+        seedImages(model: model, items: (0...4).map(makeListItem), heights: [400])
+        try await renderOnceLoaded(PlaylistDetailView(playlist: playlist).environment(model),
+                   size: CGSize(width: 1100, height: 560), name: "check-playlist", to: dir)
+        let cards = (1...4).map { index in
+            var card = demoMovie(60 + index, type: "Playlist", name: "\(index) title\(index > 1 ? "s" : "")")
+            card.id = "c\(index)"
+            card.imageTags = [ImageTag(kind: "Primary", tag: "server")]
+            card.primaryImageAspectRatio = 1
+            return card
+        }
+        try await renderOnceLoaded(
+            HStack(spacing: 18) { ForEach(cards, id: \.id) { PosterCard(movie: $0, aspectRatio: 1).frame(width: 180) } }
+                .padding(24).background(Theme.Colors.background).environment(model),
+            size: CGSize(width: 820, height: 260), name: "check-playlist-cards", to: dir
+        )
+        model.listRights = ListRights(collections: true, pictures: true)
+        try await renderOnceLoaded(AddToListSheet(item: demoMovie(1, name: "Horizon")).environment(model).background(Color(white: 0.16)),
+                   size: CGSize(width: 400, height: 470), name: "check-add-to-list", to: dir)
     }
 
     /// Home, a movie page and the Downloads screen with demo data: used to check

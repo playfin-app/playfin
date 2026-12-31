@@ -9,6 +9,10 @@ struct MovieDetailView: View {
 
     /// Audio and subtitles chosen before starting playback.
     @State private var trackSelection = DetailTrackSelection()
+    @State private var related = RelatedContent()
+    /// Files of the movie, and the one chosen on this page.
+    @State private var versions: [MediaVersion] = []
+    @State private var versionId: String?
 
     private var currentMovie: Movie {
         model.movie(id: movie.id) ?? movie
@@ -49,7 +53,8 @@ struct MovieDetailView: View {
                 AfterPageChange {
                     CastCrewSection(movie: currentMovie)
                         .padding(.top, 12)
-                    DetailAboutSection(item: currentMovie, fileItemId: currentMovie.id)
+                    RelatedSections(content: related)
+                    DetailAboutSection(item: currentMovie, fileItemId: currentMovie.id, versionId: versionId)
                 }
             }
             .padding(.horizontal, Theme.Spacing.screenMargin)
@@ -64,6 +69,14 @@ struct MovieDetailView: View {
         }
         // The cast is not in the lists (to keep them light): we load it here.
         .task { await model.loadDetails(of: movie.id) }
+        .task {
+            let files = await model.mediaVersions(for: movie.id)
+            withAnimation(Theme.Motion.fade) { versions = files }
+        }
+        .task {
+            let content = await model.relatedContent(for: movie)
+            withAnimation(Theme.Motion.fade) { related = content }
+        }
         // Space plays from anywhere on the page.
         .onKeyPress(.space) {
             play(fromStart: false)
@@ -77,7 +90,7 @@ struct MovieDetailView: View {
                 currentMovie.productionYear.map(String.init),
                 currentMovie.formattedDuration,
                 currentMovie.officialRating.flatMap { $0.isEmpty ? nil : $0 },
-                currentMovie.resolutionBadge
+                shownVersion.flatMap(VersionText.resolution) ?? currentMovie.resolutionBadge
             ].compactMap { $0 }
 
             ForEach(Array(parts.enumerated()), id: \.offset) { index, part in
@@ -104,13 +117,18 @@ struct MovieDetailView: View {
             PlayButton(title: currentMovie.resumeSeconds > 0 ? "Resume" : "Play") { play(fromStart: false) }
                 .keyboardShortcut(.defaultAction) // Return plays
 
+            // An episode has no trailer of its own.
+            if seriesId == nil { TrailerButton(trailer: related.trailer) }
+
             if currentMovie.resumeSeconds > 0 {
                 DetailCircleButton(systemName: "arrow.counterclockwise", caption: "Restart", help: "Play from the beginning") {
                     play(fromStart: true)
                 }
             }
 
-            DetailTrackButtons(itemId: currentMovie.id, selection: $trackSelection)
+            DetailTrackButtons(itemId: currentMovie.id, versionId: versionId, selection: $trackSelection)
+
+            DownloadButton(item: currentMovie, versionId: versionId)
 
             DetailCircleButton(
                 systemName: currentMovie.isWatched ? "checkmark.circle.fill" : "checkmark",
@@ -128,7 +146,9 @@ struct MovieDetailView: View {
                 action: toggleFavorite
             )
 
-            DownloadButton(item: currentMovie)
+            AddToListButton(item: currentMovie)
+            // Last: it only exists for some films, and arrives a moment after the others.
+            DetailVersionButton(itemId: currentMovie.id, versions: versions, selection: $versionId)
         }
         .fixedSize()
     }
@@ -156,7 +176,13 @@ struct MovieDetailView: View {
     }
 
     private func play(fromStart: Bool) {
-        model.play(currentMovie, fromStart: fromStart, tracks: trackSelection.forPlayback)
+        model.play(currentMovie, fromStart: fromStart, tracks: trackSelection.forPlayback, version: versionId)
+    }
+
+    /// The file that will be played, when the movie has several.
+    private var shownVersion: MediaVersion? {
+        guard versions.count > 1, let id = model.playedVersion(of: movie.id, chosen: versionId) else { return nil }
+        return versions.first { $0.id == id }
     }
 
     private func toggleWatched() { Task { await model.toggleWatched(currentMovie) } }

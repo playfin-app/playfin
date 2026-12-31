@@ -147,6 +147,10 @@ struct ContentView: View {
         )) {
             SecondaryAddressSheet()
         }
+        .sheet(item: Binding(
+            get: { model.addToListRequest },
+            set: { model.addToListRequest = $0 }
+        )) { AddToListSheet(item: $0.item) }
         .alert("Profile storage corrupted", isPresented: Binding(
             get: { model.corruptProfileStorageError },
             set: { model.corruptProfileStorageError = $0 }

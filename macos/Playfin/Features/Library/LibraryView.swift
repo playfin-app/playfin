@@ -115,7 +115,7 @@ struct LibraryView: View {
             _ = goBack()
         }
         .onChange(of: model.openRequests) { _, _ in
-            if let route = model.requestedRoute { open(route) }
+            if let route = model.requestedRoute { open(route, isSuggestion: model.isRequestedFromSuggestion) }
         }
         .animation(Theme.Motion.standard, value: model.isServerUnreachable)
         .animation(Theme.Motion.page, value: pages.isEmpty)
@@ -249,13 +249,21 @@ struct LibraryView: View {
     }
 
     /// Opens a page over the current one: it fades in, the current one staying drawn under it meanwhile.
-    private func open(_ route: Route) {
+    /// From one suggestion ("More like this") to the next, the new page takes the place of the current one: "Back" then
+    /// leads to the title one started from, however many suggestions were looked at.
+    private func open(_ route: Route, isSuggestion: Bool = false) {
         guard !swipe.isActive else { return }
+        let replaced = OpenedPage.replacedPage(in: pages, bySuggestion: isSuggestion)
         showsPageBelow = true
         withAnimation(Theme.Motion.page) {
-            pages.append(OpenedPage(route: route))
+            pages.append(OpenedPage(route: route, isSuggestion: isSuggestion))
         } completion: {
             showsPageBelow = false
+            // Hidden by now. Still there on top if the user went back during the fade: it is then the current page.
+            guard let replaced, pages.last?.id != replaced else { return }
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) { pages.removeAll { $0.id == replaced } }
         }
     }
 
@@ -424,6 +432,8 @@ struct ItemLoaderView: View {
                     SeriesDetailView(series: movie)
                 } else if movie.isMusicArtist {
                     MusicArtistDetailView(artist: movie)
+                } else if movie.isPlaylist {
+                    PlaylistDetailView(playlist: movie)
                 } else if movie.isMusicAlbum {
                     MusicAlbumDetailView(album: movie)
                 } else if movie.isAudio {

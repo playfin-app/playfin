@@ -137,7 +137,7 @@ impl JellyfinClient {
                     ("enableTotalRecordCount", "false"),
                     (
                         "includeItemTypes",
-                        "Movie,Series,Episode,AudioBook,Audio,MusicAlbum,MusicArtist,BoxSet",
+                        "Movie,Series,Episode,AudioBook,Audio,MusicAlbum,MusicArtist,BoxSet,Playlist",
                     ),
                     (
                         "fields",
@@ -149,41 +149,16 @@ impl JellyfinClient {
         Ok(response.items)
     }
 
-    /// Technical description of the file of an item: container, video, audio and subtitle tracks.
-    pub async fn media_info(&self, item_id: String) -> Result<MediaInfo, JellyfinError> {
-        #[derive(Deserialize)]
-        #[serde(rename_all = "PascalCase")]
-        struct Stream {
-            #[serde(rename = "Type")]
-            kind: String,
-            codec: Option<String>,
-            language: Option<String>,
-            channels: Option<i32>,
-            #[serde(default)]
-            is_default: bool,
-            #[serde(default)]
-            is_external: bool,
-            display_title: Option<String>,
-            width: Option<i32>,
-            height: Option<i32>,
-            video_range_type: Option<String>,
-            profile: Option<String>,
-            channel_layout: Option<String>,
-            dv_profile: Option<i32>,
-            bit_depth: Option<i32>,
-        }
-        #[derive(Deserialize)]
-        #[serde(rename_all = "PascalCase")]
-        struct Source {
-            container: Option<String>,
-            #[serde(default)]
-            media_streams: Vec<Stream>,
-        }
+    /// Files of an item, the one played by default first (the server's order).
+    pub async fn media_versions(
+        &self,
+        item_id: String,
+    ) -> Result<Vec<MediaVersion>, JellyfinError> {
         #[derive(Deserialize)]
         #[serde(rename_all = "PascalCase")]
         struct Item {
             #[serde(default)]
-            media_sources: Vec<Source>,
+            media_sources: Vec<ServerSource>,
         }
         let user_id = self.user_id()?;
         let response: ItemsResponse<Item> = self
@@ -196,44 +171,26 @@ impl JellyfinClient {
                 ],
             )
             .await?;
-        let source = response
+        let item = response
             .items
             .into_iter()
             .next()
-            .and_then(|i| i.media_sources.into_iter().next())
             .ok_or(JellyfinError::NotFound(item_id))?;
-        let video = source.media_streams.iter().find(|s| s.kind == "Video");
-        let stream = |s: &Stream| StreamInfo {
-            codec: s.codec.clone().unwrap_or_default(),
-            language: s.language.clone().filter(|l| !l.is_empty()),
-            channels: s.channels,
-            is_default: s.is_default,
-            is_external: s.is_external,
-            title: s.display_title.clone(),
-            profile: s.profile.clone().filter(|p| !p.is_empty()),
-            channel_layout: s.channel_layout.clone().filter(|l| !l.is_empty()),
-        };
-        Ok(MediaInfo {
-            container: source.container.clone(),
-            video_codec: video.and_then(|v| v.codec.clone()),
-            width: video.and_then(|v| v.width),
-            height: video.and_then(|v| v.height),
-            video_range: video.and_then(|v| v.video_range_type.clone()),
-            dolby_vision_profile: video.and_then(|v| v.dv_profile),
-            video_bit_depth: video.and_then(|v| v.bit_depth),
-            audio: source
-                .media_streams
-                .iter()
-                .filter(|s| s.kind == "Audio")
-                .map(stream)
-                .collect(),
-            subtitles: source
-                .media_streams
-                .iter()
-                .filter(|s| s.kind == "Subtitle")
-                .map(stream)
-                .collect(),
-        })
+        Ok(item
+            .media_sources
+            .into_iter()
+            .map(MediaVersion::from)
+            .collect())
+    }
+
+    /// Technical description of the default file of an item: container, video, audio and subtitle tracks.
+    pub async fn media_info(&self, item_id: String) -> Result<MediaInfo, JellyfinError> {
+        self.media_versions(item_id.clone())
+            .await?
+            .into_iter()
+            .next()
+            .map(|version| version.info)
+            .ok_or(JellyfinError::NotFound(item_id))
     }
 
     /// Movies, series and audiobooks from the user's libraries in which a person (actor,
@@ -259,6 +216,89 @@ impl JellyfinClient {
             )
             .await?;
         Ok(response.items)
+    }
+
+    /// Items of the user's libraries that look like this one (same genres, people, studios…), closest first.
+    pub async fn similar_items(
+        &self,
+        item_id: String,
+        limit: u32,
+    ) -> Result<Vec<Movie>, JellyfinError> {
+        let user_id = self.user_id()?;
+        let limit = limit.clamp(1, 50).to_string();
+        let response: ItemsResponse<Movie> = self
+            .get_json(
+                &format!("/Items/{item_id}/Similar"),
+                &[
+                    ("userId", user_id.as_str()),
+                    ("limit", limit.as_str()),
+                    (
+                        "fields",
+                        "Overview,Genres,DateCreated,SortName,PremiereDate,PrimaryImageAspectRatio,ImageBlurHashes,ParentId,Type,UserData",
+                    ),
+                ],
+            )
+            .await?;
+        Ok(response
+            .items
+            .into_iter()
+            .filter(|i| i.id != item_id)
+            .collect())
+    }
+
+    /// Trailers and bonuses of an item. The three requests are independent: what one of them misses does not hide
+    /// the others, and most items have none of all this.
+    pub async fn item_extras(&self, item_id: String) -> Result<ItemExtras, JellyfinError> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "PascalCase")]
+        struct Link {
+            url: Option<String>,
+            name: Option<String>,
+        }
+        #[derive(Deserialize)]
+        #[serde(rename_all = "PascalCase")]
+        struct Item {
+            #[serde(default)]
+            remote_trailers: Option<Vec<Link>>,
+        }
+        let user_id = self.user_id()?;
+        let user = [("userId", user_id.as_str())];
+        let trailers_path = format!("/Items/{item_id}/LocalTrailers");
+        let features_path = format!("/Items/{item_id}/SpecialFeatures");
+        let links_query = [
+            ("userId", user_id.as_str()),
+            ("ids", item_id.as_str()),
+            ("fields", "RemoteTrailers"),
+        ];
+        let (trailers, features, links) = tokio::join!(
+            self.get_json::<Vec<ItemExtra>>(&trailers_path, &user),
+            self.get_json::<Vec<ItemExtra>>(&features_path, &user),
+            self.get_json::<ItemsResponse<Item>>("/Items", &links_query),
+        );
+        // A refused session is passed on (pitfall 1).
+        if let Err(JellyfinError::Unauthorized) = &links {
+            return Err(JellyfinError::Unauthorized);
+        }
+        let trailer_links = links
+            .ok()
+            .and_then(|r| r.items.into_iter().next())
+            .and_then(|i| i.remote_trailers)
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|link| {
+                // Web pages only: the address is given to the browser, it must not open anything else.
+                let url = link.url.filter(|u| is_web_address(u))?;
+                Some(TrailerLink {
+                    url,
+                    name: link.name.filter(|n| !n.trim().is_empty()),
+                })
+            })
+            .collect();
+        Ok(ItemExtras {
+            trailers: trailers.unwrap_or_default(),
+            trailer_links,
+            features: features.unwrap_or_default(),
+        })
     }
 
     /// Most recent albums of an artist (at most 5): one of them lends its cover to an artist without a picture.
@@ -671,4 +711,94 @@ fn resumable_only(mut items: Vec<Movie>) -> Vec<Movie> {
         )
     });
     items
+}
+
+fn is_web_address(url: &str) -> bool {
+    reqwest::Url::parse(url).is_ok_and(|u| matches!(u.scheme(), "http" | "https"))
+}
+
+/// A file of an item, as the server describes it.
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct ServerSource {
+    #[serde(default)]
+    id: String,
+    name: Option<String>,
+    container: Option<String>,
+    size: Option<i64>,
+    bitrate: Option<i64>,
+    run_time_ticks: Option<i64>,
+    #[serde(default)]
+    media_streams: Vec<ServerTrack>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct ServerTrack {
+    #[serde(rename = "Type")]
+    kind: String,
+    index: Option<i32>,
+    codec: Option<String>,
+    language: Option<String>,
+    channels: Option<i32>,
+    #[serde(default)]
+    is_default: bool,
+    #[serde(default)]
+    is_external: bool,
+    display_title: Option<String>,
+    width: Option<i32>,
+    height: Option<i32>,
+    video_range_type: Option<String>,
+    profile: Option<String>,
+    channel_layout: Option<String>,
+    dv_profile: Option<i32>,
+    bit_depth: Option<i32>,
+}
+
+impl From<&ServerTrack> for StreamInfo {
+    fn from(s: &ServerTrack) -> Self {
+        Self {
+            codec: s.codec.clone().unwrap_or_default(),
+            language: s.language.clone().filter(|l| !l.is_empty()),
+            channels: s.channels,
+            is_default: s.is_default,
+            is_external: s.is_external,
+            title: s.display_title.clone(),
+            profile: s.profile.clone().filter(|p| !p.is_empty()),
+            channel_layout: s.channel_layout.clone().filter(|l| !l.is_empty()),
+            index: s.index,
+        }
+    }
+}
+
+impl From<ServerSource> for MediaVersion {
+    fn from(source: ServerSource) -> Self {
+        let video = source.media_streams.iter().find(|s| s.kind == "Video");
+        let tracks = |kind: &str| {
+            source
+                .media_streams
+                .iter()
+                .filter(|s| s.kind == kind)
+                .map(StreamInfo::from)
+                .collect()
+        };
+        Self {
+            info: MediaInfo {
+                container: source.container.clone(),
+                video_codec: video.and_then(|v| v.codec.clone()),
+                width: video.and_then(|v| v.width),
+                height: video.and_then(|v| v.height),
+                video_range: video.and_then(|v| v.video_range_type.clone()),
+                dolby_vision_profile: video.and_then(|v| v.dv_profile),
+                video_bit_depth: video.and_then(|v| v.bit_depth),
+                audio: tracks("Audio"),
+                subtitles: tracks("Subtitle"),
+            },
+            id: source.id,
+            name: source.name.filter(|n| !n.trim().is_empty()),
+            size_bytes: source.size.filter(|n| *n > 0),
+            bitrate: source.bitrate.filter(|n| *n > 0),
+            run_time_ticks: source.run_time_ticks,
+        }
+    }
 }

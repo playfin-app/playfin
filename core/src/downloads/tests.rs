@@ -1135,3 +1135,90 @@ async fn an_offline_report_follows_the_resume_rule_of_its_type() {
         let _ = std::fs::remove_dir_all(dir);
     }
 }
+
+/// 4K and 1080p of the same movie: the file downloaded is the chosen one, with its own subtitles.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_chosen_version_is_downloaded() {
+    use wiremock::matchers::path;
+    let server = MockServer::start().await;
+    let chosen = data(3 * MIB + 7);
+    for (id, content) in [("m1", data(4096)), ("m1-hd", chosen.clone())] {
+        Mock::given(method("GET"))
+            .and(path(format!("/Items/{id}/Download")))
+            .respond_with(FileResponder::new(content, "\"v1\""))
+            .mount(&server)
+            .await;
+    }
+    Mock::given(method("GET"))
+        .and(path("/Items/m1"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(
+            r#"{"MediaSources":[{"Id":"m1","MediaStreams":[]},
+                {"Id":"m1-hd","MediaStreams":[{"Type":"Subtitle","Index":1,"Codec":"subrip","Language":"fre","IsExternal":true}]}]}"#,
+            "application/json",
+        ))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/Videos/m1/m1-hd/Subtitles/1/Stream.srt"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("1"))
+        .mount(&server)
+        .await;
+    let dir = temp("version");
+    let mut s = settings(&dir.join("dl"), 4);
+    s.subtitle_mode = "all".into();
+    let build = || {
+        DownloadManager::with_disk(
+            client(&server.uri(), &dir),
+            dir.to_str().unwrap(),
+            s.clone(),
+            Box::new(BigDisk),
+        )
+        .unwrap()
+    };
+    let manager = build();
+    assert!(
+        manager
+            .clone()
+            .enqueue_version(movie("m1"), "m1-hd".into())
+            .await
+            .unwrap()
+    );
+    let info = wait_for(&manager, "m1", DownloadState::Completed).await;
+    assert_eq!(std::fs::read(info.local_path.unwrap()).unwrap(), chosen);
+    assert_eq!(manager.local_subtitles("m1".into()).len(), 1);
+    assert!(
+        !manager
+            .clone()
+            .enqueue_version(movie("m1"), "m1".into())
+            .await
+            .unwrap(),
+        "one file per item"
+    );
+    // The choice survives a restart, and the record still reads as an item.
+    let again = build();
+    assert_eq!(again.chosen_source("m1".into()).as_deref(), Some("m1-hd"));
+    assert_eq!(again.downloaded_items()[0].name, "Movie m1");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_default_file_needs_no_choice() {
+    let server = MockServer::start().await;
+    mount(&server, FileResponder::new(data(4096), "\"v1\"")).await;
+    let dir = temp("default-version");
+    let manager = DownloadManager::with_disk(
+        client(&server.uri(), &dir),
+        dir.to_str().unwrap(),
+        settings(&dir.join("dl"), 1),
+        Box::new(BigDisk),
+    )
+    .unwrap();
+    manager
+        .clone()
+        .enqueue_version(movie("m1"), "m1".into())
+        .await
+        .unwrap();
+    manager.clone().enqueue(vec![movie("m2")]).await.unwrap();
+    for id in ["m1", "m2", "unknown"] {
+        assert_eq!(manager.chosen_source(id.into()), None, "{id}");
+    }
+}

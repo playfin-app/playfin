@@ -2,8 +2,13 @@
 
 mod library;
 mod media;
+mod playback;
+mod playlists;
 #[cfg(test)]
 mod tests;
+
+pub use playback::{ConversionRequest, ServerStream};
+pub use playlists::{ListRights, PlaylistEntry};
 
 use crate::*;
 use serde::de::DeserializeOwned;

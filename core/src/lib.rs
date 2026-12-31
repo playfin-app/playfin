@@ -21,6 +21,7 @@ pub mod profiles;
 mod progress;
 pub mod settings;
 pub mod store;
+mod trickplay;
 
 pub use blurhash::*;
 pub use client::*;
@@ -33,6 +34,7 @@ pub use models::*;
 pub use profiles::*;
 pub use progress::*;
 pub use settings::*;
+pub use trickplay::*;
 
 use std::time::Duration;
 

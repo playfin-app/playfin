@@ -16,6 +16,9 @@ pub struct StreamInfo {
     /// "5.1", "7.1", "stereo"…
     #[uniffi(default = None)]
     pub channel_layout: Option<String>,
+    /// Number of the track in the file, to ask the server for this one.
+    #[uniffi(default = None)]
+    pub index: Option<i32>,
 }
 
 /// Technical description of a file (to know whether it plays as it is, and in which languages).
@@ -35,6 +38,20 @@ pub struct MediaInfo {
     pub video_bit_depth: Option<i32>,
     pub audio: Vec<StreamInfo>,
     pub subtitles: Vec<StreamInfo>,
+}
+
+/// One of the files of an item: most have a single one, some have several (4K and 1080p, extended cut…).
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct MediaVersion {
+    /// Identifier of the file ("media source"), given back to the server to play this one.
+    pub id: String,
+    /// Name given by the server: what differs from the other files ("2160p", "Extended"), or the file name.
+    pub name: Option<String>,
+    pub size_bytes: Option<i64>,
+    /// Bits per second, video and audio together.
+    pub bitrate: Option<i64>,
+    pub run_time_ticks: Option<i64>,
+    pub info: MediaInfo,
 }
 
 /// Can the file be played as it is (direct play) with our player, and how?
@@ -271,6 +288,7 @@ mod tests {
             title: None,
             profile: profile.map(Into::into),
             channel_layout: layout.map(Into::into),
+            index: None,
         }
     }
 

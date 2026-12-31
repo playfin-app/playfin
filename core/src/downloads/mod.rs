@@ -417,11 +417,12 @@ impl DownloadManager {
         let item: Movie = serde_json::from_str(&row.item_json)
             .map_err(|e| JellyfinError::Decode(e.to_string()))?;
         let settings = self.inner.settings();
+        let file_id = chosen_source(&row.item_json).unwrap_or_else(|| item_id.to_string());
 
         // 1. Size, byte ranges, ETag: a 1-byte request.
         let probe = self
             .with_retries(&handle, || async {
-                let url = format!("{}/Items/{item_id}/Download", self.base_url());
+                let url = format!("{}/Items/{file_id}/Download", self.base_url());
                 let response = self.request(&url, Some((0, 0))).await?;
                 Ok(Probe::from(&response))
             })
@@ -538,7 +539,7 @@ impl DownloadManager {
             let table = table.clone();
             let file = file.clone();
             let handle = handle.clone();
-            let id = item_id.to_string();
+            let id = file_id.clone();
             let ranges = probe.ranges;
             workers.push(tokio::spawn(async move {
                 manager.worker(&id, table, file, handle, ranges).await
@@ -592,7 +593,8 @@ impl DownloadManager {
             .map_err(|e| JellyfinError::Storage(e.to_string()))?;
 
         // 7. Side files: a failure does not prevent watching the movie.
-        self.fetch_assets(&item, &final_path, &settings).await;
+        self.fetch_assets(&item, chosen_source(&row.item_json), &final_path, &settings)
+            .await;
         self.inner
             .store()
             .set_final_path(item_id, &final_path.to_string_lossy())?;
@@ -601,7 +603,7 @@ impl DownloadManager {
 
     async fn worker(
         &self,
-        item_id: &str,
+        file_id: &str,
         table: Arc<Mutex<SegmentTable>>,
         file: Arc<std::fs::File>,
         handle: Arc<Active>,
@@ -636,7 +638,7 @@ impl DownloadManager {
             let Some(index) = index else { return Ok(()) };
             handle.connections.fetch_add(1, Ordering::Relaxed);
             let result = self
-                .fetch_segment(item_id, index, &table, &file, &handle, ranges)
+                .fetch_segment(file_id, index, &table, &file, &handle, ranges)
                 .await;
             handle.connections.fetch_sub(1, Ordering::Relaxed);
             table.lock().unwrap_or_else(|e| e.into_inner()).busy[index] = false;
@@ -646,7 +648,7 @@ impl DownloadManager {
 
     async fn fetch_segment(
         &self,
-        item_id: &str,
+        file_id: &str,
         index: usize,
         table: &Mutex<SegmentTable>,
         file: &std::fs::File,
@@ -668,7 +670,7 @@ impl DownloadManager {
             }
             // The address is read again on every attempt: if the app went from "Home" to "Remote", we start again
             // on the new address without losing what is already written.
-            let url = format!("{}/Items/{item_id}/Download", self.base_url());
+            let url = format!("{}/Items/{file_id}/Download", self.base_url());
             let outcome = self
                 .stream_into(
                     &url,
@@ -867,7 +869,13 @@ impl DownloadManager {
             .any(|other| Path::new(other) == path)
     }
 
-    async fn fetch_assets(&self, item: &Movie, media: &Path, settings: &DownloadSettings) {
+    async fn fetch_assets(
+        &self,
+        item: &Movie,
+        source_id: Option<String>,
+        media: &Path,
+        settings: &DownloadSettings,
+    ) {
         let meta_dir = media
             .parent()
             .map(|p| p.join(".playfin"))
@@ -899,7 +907,7 @@ impl DownloadManager {
         if settings.subtitle_mode == "none" {
             return;
         }
-        let Ok(subtitles) = self.client().external_subtitles(&item.id).await else {
+        let Ok(subtitles) = self.client().external_subtitles(&item.id, source_id).await else {
             return;
         };
         let stem = media.with_extension("");
@@ -980,6 +988,32 @@ impl DownloadManager {
     }
 }
 
+/// Key added to the saved record of an item when one of its files was chosen. In the record and not in a new column:
+/// the database stays readable by the previous versions of the app.
+const SOURCE_KEY: &str = "PlayfinSourceId";
+
+fn chosen_source(item_json: &str) -> Option<String> {
+    let record: serde_json::Value = serde_json::from_str(item_json).ok()?;
+    record.get(SOURCE_KEY)?.as_str().map(str::to_string)
+}
+
+impl DownloadManager {
+    fn add(&self, item: &Movie, source_id: Option<&str>) -> Result<bool, JellyfinError> {
+        let mut record =
+            serde_json::to_value(item).map_err(|e| JellyfinError::Decode(e.to_string()))?;
+        // The item's own file needs no mention.
+        if let Some(id) = source_id.filter(|id| !id.is_empty() && *id != item.id) {
+            record[SOURCE_KEY] = id.into();
+        }
+        self.inner.store().insert(
+            &item.id,
+            &display_title(item),
+            &record.to_string(),
+            unix_now(),
+        )
+    }
+}
+
 #[uniffi::export(async_runtime = "tokio")]
 impl DownloadManager {
     /// `db_dir`: the profile's folder in Application Support (the database is never in the Caches).
@@ -1019,19 +1053,29 @@ impl DownloadManager {
     pub async fn enqueue(self: Arc<Self>, items: Vec<Movie>) -> Result<u32, JellyfinError> {
         let mut added = 0;
         for item in items {
-            let json =
-                serde_json::to_string(&item).map_err(|e| JellyfinError::Decode(e.to_string()))?;
-            let title = display_title(&item);
-            if self
-                .inner
-                .store()
-                .insert(&item.id, &title, &json, unix_now())?
-            {
+            if self.add(&item, None)? {
                 added += 1;
             }
         }
         self.kick();
         Ok(added)
+    }
+
+    /// Adds one of the files of an item to the queue (`source_id`: see `MediaVersion`). Returns false if the item is
+    /// already in it, whatever the file.
+    pub async fn enqueue_version(
+        self: Arc<Self>,
+        item: Movie,
+        source_id: String,
+    ) -> Result<bool, JellyfinError> {
+        let added = self.add(&item, Some(&source_id))?;
+        self.kick();
+        Ok(added)
+    }
+
+    /// File chosen for a download (None: the item's own one, or nothing in the queue).
+    pub fn chosen_source(&self, item_id: String) -> Option<String> {
+        chosen_source(&self.inner.store().get(&item_id).ok()??.item_json)
     }
 
     /// All the episodes of a series (or of a single season) into the queue.

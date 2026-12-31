@@ -636,7 +636,7 @@ fn test_audio_and_video_stream_urls() {
     let dir = fresh_dir("stream_urls");
     let client = JellyfinClient::new("http://127.0.0.1:8096/", dir.to_str().unwrap());
     assert_eq!(
-        client.stream_url("abc"),
+        client.stream_url("abc", None),
         "http://127.0.0.1:8096/Videos/abc/stream?static=true"
     );
     assert_eq!(
@@ -816,5 +816,729 @@ async fn chapters_are_read_and_may_be_missing() {
     for id in ["none", "null", "gone"] {
         assert!(client.chapters(id.into()).await.unwrap().is_empty(), "{id}");
     }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn trickplay_describes_the_sheets_and_downloads_them_signed_in() {
+    use wiremock::matchers::{header_regex, method, path, query_param};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+    let server = MockServer::start().await;
+    for (id, body) in [
+        (
+            "film",
+            r#"{"Items":[{"Id":"film","MediaSources":[{"Id":"film"}],"Trickplay":{"film":{"320":{"Width":320,"Height":180,"TileWidth":10,"TileHeight":10,"ThumbnailCount":720,"Interval":10000,"Bandwidth":5}}}}]}"#,
+        ),
+        ("none", r#"{"Items":[{"Id":"none"}]}"#),
+        ("null", r#"{"Items":[{"Id":"null","Trickplay":null}]}"#),
+    ] {
+        Mock::given(method("GET"))
+            .and(path("/Items"))
+            .and(query_param("ids", id))
+            .and(query_param("fields", "Trickplay,MediaSources"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(body))
+            .mount(&server)
+            .await;
+    }
+    Mock::given(method("GET"))
+        .and(path("/Videos/film/Trickplay/320/3.jpg"))
+        .and(query_param("mediaSourceId", "film"))
+        .and(header_regex("Authorization", r#"Token="token""#))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(vec![1u8, 2, 3]))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let (client, dir) = client_of(&server);
+    let info = client.trickplay("film".into(), None).await.unwrap();
+    assert_eq!((info.columns, info.rows, info.count), (10, 10, 720));
+    assert_eq!(
+        client.trickplay_sheet(info.clone(), 3).await.unwrap(),
+        vec![1, 2, 3]
+    );
+    assert!(client.trickplay_sheet(info, 99).await.is_err());
+    for id in ["none", "null", "gone"] {
+        assert_eq!(client.trickplay(id.into(), None).await, None, "{id}");
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Answers `body` to a GET on `path_`.
+async fn mount_get(server: &wiremock::MockServer, path_: &str, status: u16, body: &str) {
+    use wiremock::matchers::{method, path};
+    wiremock::Mock::given(method("GET"))
+        .and(path(path_))
+        .respond_with(wiremock::ResponseTemplate::new(status).set_body_string(body))
+        .mount(server)
+        .await;
+}
+
+#[tokio::test]
+async fn similar_items_never_include_the_item_itself() {
+    let server = wiremock::MockServer::start().await;
+    mount_get(
+        &server,
+        "/Items/film/Similar",
+        200,
+        r#"{"Items":[{"Id":"film","Name":"Itself"},{"Id":"other","Name":"Other","Type":"Movie"}],"TotalRecordCount":2}"#,
+    )
+    .await;
+    let (client, dir) = client_of(&server);
+    let items = client.similar_items("film".into(), 12).await.unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].id, "other");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn extras_keep_what_works_and_only_open_web_pages() {
+    let server = wiremock::MockServer::start().await;
+    mount_get(
+        &server,
+        "/Items/film/LocalTrailers",
+        200,
+        r#"[{"Id":"t1","Name":"Trailer 1","Type":"Trailer","ExtraType":"Trailer","RunTimeTicks":1200000000}]"#,
+    )
+    .await;
+    // The bonuses fail: the trailers must still arrive.
+    mount_get(&server, "/Items/film/SpecialFeatures", 500, "").await;
+    mount_get(
+        &server,
+        "/Items",
+        200,
+        r#"{"Items":[{"Id":"film","RemoteTrailers":[
+            {"Url":"https://videos.example.com/watch?v=abc","Name":"Official"},
+            {"Url":"file:///etc/passwd","Name":"No"},{"Url":"smb://nas/x"},{"Url":null},
+            {"Url":"http://example.com/t","Name":" "}]}]}"#,
+    )
+    .await;
+    let (client, dir) = client_of(&server);
+    let extras = client.item_extras("film".into()).await.unwrap();
+    assert_eq!(extras.trailers.len(), 1);
+    assert_eq!(extras.trailers[0].item.id, "t1");
+    assert_eq!(extras.trailers[0].kind.as_deref(), Some("Trailer"));
+    assert!(extras.features.is_empty());
+    let links: Vec<_> = extras
+        .trailer_links
+        .iter()
+        .map(|l| l.url.as_str())
+        .collect();
+    assert_eq!(
+        links,
+        [
+            "https://videos.example.com/watch?v=abc",
+            "http://example.com/t"
+        ]
+    );
+    assert_eq!(extras.trailer_links[0].name.as_deref(), Some("Official"));
+    assert_eq!(extras.trailer_links[1].name, None);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn extras_read_the_bonuses_and_their_images() {
+    let server = wiremock::MockServer::start().await;
+    mount_get(&server, "/Items/film/LocalTrailers", 200, "[]").await;
+    mount_get(
+        &server,
+        "/Items/film/SpecialFeatures",
+        200,
+        r#"[{"Id":"s1","Name":"The set","Type":"Video","ExtraType":"BehindTheScenes",
+             "ImageTags":{"Primary":"tag"},"ImageBlurHashes":{"Primary":{"tag":"HASH"}}}]"#,
+    )
+    .await;
+    mount_get(&server, "/Items", 200, r#"{"Items":[{"Id":"film"}]}"#).await;
+    let (client, dir) = client_of(&server);
+    let extras = client.item_extras("film".into()).await.unwrap();
+    assert_eq!(extras.features[0].kind.as_deref(), Some("BehindTheScenes"));
+    assert_eq!(extras.features[0].item.image_tags[0].tag, "tag");
+    assert_eq!(
+        extras.features[0].item.primary_blur_hash.as_deref(),
+        Some("HASH")
+    );
+    assert!(extras.trailer_links.is_empty());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn extras_pass_a_refused_session_on() {
+    let server = wiremock::MockServer::start().await;
+    mount_get(&server, "/Items", 401, "").await;
+    let (client, dir) = client_of(&server);
+    assert!(matches!(
+        client.item_extras("film".into()).await,
+        Err(JellyfinError::Unauthorized)
+    ));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn the_files_of_an_item_are_listed_with_the_default_one_first() {
+    let server = wiremock::MockServer::start().await;
+    mount_get(
+        &server,
+        "/Items",
+        200,
+        r#"{"Items":[{"Id":"film","MediaSources":[
+            {"Id":"uhd","Name":"2160p","Container":"mkv","Size":48000000000,"Bitrate":60000000,"RunTimeTicks":72000000000,
+             "MediaStreams":[{"Type":"Video","Codec":"hevc","Width":3840,"Height":2160,"VideoRangeType":"HDR10"},
+                             {"Type":"Audio","Codec":"truehd","Language":"eng","Channels":8},
+                             {"Type":"Subtitle","Codec":"subrip","Language":"fre","IsExternal":true}]},
+            {"Id":"hd","Name":" ","Size":0,"MediaStreams":[{"Type":"Video","Codec":"h264","Width":1920,"Height":1080}]}]}]}"#,
+    )
+    .await;
+    let (client, dir) = client_of(&server);
+    let versions = client.media_versions("film".into()).await.unwrap();
+    assert_eq!(versions.len(), 2);
+    assert_eq!(versions[0].id, "uhd");
+    assert_eq!(versions[0].name.as_deref(), Some("2160p"));
+    assert_eq!(versions[0].size_bytes, Some(48_000_000_000));
+    assert_eq!(versions[0].info.video_range.as_deref(), Some("HDR10"));
+    assert_eq!(versions[0].info.audio.len(), 1);
+    assert!(versions[0].info.subtitles[0].is_external);
+    assert_eq!(
+        (versions[1].name.clone(), versions[1].size_bytes),
+        (None, None)
+    );
+    // The description of the item is that of its default file.
+    let info = client.media_info("film".into()).await.unwrap();
+    assert_eq!(info, versions[0].info);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_chosen_version_is_in_the_stream_address() {
+    let (client, dir) = client("srv1", "user1");
+    let chosen = client.stream_url("film", Some("a1b2".into()));
+    assert!(chosen.ends_with("/Videos/film/stream?static=true&mediaSourceId=a1b2"));
+    let odd = client.stream_url("film", Some("a&x=/../1".into()));
+    assert!(odd.ends_with("&mediaSourceId=ax1"), "{odd}");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn subtitles_and_pictures_are_those_of_the_chosen_version() {
+    let server = wiremock::MockServer::start().await;
+    let tile = r#""Width":320,"Height":180,"TileWidth":10,"TileHeight":10,"ThumbnailCount":9,"Interval":10000"#;
+    mount_get(
+        &server,
+        "/Items/film",
+        200,
+        r#"{"MediaSources":[
+            {"Id":"uhd","MediaStreams":[{"Type":"Subtitle","Index":5,"Codec":"subrip","IsExternal":true}]},
+            {"Id":"hd","MediaStreams":[{"Type":"Subtitle","Index":2,"Codec":"ass","IsExternal":true}]}]}"#,
+    )
+    .await;
+    mount_get(
+        &server,
+        "/Items",
+        200,
+        &format!(
+            r#"{{"Items":[{{"Id":"film","MediaSources":[{{"Id":"uhd"}},{{"Id":"hd"}}],
+                "Trickplay":{{"uhd":{{"320":{{{tile}}}}},"hd":{{"320":{{{tile}}}}}}}}}]}}"#
+        ),
+    )
+    .await;
+    let (client, dir) = client_of(&server);
+    let subtitle = |source: Option<&str>| {
+        let source = source.map(str::to_string);
+        let client = &client;
+        async move { client.external_subtitles("film", source).await.unwrap() }
+    };
+    assert!(
+        subtitle(None).await[0]
+            .url
+            .contains("/film/uhd/Subtitles/5/")
+    );
+    assert!(
+        subtitle(Some("hd")).await[0]
+            .url
+            .contains("/film/hd/Subtitles/2/Stream.ass")
+    );
+    assert!(subtitle(Some("gone")).await.is_empty());
+
+    let pictures =
+        |source: Option<&str>| client.trickplay("film".into(), source.map(str::to_string));
+    assert_eq!(
+        pictures(None).await.unwrap().source_id,
+        "uhd",
+        "the file played by default"
+    );
+    assert_eq!(pictures(Some("hd")).await.unwrap().source_id, "hd");
+    assert!(pictures(Some("gone")).await.is_none());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn reports_say_which_file_is_played_and_how() {
+    use wiremock::matchers::{body_partial_json, method, path};
+    use wiremock::{Mock, ResponseTemplate};
+    let server = wiremock::MockServer::start().await;
+    for (path_, body) in [
+        (
+            "/Sessions/Playing",
+            serde_json::json!({"ItemId":"film","MediaSourceId":"hd","PlaySessionId":"s1","PlayMethod":"Transcode","PositionTicks":7}),
+        ),
+        (
+            "/Sessions/Playing/Progress",
+            serde_json::json!({"MediaSourceId":"hd","IsPaused":true,"PlayMethod":"DirectStream"}),
+        ),
+        (
+            "/Sessions/Playing/Stopped",
+            serde_json::json!({"ItemId":"film","PositionTicks":9}),
+        ),
+    ] {
+        Mock::given(method("POST"))
+            .and(path(path_))
+            .and(body_partial_json(body))
+            .respond_with(ResponseTemplate::new(204))
+            .expect(1)
+            .mount(&server)
+            .await;
+    }
+    let (client, dir) = client_of(&server);
+    let target = |method, source: Option<&str>| PlaybackTarget {
+        item_id: "film".into(),
+        source_id: source.map(str::to_string),
+        session_id: source.map(|_| "s1".to_string()),
+        method,
+    };
+    let converted = target(PlayMethod::Transcode, Some("hd"));
+    client.report_playback_start(converted, 7).await.unwrap();
+    let repackaged = target(PlayMethod::DirectStream, Some("hd"));
+    client
+        .report_playback_progress(repackaged, 8, true)
+        .await
+        .unwrap();
+    client
+        .report_playback_stopped(target(PlayMethod::DirectPlay, None), 9)
+        .await
+        .unwrap();
+    // Without a chosen file, the server is told nothing about it (an empty value would be refused).
+    let last = server.received_requests().await.unwrap().pop().unwrap();
+    let body: serde_json::Value = serde_json::from_slice(&last.body).unwrap();
+    assert!(body.get("MediaSourceId").is_none() && body.get("PlaySessionId").is_none());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Server that answers `body` to a negotiation, and keeps the requests.
+async fn negotiation(body: &str) -> (wiremock::MockServer, JellyfinClient, PathBuf) {
+    use wiremock::matchers::{method, path};
+    let server = wiremock::MockServer::start().await;
+    wiremock::Mock::given(method("POST"))
+        .and(path("/Items/film/PlaybackInfo"))
+        .respond_with(wiremock::ResponseTemplate::new(200).set_body_string(body))
+        .mount(&server)
+        .await;
+    let (client, dir) = client_of(&server);
+    (server, client, dir)
+}
+
+fn conversion() -> ConversionRequest {
+    ConversionRequest {
+        item_id: "film".into(),
+        source_id: Some("hd".into()),
+        audio_index: Some(2),
+        max_bitrate: None,
+        max_width: None,
+        allow_direct_play: false,
+        allow_copy: true,
+    }
+}
+
+const CONVERTED: &str = r#"{"PlaySessionId":"s1","MediaSources":[
+    {"Id":"uhd","SupportsDirectPlay":true},
+    {"Id":"hd","SupportsDirectPlay":false,"SupportsTranscoding":true,"DefaultAudioStreamIndex":1,
+     "TranscodingUrl":"/videos/film/master.m3u8?MediaSourceId=hd&ApiKey=token&TranscodeReasons=DirectPlayError",
+     "MediaStreams":[
+        {"Type":"Audio","Index":1},
+        {"Type":"Subtitle","Language":"fre","DisplayTitle":"French - SRT","DeliveryMethod":"External",
+         "DeliveryUrl":"/Videos/film/hd/Subtitles/3/0/Stream.srt?ApiKey=token"},
+        {"Type":"Subtitle","Language":"eng","DeliveryMethod":"Encode"},
+        {"Type":"Subtitle","Language":"ger","DeliveryMethod":"External","DeliveryUrl":"https://elsewhere.example.com/a.srt"}]}]}"#;
+
+#[tokio::test]
+async fn a_conversion_gives_a_stream_its_session_and_its_subtitles() {
+    let (server, client, dir) = negotiation(CONVERTED).await;
+    let stream = client.negotiate_playback(conversion()).await.unwrap();
+    assert_eq!(
+        stream.method,
+        PlayMethod::DirectStream,
+        "the picture is kept"
+    );
+    assert!(
+        stream
+            .url
+            .starts_with(&format!("{}/videos/film/master.m3u8?", server.uri()))
+    );
+    assert_eq!(
+        (stream.session_id.as_str(), stream.source_id.as_str()),
+        ("s1", "hd")
+    );
+    assert_eq!(stream.audio_index, Some(2), "the one asked for");
+    assert_eq!(
+        stream.subtitles.len(),
+        1,
+        "neither the burnt-in one nor the one of another server"
+    );
+    assert_eq!(stream.subtitles[0].language.as_deref(), Some("fre"));
+
+    let sent = server.received_requests().await.unwrap().pop().unwrap();
+    let body: serde_json::Value = serde_json::from_slice(&sent.body).unwrap();
+    assert_eq!(body["EnableDirectPlay"], false);
+    assert_eq!(body["AllowVideoStreamCopy"], true);
+    assert_eq!(body["MediaSourceId"], "hd");
+    assert_eq!(body["AudioStreamIndex"], 2);
+    assert_eq!(body["SubtitleStreamIndex"], -1);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn without_a_file_the_server_chooses_the_sound_track() {
+    let answer = CONVERTED.replace(r#"{"Id":"uhd","SupportsDirectPlay":true},"#, "");
+    let (server, client, dir) = negotiation(&answer).await;
+    let mut request = conversion();
+    request.source_id = None;
+    let stream = client.negotiate_playback(request).await.unwrap();
+    assert_eq!(stream.source_id, "hd");
+    let sent = server.received_requests().await.unwrap().pop().unwrap();
+    let body: serde_json::Value = serde_json::from_slice(&sent.body).unwrap();
+    assert!(body.get("AudioStreamIndex").is_none() && body.get("MediaSourceId").is_none());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn a_file_within_the_limits_is_played_as_it_is() {
+    let (_server, client, dir) = negotiation(CONVERTED).await;
+    let mut request = conversion();
+    request.source_id = Some("uhd".into());
+    request.allow_direct_play = true;
+    let stream = client.negotiate_playback(request).await.unwrap();
+    assert_eq!(stream.method, PlayMethod::DirectPlay);
+    assert!(stream.url.is_empty());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn a_refused_conversion_says_why() {
+    for (answer, forbidden) in [
+        (
+            r#"{"PlaySessionId":"s","MediaSources":[{"Id":"hd","SupportsTranscoding":false}]}"#,
+            true,
+        ),
+        (r#"{"ErrorCode":"NotAllowed"}"#, true),
+        (r#"{"ErrorCode":"NoCompatibleStream"}"#, false),
+        (r#"{"PlaySessionId":"s","MediaSources":[]}"#, false),
+    ] {
+        let (_server, client, dir) = negotiation(answer).await;
+        let error = client.negotiate_playback(conversion()).await.err().unwrap();
+        assert_eq!(
+            matches!(error, JellyfinError::Forbidden(_)),
+            forbidden,
+            "{answer}: {error}"
+        );
+        assert_eq!(
+            matches!(error, JellyfinError::NotFound(_)),
+            !forbidden,
+            "{answer}: {error}"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+#[tokio::test]
+async fn an_abandoned_conversion_is_stopped_for_this_device_only() {
+    use wiremock::matchers::{method, path, query_param};
+    let server = wiremock::MockServer::start().await;
+    let (client, dir) = client_of(&server);
+    wiremock::Mock::given(method("DELETE"))
+        .and(path("/Videos/ActiveEncodings"))
+        .and(query_param("deviceId", client.device_id.as_str()))
+        .and(query_param("playSessionId", "s1"))
+        .respond_with(wiremock::ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&server)
+        .await;
+    client.stop_conversion("s1".into()).await;
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Expects one request with this method, path and query (in full), and answers `status` and `body`.
+async fn expect_request(
+    server: &wiremock::MockServer,
+    verb: &str,
+    path_: &str,
+    query: &[(&str, &str)],
+    status: u16,
+    body: &str,
+) {
+    use wiremock::matchers::{method, path, query_param};
+    let mut mock = wiremock::Mock::given(method(verb)).and(path(path_));
+    for (name, value) in query {
+        mock = mock.and(query_param(*name, *value));
+    }
+    mock.respond_with(wiremock::ResponseTemplate::new(status).set_body_string(body))
+        .expect(1)
+        .mount(server)
+        .await;
+}
+
+fn ids(list: &[&str]) -> Vec<String> {
+    list.iter().map(|id| id.to_string()).collect()
+}
+
+#[tokio::test]
+async fn a_playlist_is_read_in_its_order_with_its_entries() {
+    let server = wiremock::MockServer::start().await;
+    expect_request(
+        &server,
+        "GET",
+        "/Playlists/p1/Items",
+        &[("userId", "user-http")],
+        200,
+        r#"{"Items":[{"Id":"b","Name":"B","Type":"Movie","PlaylistItemId":"e2","ImageTags":{"Primary":"t"}},
+                     {"Id":"a","Name":"A","Type":"Episode","PlaylistItemId":"e1"}],"TotalRecordCount":2}"#,
+    )
+    .await;
+    expect_request(
+        &server,
+        "GET",
+        "/Items",
+        &[("includeItemTypes", "Playlist"), ("recursive", "true")],
+        200,
+        r#"{"Items":[{"Id":"p1","Name":"Halloween","Type":"Playlist"}]}"#,
+    )
+    .await;
+    let (client, dir) = client_of(&server);
+    let entries = client.playlist_entries("p1".into(), None).await.unwrap();
+    let read: Vec<_> = entries
+        .iter()
+        .map(|e| (e.item.id.as_str(), e.entry_id.as_str()))
+        .collect();
+    assert_eq!(read, [("b", "e2"), ("a", "e1")]);
+    assert_eq!(entries[0].item.image_tags[0].tag, "t");
+    assert_eq!(client.playlists().await.unwrap()[0].name, "Halloween");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn a_playlist_is_created_private_and_changed() {
+    use wiremock::matchers::{body_partial_json, method, path};
+    let server = wiremock::MockServer::start().await;
+    wiremock::Mock::given(method("POST"))
+        .and(path("/Playlists"))
+        .and(body_partial_json(serde_json::json!({
+            "Name": "Halloween", "Ids": ["a", "b"], "UserId": "user-http", "IsPublic": false
+        })))
+        .respond_with(wiremock::ResponseTemplate::new(200).set_body_string(r#"{"Id":"p1"}"#))
+        .expect(1)
+        .mount(&server)
+        .await;
+    wiremock::Mock::given(method("POST"))
+        .and(path("/Playlists/p1"))
+        .and(body_partial_json(serde_json::json!({ "Name": "New name" })))
+        .respond_with(wiremock::ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let items = "/Playlists/p1/Items";
+    let add = [("ids", "c,d"), ("userId", "user-http")];
+    expect_request(&server, "POST", items, &add, 204, "").await;
+    expect_request(&server, "DELETE", items, &[("entryIds", "e1,e2")], 204, "").await;
+    expect_request(
+        &server,
+        "POST",
+        "/Playlists/p1/Items/e3/Move/0",
+        &[],
+        204,
+        "",
+    )
+    .await;
+
+    let (client, dir) = client_of(&server);
+    let id = client
+        .create_playlist(" Halloween ".into(), ids(&["a", "b"]))
+        .await
+        .unwrap();
+    assert_eq!(id, "p1");
+    client
+        .add_to_playlist(id.clone(), ids(&["c", "d"]))
+        .await
+        .unwrap();
+    client
+        .remove_from_playlist(id.clone(), ids(&["e1", "e2"]))
+        .await
+        .unwrap();
+    client
+        .move_in_playlist(id.clone(), "e3".into(), 0)
+        .await
+        .unwrap();
+    client
+        .rename_playlist(id.clone(), "New name".into())
+        .await
+        .unwrap();
+    for name in ["", "   "] {
+        assert!(client.create_playlist(name.into(), vec![]).await.is_err());
+        assert!(
+            client
+                .rename_playlist(id.clone(), name.into())
+                .await
+                .is_err()
+        );
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn the_right_to_change_a_playlist() {
+    for (status, body, expected) in [
+        (200, r#"{"UserId":"user-http","CanEdit":true}"#, true),
+        (200, r#"{"UserId":"user-http","CanEdit":false}"#, false),
+        (403, "", false),
+        (404, "User permissions not found", false),
+        (404, "", true), // a server too old for this question
+    ] {
+        let server = wiremock::MockServer::start().await;
+        mount_get(&server, "/Playlists/p1/Users/user-http", status, body).await;
+        let (client, dir) = client_of(&server);
+        let answer = client.can_edit_playlist("p1".into()).await.unwrap();
+        assert_eq!(answer, expected, "{status} {body}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+/// The server deletes anything at the same address, the files of a film included.
+#[tokio::test]
+async fn only_a_playlist_can_be_deleted() {
+    let server = wiremock::MockServer::start().await;
+    for (id, kind) in [
+        ("film", "Movie"),
+        ("mine", "Playlist"),
+        ("other", "Playlist"),
+    ] {
+        let body = format!(r#"{{"Items":[{{"Id":"{id}","Name":"x","Type":"{kind}"}}]}}"#);
+        expect_request(&server, "GET", "/Items", &[("ids", id)], 200, &body).await;
+    }
+    expect_request(&server, "DELETE", "/Items/mine", &[], 204, "").await;
+    expect_request(
+        &server,
+        "DELETE",
+        "/Items/other",
+        &[],
+        401,
+        "Unauthorized access",
+    )
+    .await;
+    let (client, dir) = client_of(&server);
+    assert!(client.delete_playlist("film".into()).await.is_err());
+    client.delete_playlist("mine".into()).await.unwrap();
+    assert!(
+        matches!(
+            client.delete_playlist("other".into()).await,
+            Err(JellyfinError::Forbidden(_))
+        ),
+        "never taken for an expired session"
+    );
+    let asked = server.received_requests().await.unwrap();
+    assert!(
+        !asked
+            .iter()
+            .any(|r| r.method.as_str() == "DELETE" && r.url.path() == "/Items/film")
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn collections_are_changed_with_the_right_to_do_it() {
+    let server = wiremock::MockServer::start().await;
+    let items = "/Collections/c1/Items";
+    let create = [("name", "Saga"), ("ids", "a,b")];
+    expect_request(
+        &server,
+        "POST",
+        "/Collections",
+        &create,
+        200,
+        r#"{"Id":"c1"}"#,
+    )
+    .await;
+    expect_request(&server, "POST", items, &[("ids", "c")], 204, "").await;
+    expect_request(&server, "DELETE", items, &[("ids", "a")], 204, "").await;
+    let (client, dir) = client_of(&server);
+    let id = client
+        .create_collection("Saga".into(), ids(&["a", "b"]))
+        .await
+        .unwrap();
+    client
+        .add_to_collection(id.clone(), ids(&["c"]))
+        .await
+        .unwrap();
+    client
+        .remove_from_collection(id, ids(&["a"]))
+        .await
+        .unwrap();
+    let _ = std::fs::remove_dir_all(dir);
+
+    for (policy, expected) in [
+        (r#"{"EnableCollectionManagement":true}"#, true),
+        (r#"{"IsAdministrator":true}"#, true),
+        (r#"{}"#, false),
+    ] {
+        let server = wiremock::MockServer::start().await;
+        mount_get(
+            &server,
+            "/Users/Me",
+            200,
+            &format!(r#"{{"Policy":{policy}}}"#),
+        )
+        .await;
+        let (client, dir) = client_of(&server);
+        assert_eq!(
+            client.list_rights().await.unwrap().collections,
+            expected,
+            "{policy}"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+#[tokio::test]
+async fn the_picture_of_a_playlist_reads_a_few_titles_only() {
+    let server = wiremock::MockServer::start().await;
+    let query = [("limit", "12"), ("userId", "user-http")];
+    let path = "/Playlists/p1/Items";
+    expect_request(&server, "GET", path, &query, 200, r#"{"Items":[]}"#).await;
+    let (client, dir) = client_of(&server);
+    client
+        .playlist_entries("p1".into(), Some(12))
+        .await
+        .unwrap();
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn only_an_administrator_changes_the_pictures() {
+    use wiremock::matchers::{body_string, header, method, path};
+    let server = wiremock::MockServer::start().await;
+    let policy = r#"{"Policy":{"EnableCollectionManagement":true}}"#;
+    mount_get(&server, "/Users/Me", 200, policy).await;
+    wiremock::Mock::given(method("POST"))
+        .and(path("/Items/p1/Images/Primary"))
+        .and(header("Content-Type", "image/jpeg"))
+        .and(body_string("aGVsbG8="))
+        .respond_with(wiremock::ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let picture = "/Items/p1/Images/Primary";
+    expect_request(&server, "DELETE", picture, &[], 204, "").await;
+    // The new picture of the server is a bonus: its failure is not one of the removal.
+    expect_request(&server, "POST", "/Items/p1/Refresh", &[], 500, "").await;
+    let (client, dir) = client_of(&server);
+    let rights = client.list_rights().await.unwrap();
+    assert!(rights.collections && !rights.pictures);
+    let sent = client.set_playlist_picture("p1".into(), "aGVsbG8=".into());
+    sent.await.unwrap();
+    client.remove_playlist_picture("p1".into()).await.unwrap();
     let _ = std::fs::remove_dir_all(dir);
 }

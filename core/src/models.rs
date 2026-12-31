@@ -116,6 +116,32 @@ pub struct Movie {
     pub parent_backdrop_image_tags: Vec<String>,
 }
 
+/// Bonus of a movie or a series: trailer kept on the server, deleted scene, interview…
+#[derive(Debug, Clone, Deserialize, uniffi::Record)]
+pub struct ItemExtra {
+    #[serde(flatten)]
+    pub item: Movie,
+    /// "Trailer", "DeletedScene", "BehindTheScenes"…
+    #[serde(default, rename = "ExtraType")]
+    pub kind: Option<String>,
+}
+
+/// Trailer on a website (often YouTube), opened in the browser.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TrailerLink {
+    pub url: String,
+    pub name: Option<String>,
+}
+
+/// What comes with a movie or a series besides itself.
+#[derive(Debug, Clone, Default, uniffi::Record)]
+pub struct ItemExtras {
+    /// Trailers kept on the server: they play in the app.
+    pub trailers: Vec<ItemExtra>,
+    pub trailer_links: Vec<TrailerLink>,
+    pub features: Vec<ItemExtra>,
+}
+
 /// Chapter of an item, as listed by the server.
 #[derive(Debug, Clone, Deserialize, uniffi::Record)]
 #[serde(rename_all = "PascalCase")]
@@ -274,6 +300,28 @@ pub struct ExternalSubtitle {
     pub url: String,
     pub title: String,
     pub language: Option<String>,
+}
+
+/// How the video reaches the player, as the server names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, uniffi::Enum)]
+pub enum PlayMethod {
+    /// The file as it is.
+    DirectPlay,
+    /// Same picture, repackaged by the server (container or sound).
+    DirectStream,
+    /// Picture converted by the server.
+    Transcode,
+}
+
+/// What is being played, told to the server in every report. The server keeps one position per file.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct PlaybackTarget {
+    pub item_id: String,
+    /// File played (`MediaVersion::id`). None: the default one.
+    pub source_id: Option<String>,
+    /// Session opened by the server for a conversion.
+    pub session_id: Option<String>,
+    pub method: PlayMethod,
 }
 
 /// State of a Quick Connect session.

@@ -38,20 +38,22 @@ You need a Mac with macOS 14 or later (Apple silicon or Intel) and a [Jellyfin](
 
 - **Opens instantly.** Your home and libraries are kept in a local cache, and refresh quietly in the background.
 - **Plays almost anything.** Playback uses mpv with hardware decoding, so most files play without the server converting them. For the rest, or on a slow connection, the server converts the video, at the quality you choose for it. HDR10 and HLG show in real HDR on screens that support it, and 5.1 / 7.1 sound can go straight to your amplifier.
-- **Knows how you watch.** Audio and subtitles sorted by language, "Skip intro" and "Skip credits", automatic next episode, picture in picture, and a preview of the scene when you move over the seek bar.
+- **Knows how you watch.** Audio and subtitles sorted by language, "Skip intro" and "Skip credits", automatic next episode, picture in picture, and a preview of the scene when you move over the seek bar. A sleep timer pauses for you, and Playfin asks if you are still watching.
+- **Helps you follow.** Two subtitles at the same time, subtitles found online by your server, clearer voices, and a night mode that lowers loud scenes and bass.
+- **Helps you choose.** Filter by genre, years, rating, 4K or HDR, or let "Surprise me" pick a title.
 - **Goes further than the film.** Trailers, bonuses and similar titles on each page, and a choice between the files when you have several (4K and 1080p, extended cut…).
 - **Keeps your lists.** Create playlists, give them a photo, reorder them, and play them one title after the other. Collections too, if your account may change them.
 - **Plays music and audiobooks too.** A mini player stays at the bottom of the window while you browse. Audiobooks have their chapters and remember where you stopped.
 - **Works offline.** Download a movie or a whole season. What you watched offline is synced once you are back.
 - **Works at home and away.** Give a server several addresses: Playfin uses the one that answers, and switches when you change networks.
-- **Fits in with macOS.** Dark and light themes, media keys, Now Playing, and a keyboard shortcut for most actions (press ⇧⌘/ to see them).
+- **Fits in with macOS.** Dark and light themes, media keys, Now Playing, and a keyboard shortcut for most actions (press ⇧⌘/ to see them). In English and in French.
 - **Handles several people.** Each profile has its own server, account, cache and downloads.
 
 Playfin is an independent open-source project, not affiliated with the Jellyfin team.
 
 ## More about installing
 
-With Homebrew, the `trust` line is only needed once, on recent versions. To update later, run `brew upgrade --cask playfin`. "Skip intro" needs Jellyfin 10.10 or later. The previews of the seek bar show if your server makes them ("Trickplay" in the settings of a library).
+With Homebrew, the `trust` line is only needed once, on recent versions. To update later, run `brew upgrade --cask playfin`. "Skip intro" needs Jellyfin 10.10 or later. The previews of the seek bar show if your server makes them ("Trickplay" in the settings of a library). Finding subtitles online needs a plugin on your server, such as Open Subtitles.
 
 ### Install by hand
 

@@ -424,6 +424,9 @@ final class MPVNSView: NSView {
     /// Track just chosen: until mpv has it, the channels that it gives are those of the former one, whose filter would leave
     /// this one silent.
     private var expectedAudioId: Int?
+    /// Counts what mpv has said of the sound as it happened. A state read before that is out of date when it arrives, and
+    /// would put the filter of the former track back.
+    private var soundChanges = 0
 
     func setSound(_ settings: AppSettings) {
         sound = settings
@@ -581,6 +584,7 @@ final class MPVNSView: NSView {
         listsChanged = false
         // The position read before the file is loaded is still the previous item's.
         let generation = isFileLoaded ? loadGeneration : nil
+        let soundChanges = soundChanges
         Self.pollQueue.async {
             let snapshot = handle.withHandle { MPVSnapshot.read($0, includeLists: readLists) }
             DispatchQueue.main.async { [weak self] in
@@ -588,6 +592,9 @@ final class MPVNSView: NSView {
                 self.pollInFlight = false
                 guard let snapshot, !self.isDestroyed else { return }
                 self.apply(snapshot, isCurrentItem: generation == self.loadGeneration)
+                if generation == self.loadGeneration, soundChanges == self.soundChanges {
+                    self.audioIsKnown(track: snapshot.audioId, channels: snapshot.audioChannels)
+                }
             }
         }
     }
@@ -645,7 +652,6 @@ final class MPVNSView: NSView {
             hwdecCurrent: snapshot.hwdec
         )
         if let chapters = snapshot.chapters { controller.receiveChapters(chapters) }
-        audioIsKnown(track: snapshot.audioId, channels: snapshot.audioChannels)
     }
 
     // MARK: - HDR and display
@@ -722,6 +728,7 @@ final class MPVNSView: NSView {
             case MPV_EVENT_AUDIO_RECONFIG where isCurrentFile(openedFile):
                 // The track first: if it is the new one, so are its channels.
                 let track = Int(stringProperty("aid")) ?? 0
+                soundChanges += 1
                 audioIsKnown(track: track, channels: stringProperty("audio-params/hr-channels"))
             case MPV_EVENT_PROPERTY_CHANGE:
                 handlePropertyChange(event)

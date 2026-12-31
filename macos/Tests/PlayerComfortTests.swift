@@ -293,12 +293,13 @@ final class PlayerComfortTests: AppTestCase {
         defer { player.close() }
         var sound = SettingsStore(dir: AppPaths.supportDirectory.path).load()
         sound.dialogueBoost = "strong"
-        player.play(try save(try await TestVideo.make(seconds: 12, sound: true, channels: 2, otherChannels: 1)))
+        player.play(try save(try await TestVideo.make(seconds: 90, sound: true, channels: 2, otherChannels: 1)))
         await waitUntil { player.controller.audioTracks.count == 2 && player.controller.audioChannels == "stereo" }
         player.view.setSound(sound)
         await waitUntil { player.view.mpvProperty("af").contains("pan") }
         XCTAssertTrue(player.view.mpvProperty("af").contains("pan=stereo"))
-        for channels in ["mono", "stereo", "mono"] {
+        for round in 0..<12 {
+            let channels = round.isMultiple(of: 2) ? "mono" : "stereo"
             let other = try XCTUnwrap(player.controller.audioTracks.first { !$0.isSelected })
             player.controller.selectAudio(id: other.id)
             // Read again at once: mpv may still give the channels of the former track.

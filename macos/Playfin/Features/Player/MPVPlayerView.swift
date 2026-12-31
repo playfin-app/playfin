@@ -192,7 +192,8 @@ final class MPVNSView: NSView {
         command(["loadfile", playback.url, "replace"])
         // mpv pauses at the end of a file, and the next one would open paused. After `loadfile`: at its end, the former
         // file would pause again at once. Another quality of the same item stays paused.
-        if isAnotherItem { command(["set", "pause", "no"]) }
+        // With a group, everyone starts together.
+        if playback.startsPaused { command(["set", "pause", "yes"]) } else if isAnotherItem { command(["set", "pause", "no"]) }
         isReplaying = false
         setVolumeGain(playback.volumeGain)
     }
@@ -308,6 +309,23 @@ final class MPVNSView: NSView {
         command(["set", "pause", "yes"])
         updatePlaybackState()
         reportProgressNow()
+    }
+
+    func play() {
+        command(["set", "pause", "no"])
+        updatePlaybackState()
+        reportProgressNow()
+    }
+
+    var openedURL: String? { currentURL }
+
+    func readPlace() async -> PlayerPlace? {
+        guard isFileLoaded, !isDestroyed else { return nil }
+        let (handle, generation) = (handle, loadGeneration)
+        let place = await withCheckedContinuation { continuation in
+            Self.pollQueue.async { continuation.resume(returning: handle.withHandle { PlayerPlace($0) }) }
+        }
+        return generation == loadGeneration && isFileLoaded ? place : nil
     }
 
     /// Sends the position to the server right away (pause, end of a jump), on top of the report every 10 s.
@@ -1332,6 +1350,21 @@ struct MPVSnapshot: Sendable {
             s.chapters = MPVNSView.readChapters(mpv)
         }
         return s
+    }
+}
+
+extension PlayerPlace {
+    init(_ mpv: OpaquePointer) {
+        func flag(_ name: String) -> Bool {
+            var value: Int32 = 0
+            mpv_get_property(mpv, name, MPV_FORMAT_FLAG, &value)
+            return value != 0
+        }
+        var position = 0.0
+        mpv_get_property(mpv, "time-pos", MPV_FORMAT_DOUBLE, &position)
+        self.init(
+            seconds: position, date: Date(), isPaused: flag("pause"), isBusy: flag("seeking") || flag("paused-for-cache"), isAtEnd: flag("eof-reached")
+        )
     }
 }
 

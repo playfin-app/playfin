@@ -14,6 +14,8 @@ struct Playback {
     var versionId: String?
     /// Stream converted by the server (`nil`: the file as it is).
     var conversion: Conversion?
+    /// Opened for a group, which then says when to start (see `WatchTogether`).
+    var startsPaused = false
     /// Volume change of a song (dB), to hear them all at the same level.
     var volumeGain: Double = 0
 
@@ -94,6 +96,10 @@ extension AppModel {
 
     /// Natural end of a video: the next episode, or the next video of the list, starts when auto-play is on.
     func playbackFinished() {
+        if together.isActive {
+            if settings.values.autoPlayNext { together.changeItem(forward: true) }
+            return
+        }
         guard !stopsHere(videoController), goesOnAutomatically, upNext != nil else { return }
         if StillWatching.mustAsk(startedAlone: startedAlone, limit: settings.values.askStillWatchingAfter) {
             isAskingStillWatching = true
@@ -131,12 +137,14 @@ extension AppModel {
 
     /// Starts the next episode ("Play now" card, Next button, N key, or end of the episode).
     func playUpNext() {
+        if together.isActive, together.hasNext { together.changeItem(forward: true); return }
         guard let next = upNext else { return }
         startPlayback(next, fromStart: false)
     }
 
     /// Starts the previous episode (Previous button and P key of the player).
     func playPreviousEpisode() {
+        if together.isActive, together.hasPrevious { together.changeItem(forward: false); return }
         guard let previous = previousEpisode else { return }
         startPlayback(previous, fromStart: false)
     }
@@ -205,6 +213,7 @@ extension AppModel {
     private func prepareUpNext(after movie: Movie) {
         upNext = nil
         previousEpisode = nil
+        if together.isActive { showGroupNeighbours(); return }
         // From a list: its order, not the one of the series.
         if videoQueue.contains(where: { $0.id == movie.id }) {
             let queue = isServerUnreachable
@@ -231,6 +240,23 @@ extension AppModel {
         }
     }
 
+    /// In a group, the videos around are those of its queue, the same for everyone.
+    func showGroupNeighbours() {
+        guard together.isActive, let current = playback?.movie.id else { return }
+        Task {
+            let (next, previous) = (await together.neighbour(forward: true), await together.neighbour(forward: false))
+            guard together.isActive, playback?.movie.id == current else { return }
+            (upNext, previousEpisode) = (next, previous)
+        }
+    }
+
+    /// The group plays this video: opened, and paused until everyone has it.
+    func openForGroup(_ movie: Movie, at seconds: Double) {
+        remember([movie])
+        videoQueue = []
+        startPlayback(movie, fromStart: false, startSeconds: seconds, isForGroup: true)
+    }
+
     /// Goes down into the series / container until it finds a playable item (4 levels at most).
     func resolvePlayable(_ item: Movie, depth: Int = 0) async -> Movie? {
         if item.isDirectlyPlayable { return item }
@@ -254,9 +280,15 @@ extension AppModel {
         fromStart: Bool,
         startSeconds: Double? = nil,
         tracks: TrackPreference? = nil,
-        version: String? = nil
+        version: String? = nil,
+        isForGroup: Bool = false
     ) {
         forgetPlayRequest()
+        // In a group, a video chosen by someone is played for everyone.
+        if together.group != nil, !movie.isAudio, !isForGroup {
+            together.play(movie, at: startSeconds ?? (fromStart ? 0 : downloads.withPendingPosition(movie).resumeSeconds))
+            return
+        }
         if movie.isAudio {
             startMusicPlayback(movie, fromStart: fromStart, startSeconds: startSeconds)
             return
@@ -275,7 +307,7 @@ extension AppModel {
             start(Playback(
                 movie: movie, url: path, httpHeader: "",
                 startSeconds: resolvedStart, subtitles: downloads.localSubtitles(for: movie.id),
-                initialTracks: tracks, versionId: downloads.chosenVersion(of: movie.id)
+                initialTracks: tracks, versionId: downloads.chosenVersion(of: movie.id), startsPaused: isForGroup
             ), isNewItem: true)
             return
         }
@@ -290,7 +322,8 @@ extension AppModel {
             startSeconds: resolvedStart,
             subtitles: [],
             initialTracks: tracks,
-            versionId: versionId
+            versionId: versionId,
+            startsPaused: isForGroup
         ), isNewItem: true)
     }
 

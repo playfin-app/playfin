@@ -74,10 +74,11 @@ struct NativePlayerView: View {
                 // A click beside an open window only closes it: no pause.
                 switch menuClickGuard.filter(click, menuOpen: isPopoverOpen, menuClosedAt: popoverClosedAt) {
                 case .togglePause:
-                    controller.togglePlayPause()
+                    // In a group, a click would stop the film of the others: the button and the space bar do it.
+                    if controller.groupControls == nil { controller.togglePlayPause() }
                     revealControls()
                 case .undoPauseAndToggleFullScreen:
-                    controller.undoClickPause()
+                    if controller.groupControls == nil { controller.undoClickPause() }
                     toggleFullScreen()
                 case .ignore:
                     break
@@ -144,6 +145,8 @@ struct NativePlayerView: View {
             NowPlayingSync(controller: controller, center: nowPlaying)
             SleepTimerSync(controller: controller, timer: model.sleepTimer, itemId: playback.fileKey, isBook: false)
 
+            if !controller.isMiniPlayer, controller.notice == nil { WaitingForGroupBadge() }
+
             if let notice = controller.notice, !controller.isMiniPlayer {
                 PlayerNoticeView(notice: notice)
                     .padding(.top, 76)
@@ -178,6 +181,7 @@ struct NativePlayerView: View {
         .animation(Theme.Motion.panel, value: controller.showSubtitleSettings)
         .animation(Theme.Motion.panel, value: controller.showSubtitleSearch)
         .animation(Theme.Motion.controls, value: model.isAskingStillWatching)
+        .animation(Theme.Motion.controls, value: model.together.isWaiting)
         .background(GeometryReader { geo in
             Color.clear
                 .onAppear { playerHeight = geo.size.height }

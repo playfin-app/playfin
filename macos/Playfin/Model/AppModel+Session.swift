@@ -377,6 +377,7 @@ extension AppModel {
         downloads.close()
         bookmarks.close()
         requests.close()
+        together.reset()
         latestByLibrary = []
         activeAvatarURL = nil
         isServerUnreachable = false

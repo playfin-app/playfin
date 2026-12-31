@@ -7,7 +7,7 @@ struct ShortcutsHelpView: View {
     private let sections: [(title: String, items: [(keys: String, action: String)])] = [
         (tr("Navigation"), [
             ("⌘1", tr("Home")), ("⌘2", tr("Library")), ("⌘3", tr("Downloads")), ("⌘4", tr("Favourites")), ("⌘F", tr("Search")),
-            ("⇧⌘A", tr("Add a server address")), (tr("⌃⌘1 to ⌃⌘9"), tr("Switch profile")), ("⌘,", tr("Settings")),
+            ("⇧⌘A", tr("Add a server address")), ("⇧⌘G", tr("Watch together")), (tr("⌃⌘1 to ⌃⌘9"), tr("Switch profile")), ("⌘,", tr("Settings")),
             (tr("Space"), tr("Play the selected item")), (tr("Esc"), tr("Back"))
         ]),
         (tr("Player"), [

@@ -302,6 +302,16 @@ struct PlayerControlsOverlay: View {
                     }
                 }
             }
+            if let model, !movie.isAudio, model.client != nil, !model.isServerUnreachable {
+                PlayerDockPopoverButton(
+                    systemImage: model.together.group != nil ? "person.2.fill" : "person.2", help: tr("Watch together"), kind: .together,
+                    openPopover: $openPopover
+                ) {
+                    TogetherPanel(video: (movie: movie, seconds: { [controller] in controller.currentTime }))
+                        .padding(18)
+                        .frame(width: 320)
+                }
+            }
             PlayerDockPopoverButton(systemImage: "ellipsis", help: tr("Options"), kind: .options, openPopover: $openPopover) {
                 OptionsPopover(controller: controller, movie: movie, isAudio: movie.isAudio, quality: quality, onSelectQuality: { value in
                     openPopover = nil
@@ -647,7 +657,7 @@ struct PlayerScrubber: View {
 
 // MARK: - Tracks and options (windows that open upwards)
 
-enum PlayerPopoverKind: Hashable { case audio, subtitles, chapters, bookmarks, queue, options }
+enum PlayerPopoverKind: Hashable { case audio, subtitles, chapters, bookmarks, queue, together, options }
 
 /// Monochrome icon button integrated directly inside the bottom glass dock (Audio, Subtitles, Options).
 struct PlayerDockPopoverButton<Content: View>: View {
@@ -1085,6 +1095,8 @@ struct OptionsPopover: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
+            // A group watches at the usual speed.
+            if controller.groupControls == nil {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Speed")
                     .font(.headline)
@@ -1094,6 +1106,7 @@ struct OptionsPopover: View {
                     selection: controller.playbackSpeed,
                     onSelect: { controller.setSpeed($0) }
                 )
+            }
             }
             if !isAudio {
                 VStack(alignment: .leading, spacing: 8) {

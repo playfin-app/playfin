@@ -201,6 +201,12 @@ impl JellyfinClient {
             .await
     }
 
+    /// True: the group no longer waits for this player, closed by its user.
+    pub async fn sync_ignore_wait(&self, ignore: bool) -> Result<(), JellyfinError> {
+        self.sync_post("SetIgnoreWait", serde_json::json!({ "IgnoreWait": ignore }))
+            .await
+    }
+
     pub async fn sync_ping(&self, one_way_ms: u32) -> Result<(), JellyfinError> {
         self.sync_post("Ping", serde_json::json!({ "Ping": one_way_ms }))
             .await

@@ -233,6 +233,16 @@ struct FloatingNavBar: View {
                 model.showSection(.downloads)
             }
 
+            if !model.isServerUnreachable {
+                popoverRow(
+                    title: tr("Watch together…"), systemImage: model.together.group != nil ? "person.2.fill" : "person.2",
+                    isSelected: model.together.group != nil, shortcut: "⇧⌘G"
+                ) {
+                    showProfilePopover = false
+                    model.showsTogether = true
+                }
+            }
+
             if model.profiles.count > 1 {
                 Divider().overlay(Theme.Colors.hairline)
                 Text("PROFILES")

@@ -120,6 +120,7 @@ final class AppModel {
     var playback: Playback? {
         didSet {
             if playback == nil {
+                if oldValue != nil { together.playerClosed() }
                 trickplay.reset()
                 cancelStreamRequest()
                 isAskingStillWatching = false
@@ -131,7 +132,9 @@ final class AppModel {
     /// Pauses the playback later (see `SleepTimer`).
     let sleepTimer = SleepTimer()
     /// Controller of the open video player, `musicController` being the one of the music.
-    @ObservationIgnored weak var videoController: PlayerController?
+    @ObservationIgnored weak var videoController: PlayerController? {
+        didSet { together.playerOpened() }
+    }
     /// Videos started by themselves since someone last touched the player.
     @ObservationIgnored var startedAlone = 0
     /// "Are you still watching?" is on screen.
@@ -177,6 +180,9 @@ final class AppModel {
     let musicController = PlayerController()
     /// Ordered tracks for the active music playback (album, artist discography, or shuffled queue).
     var musicQueue: [Movie] = []
+    /// Videos watched at the same time as other people (see `WatchTogether`).
+    let together = WatchTogether()
+    var showsTogether = false
     /// To ask for what the library does not have (see `RequestsModel`).
     let requests = RequestsModel()
     /// Episode whose next ones were already looked at, and episodes downloaded by themselves (see `AutoDownload`).
@@ -250,7 +256,12 @@ final class AppModel {
     init() {
         HeaderStore.load()
         setupNetworkMonitor()
-        sleepTimer.onEnd = { [weak self] fade in self?.activeController?.fadeOutAndPause(over: fade) }
+        together.model = self
+        sleepTimer.onEnd = { [weak self] fade in
+            // Someone fell asleep: the others go on.
+            if self?.playback != nil { self?.together.leave() }
+            self?.activeController?.fadeOutAndPause(over: fade)
+        }
         sleepTimer.onStart = { [weak self] in self?.activeController?.cancelFade() }
     }
 

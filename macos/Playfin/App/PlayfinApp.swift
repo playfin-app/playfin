@@ -33,6 +33,11 @@ struct PlayfinApp: App {
                 .keyboardShortcut("a", modifiers: [.command, .shift])
                 .disabled(model.screen != .library)
             }
+            CommandGroup(after: .newItem) {
+                Button("Watch together…") { model.showsTogether = true }
+                    .keyboardShortcut("g", modifiers: [.command, .shift])
+                    .disabled(model.screen != .library || model.isServerUnreachable || model.playback != nil)
+            }
             CommandGroup(replacing: .help) {
                 Button("Keyboard shortcuts") { model.showShortcutsHelp = true }
                     .keyboardShortcut("/", modifiers: [.command, .shift])
@@ -158,6 +163,7 @@ struct ContentView: View {
         )) {
             ShortcutsHelpView()
         }
+        .sheet(isPresented: Binding(get: { model.showsTogether }, set: { model.showsTogether = $0 })) { TogetherSheet() }
         .sheet(isPresented: Binding(
             get: { model.promptSecondaryAddress },
             set: { model.promptSecondaryAddress = $0 }

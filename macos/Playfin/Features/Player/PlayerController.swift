@@ -37,6 +37,11 @@ struct ChapterItem: Identifiable, Hashable {
 protocol PlayerEngine: AnyObject {
     func togglePause()
     func pause()
+    func play()
+    /// Position read at once (the one shown can be a quarter of a second old). Nil while nothing is open.
+    func readPlace() async -> PlayerPlace?
+    /// Address of the item asked for last.
+    var openedURL: String? { get }
     func seek(relative seconds: Double)
     func seek(absolute seconds: Double)
     func setVolume(_ volume: Double)
@@ -68,6 +73,9 @@ protocol PlayerEngine: AnyObject {
 
 extension PlayerEngine {
     func pause() { togglePause() }
+    func play() {}
+    func readPlace() async -> PlayerPlace? { nil }
+    var openedURL: String? { nil }
     func show(_ subtitle: ExternalSubtitle) {}
     func setVolumeGain(_ decibels: Double) {}
     func replay() {}
@@ -223,7 +231,7 @@ final class PlayerController {
         if self.duration != duration { self.duration = duration }
         if self.isPaused != isPaused { self.isPaused = isPaused }
         if self.isMuted != isMuted { self.isMuted = isMuted }
-        if self.playbackSpeed != speed { self.playbackSpeed = speed }
+        if groupControls == nil, self.playbackSpeed != speed { self.playbackSpeed = speed }
         if self.audioTracks != audioTracks { self.audioTracks = audioTracks }
         if self.subtitleTracks != subtitleTracks { self.subtitleTracks = subtitleTracks }
         defer {
@@ -252,7 +260,7 @@ final class PlayerController {
     func updateWhileOpening(isPaused: Bool, isMuted: Bool, speed: Double) {
         if self.isPaused != isPaused { self.isPaused = isPaused }
         if self.isMuted != isMuted { self.isMuted = isMuted }
-        if playbackSpeed != speed { playbackSpeed = speed }
+        if groupControls == nil, playbackSpeed != speed { playbackSpeed = speed }
     }
 
     /// Where another stream of the same video must start: the position on screen, or the one this stream was asked for
@@ -261,8 +269,14 @@ final class PlayerController {
         isVideoShown ? currentTime : playback.startSeconds
     }
 
+    /// In a group, what the user asks goes to the others too (see `WatchTogether`).
+    var groupControls: GroupControls? {
+        didSet { if groupControls != nil, playbackSpeed != 1 { setSpeed(1) } }
+    }
+
     func togglePlayPause() {
         stopFade()
+        if let groupControls { groupControls.playPause(); return }
         triggerCenterSplash(icon: isPaused ? "play.fill" : "pause.fill")
         engine?.togglePause()
     }
@@ -286,6 +300,7 @@ final class PlayerController {
         cancelFade()
         let icon = AppSettings.skipIcon(forward: seconds > 0, seconds: UInt32(abs(seconds)))
         triggerCenterSplash(icon: icon)
+        if groupControls != nil { seek(absolute: currentTime + seconds); return }
         engine?.seek(relative: seconds)
     }
 
@@ -299,6 +314,7 @@ final class PlayerController {
         pendingSeekTarget = target
         pendingSeekDeadline = Date().addingTimeInterval(4)
         currentTime = target
+        if let groupControls { groupControls.seek(target); return }
         engine?.seek(absolute: target)
     }
 
@@ -495,6 +511,7 @@ final class PlayerController {
 
     /// [ and ] keys: one speed down or up.
     func stepSpeed(faster: Bool) {
+        guard groupControls == nil else { return }
         setSpeed(PlaybackSpeeds.step(from: playbackSpeed, faster: faster))
     }
 
@@ -566,8 +583,8 @@ final class PlayerController {
 
     func jumpToChapter(_ index: Int) {
         cancelFade()
-        // mpv does not know the chapters of a converted video: a jump to their time instead.
-        if serverAudioTracks != nil {
+        // mpv does not know the chapters of a converted video: a jump to their time instead. So does a group.
+        if serverAudioTracks != nil || groupControls != nil {
             if let chapter = chapters.first(where: { $0.index == index }) { seek(absolute: chapter.timeSeconds) }
             return
         }

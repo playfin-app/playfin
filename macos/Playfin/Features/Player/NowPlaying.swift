@@ -52,7 +52,7 @@ final class NowPlayingCenter {
         guard let artworkURL else { return }
         artworkTask = Task {
             let loaded = try? await ImageCache.shared.loadImage(forKey: ImageCache.cacheKey(for: artworkURL), from: artworkURL)
-            guard let image = loaded ?? nil, !Task.isCancelled else { return }
+            guard let image = loaded, !Task.isCancelled else { return }
             nonisolated(unsafe) let artworkImage = image
             info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: image.size) { _ in artworkImage }
             MPNowPlayingInfoCenter.default().nowPlayingInfo = info

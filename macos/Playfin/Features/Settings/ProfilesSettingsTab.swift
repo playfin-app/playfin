@@ -103,7 +103,7 @@ private struct ServerSection: View {
                 .labelsHidden()
                 .frame(width: 110)
                 // In a Form, a field's title shows as a label: only the prompt is used.
-                TextField("Address", text: $newURL, prompt: Text("https://jellyfin.example.com or 192.0.2.10:8096"))
+                TextField("Address", text: $newURL, prompt: Text(verbatim: tr("https://jellyfin.example.com or 192.0.2.10:8096")))
                     .labelsHidden()
                     .textFieldStyle(.roundedBorder)
                     .onSubmit(add)

@@ -306,6 +306,88 @@ final class ScreenshotTests: XCTestCase {
         )
     }
 
+    /// Lyrics, queue, bookmarks, menu bar, groups, requests and headers.
+    func testRenderExtras() async throws {
+        guard let dir = outputDirectory else { throw XCTSkip("RENDER_SCREENSHOTS not set") }
+        let server = try await MockHttpServer.start(handler: { request in
+            if request.contains("/Lyrics") {
+                let lines = ["The night is long", "And the road is wide", "", "I hear the sea on the other side of the hill, and it calls my name",
+                             "Far from the town", "Where the river goes down"]
+                let json = lines.enumerated().map { #"{"Text":"\#($1)","Start":\#($0 * 100_000_000)}"# }.joined(separator: ",")
+                return (200, #"{"Lyrics":[\#(json)]}"#)
+            }
+            if request.contains("/SyncPlay/List") {
+                return (200, #"[{"GroupId":"g","GroupName":"Friday evening","Participants":["Ana","Bo","Chloe"]}]"#)
+            }
+            if request.contains("/api/v1/search") {
+                let title = { (id: Int, kind: String, name: String, status: Int) in
+                    #"{"id":\#(id),"mediaType":"\#(kind)","title":"\#(name)","releaseDate":"202\#(id)-01-01","mediaInfo":{"status":\#(status)},"#
+                        + #""overview":"A long summary that tells what happens in this title, on two lines at the most, and not one more."}"#
+                }
+                let all = [title(1, "movie", "Alone at last", 1), title(2, "tv", "Alone: the series", 4), title(3, "movie", "Not alone", 2)]
+                return (200, #"{"results":[\#(all.joined(separator: ","))]}"#)
+            }
+            return (200, #"{"Items":[],"TotalRecordCount":0}"#)
+        }, cookie: "connect.sid=abc")
+        defer { server.stop() }
+        let model = AppModel()
+        let address = "http://127.0.0.1:\(server.port)"
+        model.client = JellyfinClient.restore(
+            info: SessionInfo(serverUrl: address, serverId: "s", userId: "u", accessToken: "t"), cacheDir: FileManager.default.temporaryDirectory.path
+        )
+        let songs = (1...6).map { demoMovie($0, type: "Audio", name: "Song number \($0)") }
+        seedImages(model: model, items: songs)
+        model.playAudioQueue(songs, startingAt: 1)
+        model.showsLyrics = true
+        let controller = model.musicController
+        controller.duration = 214
+        controller.currentTime = 33
+        controller.isVideoShown = true
+        let playback = try XCTUnwrap(model.musicPlayback)
+        try await renderOnceLoaded(
+            ExpandedMusicPlayerView(playback: playback).environment(model), size: CGSize(width: 1200, height: 760), name: "check-lyrics", to: dir
+        )
+        model.requests.open(profile: "render")
+        _ = try await model.requests.connect(to: address, username: "a", password: "b")
+        defer { model.requests.disconnect() }
+        model.bookmarks.open(profile: "render", in: dir)
+        defer { try? FileManager.default.removeItem(at: dir.appendingPathComponent("bookmarks")) }
+        let popovers = HStack(alignment: .top, spacing: 20) {
+            QueuePopover(items: songs, currentItemId: songs[1].id, onSelect: { _ in }, options: MusicOptions(song: songs[1])).background(Color(white: 0.16))
+            VStack(spacing: 20) {
+                MenuBarPlayer().background(Color(white: 0.2))
+                TogetherPanel(video: (movie: songs[0], seconds: { 0 })).padding(18).frame(width: 320).background(Color(white: 0.16))
+            }
+        }
+        try await renderOnceLoaded(
+            popovers.environment(model).padding(20), size: CGSize(width: 740, height: 620), name: "check-extras-popovers", to: dir
+        )
+
+        let books = (1...2).map { demoMovie($0 + 10, type: "AudioBook", name: "Part \($0)") }
+        seedImages(model: model, items: books)
+        model.playAudioQueue(books)
+        controller.duration = 4000
+        for (seconds, name) in [(120.0, "The storm"), (1500, "Where the letter is read aloud, a rather long name"), (3000, "Part 1")] {
+            model.bookmarks.add(itemId: books[0].id, seconds: seconds, name: name)
+        }
+        model.bookmarks.add(itemId: books[1].id, seconds: 65, name: "The end")
+        try await renderOnceLoaded(
+            HStack(alignment: .top, spacing: 20) {
+                BookmarksPopover(close: {}).background(Color(white: 0.16))
+                HeadersSheet(address: "https://jellyfin.example.com").background(Color(white: 0.2))
+            }.environment(model).padding(20),
+            size: CGSize(width: 920, height: 420), name: "check-extras-bookmarks", to: dir
+        )
+        try await renderOnceLoaded(
+            VStack(alignment: .leading, spacing: 20) {
+                MissingTitles(query: "alone", isAlone: false)
+                Spacer()
+            }.environment(model).padding(30).background(Theme.Colors.background),
+            size: CGSize(width: 960, height: 420), name: "check-extras-requests", to: dir
+        )
+        model.stopMusic()
+    }
+
     /// A real HDR file, given by `HDR_FILE`: the picture taken must look like an ordinary one.
     func testCaptureOfAnHDRFile() async throws {
         guard let dir = outputDirectory, let path = ProcessInfo.processInfo.environment["HDR_FILE"] else { throw XCTSkip("HDR_FILE not set") }

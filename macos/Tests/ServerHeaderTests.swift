@@ -56,7 +56,7 @@ final class ServerHeaderTests: AppTestCase {
     func testEveryRequestHasThem() async throws {
         let asked = OSAllocatedUnfairLock<[String: Bool]>(initialState: [:])
         let server = try await MockHttpServer.start(handler: { request in
-            let path = request.components(separatedBy: " ").dropFirst().first.map(String.init) ?? ""
+            let path = request.components(separatedBy: " ").dropFirst().first ?? ""
             asked.withLock { $0[path.components(separatedBy: "?")[0]] = request.lowercased().contains("cf-access-client-secret: s3cret, with a comma") }
             return (200, #"{"Items":[],"TotalRecordCount":0}"#)
         })

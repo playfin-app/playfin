@@ -89,7 +89,7 @@ pub struct RequestClient {
     cookie: Mutex<Option<String>>,
 }
 
-/// "http://nas:5055/" → "http://nas:5055". Without a scheme: http, as typed in a browser on a home network.
+/// "http://nas.example.com:5055/" → "http://nas.example.com:5055". Without a scheme: http, as typed in a browser on a home network.
 fn clean_address(address: &str) -> Result<String, JellyfinError> {
     let invalid = || JellyfinError::InvalidInput("address of the request server".into());
     let address = address.trim();

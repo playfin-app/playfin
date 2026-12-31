@@ -21,7 +21,7 @@ struct RequestsSection: View {
                 }
             } else {
                 HStack {
-                    TextField("Address", text: $address, prompt: Text("https://requests.example.com or 192.0.2.10:5055"))
+                    TextField("Address", text: $address, prompt: Text(verbatim: tr("https://requests.example.com or 192.0.2.10:5055")))
                         .labelsHidden()
                         .onSubmit(connect)
                     Button(isConnecting ? "Connecting…" : "Connect", action: connect)

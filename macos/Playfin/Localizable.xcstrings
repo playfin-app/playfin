@@ -4,6 +4,26 @@
     "" : {
       "shouldTranslate" : false
     },
+    "\"%@\" cannot be sent: its name or its value is not valid, or the app fills it in itself." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %@ » ne peut pas être envoyé : son nom ou sa valeur n’est pas valide, ou l’app le remplit elle-même."
+          }
+        }
+      }
+    },
+    "\"%@\" is not in the library." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %@ » n’est pas dans la bibliothèque."
+          }
+        }
+      }
+    },
     "%@ %@" : {
       "shouldTranslate" : false
     },
@@ -18,6 +38,9 @@
       }
     },
     "%@ (%lld)" : {
+      "shouldTranslate" : false
+    },
+    "%@ / %@" : {
       "shouldTranslate" : false
     },
     "%@ Both can also be changed in the player, in the audio menu." : {
@@ -46,6 +69,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ téléchargements"
+          }
+        }
+      }
+    },
+    "%@ has joined the group" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ a rejoint le groupe"
+          }
+        }
+      }
+    },
+    "%@ has left the group" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ a quitté le groupe"
           }
         }
       }
@@ -82,6 +125,16 @@
     },
     "%@ — %@" : {
       "shouldTranslate" : false
+    },
+    "%@'s group" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Groupe de %@"
+          }
+        }
+      }
     },
     "%@, converted to SDR" : {
       "localizations" : {
@@ -514,12 +567,32 @@
         }
       }
     },
+    "A header has no name." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un en-tête n’a pas de nom."
+          }
+        }
+      }
+    },
     "A light, fast native client for Jellyfin" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Une application légère et rapide pour Jellyfin"
+          }
+        }
+      }
+    },
+    "A mix requires a connection to the Jellyfin server." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pour lancer un mix, il faut être connecté au serveur Jellyfin."
           }
         }
       }
@@ -584,12 +657,32 @@
         }
       }
     },
+    "Add a bookmark here (B)" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajouter un signet ici (B)"
+          }
+        }
+      }
+    },
     "Add a connection address" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ajouter une adresse de connexion"
+          }
+        }
+      }
+    },
+    "Add a header" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajouter un en-tête"
           }
         }
       }
@@ -720,6 +813,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Adresse"
+          }
+        }
+      }
+    },
+    "Adds the two names of a Cloudflare service token" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajoute les deux noms d’un jeton de service Cloudflare"
           }
         }
       }
@@ -1124,6 +1227,26 @@
         }
       }
     },
+    "Bookmark in an audiobook" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Signet dans un livre audio"
+          }
+        }
+      }
+    },
+    "Bookmarks" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Signets"
+          }
+        }
+      }
+    },
     "Books" : {
       "localizations" : {
         "fr" : {
@@ -1294,6 +1417,16 @@
         }
       }
     },
+    "Choose a film or an episode: it opens for everyone." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisis un film ou un épisode : il s’ouvre pour tout le monde."
+          }
+        }
+      }
+    },
     "Choose a photo…" : {
       "localizations" : {
         "fr" : {
@@ -1434,6 +1567,9 @@
         }
       }
     },
+    "Cloudflare Access" : {
+      "shouldTranslate" : false
+    },
     "Collapsed" : {
       "localizations" : {
         "fr" : {
@@ -1484,12 +1620,32 @@
         }
       }
     },
+    "Connect" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se connecter"
+          }
+        }
+      }
+    },
     "Connected" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Connecté"
+          }
+        }
+      }
+    },
+    "Connecting…" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connexion…"
           }
         }
       }
@@ -1734,6 +1890,16 @@
         }
       }
     },
+    "Delete the bookmark" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimer le signet"
+          }
+        }
+      }
+    },
     "Delete the playlist" : {
       "localizations" : {
         "fr" : {
@@ -1824,6 +1990,16 @@
         }
       }
     },
+    "Disconnect" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se déconnecter"
+          }
+        }
+      }
+    },
     "Dolby Vision profile 5 (no HDR10 base): the colours may look wrong with this player" : {
       "localizations" : {
         "fr" : {
@@ -1870,6 +2046,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Télécharge un film, un épisode ou une saison depuis sa page pour le regarder sans connexion."
+          }
+        }
+      }
+    },
+    "Download the next episodes automatically" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Télécharger automatiquement les épisodes suivants"
           }
         }
       }
@@ -2097,6 +2283,16 @@
         }
       }
     },
+    "Everyone in the group sees the same video at the same time. Play, pause and jumps are shared." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tout le groupe voit la même vidéo en même temps. Lecture, pause et sauts sont partagés."
+          }
+        }
+      }
+    },
     "Expanded" : {
       "localizations" : {
         "fr" : {
@@ -2217,6 +2413,16 @@
         }
       }
     },
+    "Film" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Film"
+          }
+        }
+      }
+    },
     "Filter this library" : {
       "localizations" : {
         "fr" : {
@@ -2253,6 +2459,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Chercher des sous-titres en ligne…"
+          }
+        }
+      }
+    },
+    "Find the titles of the library with Spotlight" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trouver les titres de la bibliothèque avec Spotlight"
           }
         }
       }
@@ -2420,6 +2636,26 @@
         }
       }
     },
+    "Headers of this address" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En-têtes de cette adresse"
+          }
+        }
+      }
+    },
+    "Headers…" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En-têtes…"
+          }
+        }
+      }
+    },
     "Hide" : {
       "localizations" : {
         "fr" : {
@@ -2506,6 +2742,16 @@
         }
       }
     },
+    "In the library" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dans la bibliothèque"
+          }
+        }
+      }
+    },
     "Information" : {
       "localizations" : {
         "fr" : {
@@ -2568,6 +2814,26 @@
     },
     "Jellyfin %@ · %@" : {
       "shouldTranslate" : false
+    },
+    "Join" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rejoindre"
+          }
+        }
+      }
+    },
+    "Joining…" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connexion au groupe…"
+          }
+        }
+      }
     },
     "Keep the cache on disk rather than in memory" : {
       "localizations" : {
@@ -2665,6 +2931,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Quitter le plein écran"
+          }
+        }
+      }
+    },
+    "Leave the group" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quitter le groupe"
           }
         }
       }
@@ -2875,6 +3151,16 @@
         }
       }
     },
+    "Lyrics" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paroles"
+          }
+        }
+      }
+    },
     "Machine translation" : {
       "localizations" : {
         "fr" : {
@@ -3031,6 +3317,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Cache des informations vidé. Il sera reconstruit à la prochaine connexion au serveur."
+          }
+        }
+      }
+    },
+    "Mix" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mix"
+          }
+        }
+      }
+    },
+    "Mix from this song" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mix à partir de cette chanson"
           }
         }
       }
@@ -3215,6 +3521,16 @@
         }
       }
     },
+    "My server is behind a gate (Cloudflare Access…)" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mon serveur est derrière un portail (Cloudflare Access…)"
+          }
+        }
+      }
+    },
     "Name" : {
       "localizations" : {
         "fr" : {
@@ -3241,6 +3557,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nom (Z → A)"
+          }
+        }
+      }
+    },
+    "Name of the bookmark" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nom du signet"
           }
         }
       }
@@ -3465,6 +3791,26 @@
         }
       }
     },
+    "No group at the moment." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun groupe pour le moment."
+          }
+        }
+      }
+    },
+    "No lyrics for this song." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pas de paroles pour cette chanson."
+          }
+        }
+      }
+    },
     "No matching item" : {
       "localizations" : {
         "fr" : {
@@ -3595,6 +3941,36 @@
         }
       }
     },
+    "Not in your library" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Absents de ta bibliothèque"
+          }
+        }
+      }
+    },
+    "Nothing answers at this address." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rien ne répond à cette adresse."
+          }
+        }
+      }
+    },
+    "Nothing else was found." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rien d’autre n’a été trouvé."
+          }
+        }
+      }
+    },
     "Nothing found in this language. The server needs a plugin for this, such as Open Subtitles." : {
       "localizations" : {
         "fr" : {
@@ -3635,12 +4011,32 @@
         }
       }
     },
+    "Nothing to resume." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rien à reprendre."
+          }
+        }
+      }
+    },
     "Nothing to show yet" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Rien à afficher pour l’instant"
+          }
+        }
+      }
+    },
+    "Nothing was found, in your library or outside it." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rien n’a été trouvé, ni dans ta bibliothèque ni ailleurs."
           }
         }
       }
@@ -3661,6 +4057,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Aucun"
+          }
+        }
+      }
+    },
+    "Off (repeat)" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Off"
           }
         }
       }
@@ -3761,12 +4173,32 @@
         }
       }
     },
+    "On its way" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En route"
+          }
+        }
+      }
+    },
     "On the local network, one connection is often enough. Several connections mainly help remotely." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sur le réseau local, une connexion suffit souvent. En avoir plusieurs aide surtout à distance."
+          }
+        }
+      }
+    },
+    "On this Mac" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sur ce Mac"
           }
         }
       }
@@ -3813,6 +4245,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Open"
+          }
+        }
+      }
+    },
+    "Open Playfin" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrir Playfin"
           }
         }
       }
@@ -3963,6 +4405,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Partie %lld sur %lld"
+          }
+        }
+      }
+    },
+    "Partly in the library" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En partie dans la bibliothèque"
           }
         }
       }
@@ -4319,6 +4771,26 @@
     },
     "Playfin" : {
       "shouldTranslate" : false
+    },
+    "Playfin does not know this link." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Playfin ne connaît pas ce lien."
+          }
+        }
+      }
+    },
+    "Playfin group" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Groupe Playfin"
+          }
+        }
+      }
     },
     "Playfin is free software (MPL-2.0 licence). It is not an official product of the Jellyfin project." : {
       "localizations" : {
@@ -4700,6 +5172,16 @@
         }
       }
     },
+    "Refused" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Refusé"
+          }
+        }
+      }
+    },
     "Released" : {
       "localizations" : {
         "fr" : {
@@ -4760,6 +5242,16 @@
         }
       }
     },
+    "Remove this header" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enlever cet en-tête"
+          }
+        }
+      }
+    },
     "Remove your photo" : {
       "localizations" : {
         "fr" : {
@@ -4790,6 +5282,16 @@
         }
       }
     },
+    "Rename…" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Renommer…"
+          }
+        }
+      }
+    },
     "Repackaged by the server (same picture)" : {
       "localizations" : {
         "fr" : {
@@ -4806,6 +5308,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Échec de la réparation : %@"
+          }
+        }
+      }
+    },
+    "Repeat" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Répéter"
+          }
+        }
+      }
+    },
+    "Request" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Demander"
+          }
+        }
+      }
+    },
+    "Request every season" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Demander toutes les saisons"
+          }
+        }
+      }
+    },
+    "Requests (Seerr, Jellyseerr)" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Demandes (Seerr, Jellyseerr)"
           }
         }
       }
@@ -4916,6 +5458,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Réessayer"
+          }
+        }
+      }
+    },
+    "Same volume for every song" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Même volume pour toutes les chansons"
           }
         }
       }
@@ -5046,6 +5598,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Envoyer le Dolby et le DTS tels quels à l’ampli"
+          }
+        }
+      }
+    },
+    "Sent with every request to this address, and to no other. They are kept like your sessions, in a file that only your account of this Mac can read." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Envoyés avec chaque requête à cette adresse, et à aucune autre. Ils sont gardés comme tes sessions, dans un fichier que seul ton compte de ce Mac peut lire."
           }
         }
       }
@@ -5330,6 +5892,16 @@
         }
       }
     },
+    "Skip back" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reculer"
+          }
+        }
+      }
+    },
     "Skip back %u seconds" : {
       "localizations" : {
         "fr" : {
@@ -5376,6 +5948,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Passer le générique"
+          }
+        }
+      }
+    },
+    "Skip forward" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avancer"
           }
         }
       }
@@ -5460,6 +6042,16 @@
         }
       }
     },
+    "Small player in the menu bar during music and audiobooks" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mini-lecteur dans la barre des menus pendant la musique et les livres audio"
+          }
+        }
+      }
+    },
     "Smooth access on the go and at home" : {
       "localizations" : {
         "fr" : {
@@ -5496,6 +6088,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Un problème est survenu"
+          }
+        }
+      }
+    },
+    "Songs that go well with this album, chosen by the server" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Des chansons qui vont bien avec cet album, choisies par le serveur"
+          }
+        }
+      }
+    },
+    "Songs that go well with this artist, chosen by the server" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Des chansons qui vont bien avec cet artiste, choisies par le serveur"
           }
         }
       }
@@ -5566,6 +6178,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Avec"
+          }
+        }
+      }
+    },
+    "Start a group" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Créer un groupe"
+          }
+        }
+      }
+    },
+    "Start a group with this video" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Créer un groupe avec cette vidéo"
+          }
+        }
+      }
+    },
+    "Start a mix" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lancer un mix"
+          }
+        }
+      }
+    },
+    "Starts after two minutes of an episode. Not on a phone's connection sharing, nor with less than 10 GB free on the disk." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Commence après deux minutes d’un épisode. Pas avec le partage de connexion d’un téléphone, ni avec moins de 10 Go libres sur le disque."
           }
         }
       }
@@ -5870,6 +6522,16 @@
         }
       }
     },
+    "The connection to the group was lost." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La connexion au groupe a été perdue."
+          }
+        }
+      }
+    },
     "The content of \"%@\" could not be read." : {
       "localizations" : {
         "fr" : {
@@ -5920,6 +6582,26 @@
         }
       }
     },
+    "The group is listening to music: Playfin only follows videos." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le groupe écoute de la musique : Playfin ne suit que les vidéos."
+          }
+        }
+      }
+    },
+    "The headers could not be saved." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les en-têtes n’ont pas pu être enregistrés."
+          }
+        }
+      }
+    },
     "The list is deleted from the server for good. The videos and songs it contains are kept." : {
       "localizations" : {
         "fr" : {
@@ -5950,12 +6632,42 @@
         }
       }
     },
+    "The lyrics could not be read." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les paroles n’ont pas pu être lues."
+          }
+        }
+      }
+    },
     "The network does not answer." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Le réseau ne répond pas."
+          }
+        }
+      }
+    },
+    "The next %u" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les %u suivants"
+          }
+        }
+      }
+    },
+    "The next one" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le suivant"
           }
         }
       }
@@ -5996,6 +6708,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "La playlist n’a pas pu être modifiée."
+          }
+        }
+      }
+    },
+    "The request server does not answer." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le serveur de demandes ne répond pas."
+          }
+        }
+      }
+    },
+    "The request server has a problem." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le serveur de demandes a un problème."
+          }
+        }
+      }
+    },
+    "The request server refuses it: your account may not ask for this title, or has reached its limit." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le serveur de demandes refuse : ton compte ne peut pas demander ce titre, ou a atteint sa limite."
           }
         }
       }
@@ -6080,12 +6822,32 @@
         }
       }
     },
+    "The server does not allow this account to watch with others." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le serveur ne permet pas à ce compte de regarder à plusieurs."
+          }
+        }
+      }
+    },
     "The server does not have this item any more." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Le serveur n’a plus cet élément."
+          }
+        }
+      }
+    },
+    "The server found no songs that go with \"%@\"." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le serveur n’a trouvé aucune chanson qui va avec « %@ »."
           }
         }
       }
@@ -6130,6 +6892,16 @@
         }
       }
     },
+    "The server refused it." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le serveur a refusé."
+          }
+        }
+      }
+    },
     "The server refuses this to your account." : {
       "localizations" : {
         "fr" : {
@@ -6140,12 +6912,62 @@
         }
       }
     },
+    "The titles given to Spotlight stay on this Mac." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les titres donnés à Spotlight restent sur ce Mac."
+          }
+        }
+      }
+    },
+    "Then the search also shows the films and series that your library does not have, and you can ask for them. Playfin signs in there with the open profile: only give the address of a server you trust." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La recherche montre alors aussi les films et les séries absents de ta bibliothèque, et tu peux les demander. Playfin s’y connecte avec le profil ouvert : ne donne que l’adresse d’un serveur de confiance."
+          }
+        }
+      }
+    },
+    "There is no request server at this address." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il n’y a pas de serveur de demandes à cette adresse."
+          }
+        }
+      }
+    },
+    "This account may not use the request server." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce compte ne peut pas utiliser le serveur de demandes."
+          }
+        }
+      }
+    },
     "This address answers with another server." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Un autre serveur répond à cette adresse."
+          }
+        }
+      }
+    },
+    "This address is not valid, or leads to another one." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette adresse n’est pas valide, ou mène à une autre."
           }
         }
       }
@@ -6210,6 +7032,16 @@
         }
       }
     },
+    "This group no longer exists." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce groupe n’existe plus."
+          }
+        }
+      }
+    },
     "This item is no longer available, or the server is not responding." : {
       "localizations" : {
         "fr" : {
@@ -6270,6 +7102,36 @@
         }
       }
     },
+    "This server needs the name and password of your Jellyfin account. They are sent once and not kept." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce serveur a besoin du nom et du mot de passe de ton compte Jellyfin. Ils sont envoyés une fois et ne sont pas gardés."
+          }
+        }
+      }
+    },
+    "This song" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette chanson"
+          }
+        }
+      }
+    },
+    "This title could not be opened." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce titre n’a pas pu être ouvert."
+          }
+        }
+      }
+    },
     "This value is not valid." : {
       "localizations" : {
         "fr" : {
@@ -6286,6 +7148,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Cette version du serveur est trop ancienne : il faut au moins la 10.9."
+          }
+        }
+      }
+    },
+    "This video could not be opened." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette vidéo n’a pas pu être ouverte."
           }
         }
       }
@@ -6590,6 +7462,26 @@
         }
       }
     },
+    "Uses the volume that the server measured. A song that it did not measure stays as it is." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Utilise le volume mesuré par le serveur. Une chanson qu’il n’a pas mesurée reste comme elle est."
+          }
+        }
+      }
+    },
+    "Value" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Valeur"
+          }
+        }
+      }
+    },
     "Version" : {
       "localizations" : {
         "fr" : {
@@ -6690,12 +7582,32 @@
         }
       }
     },
+    "Waiting for approval" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En attente d’approbation"
+          }
+        }
+      }
+    },
     "Waiting for approval on your other device…" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "En attente de ton accord sur l’autre appareil…"
+          }
+        }
+      }
+    },
+    "Waiting for everyone to be ready…" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On attend que tout le monde soit prêt…"
           }
         }
       }
@@ -6770,6 +7682,36 @@
         }
       }
     },
+    "Watch together" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Regarder à plusieurs"
+          }
+        }
+      }
+    },
+    "Watch together…" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Regarder à plusieurs…"
+          }
+        }
+      }
+    },
+    "Watch with the group again" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Regarder à nouveau avec le groupe"
+          }
+        }
+      }
+    },
     "Watched" : {
       "localizations" : {
         "fr" : {
@@ -6812,6 +7754,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Blanc"
+          }
+        }
+      }
+    },
+    "Whole queue" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toute la file"
+          }
+        }
+      }
+    },
+    "Wrong name or password." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nom ou mot de passe incorrect."
           }
         }
       }
@@ -6866,6 +7828,16 @@
         }
       }
     },
+    "You are no longer in the group." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu n’es plus dans le groupe."
+          }
+        }
+      }
+    },
     "You are not allowed to change this collection." : {
       "localizations" : {
         "fr" : {
@@ -6896,12 +7868,42 @@
         }
       }
     },
+    "You are watching together: %@" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous regardez à plusieurs : %@"
+          }
+        }
+      }
+    },
+    "You closed the player: the group goes on without you." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu as fermé le lecteur : le groupe continue sans toi."
+          }
+        }
+      }
+    },
     "You must sign in first." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Il faut d’abord te connecter."
+          }
+        }
+      }
+    },
+    "Your account may not see what this group is watching." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ton compte ne peut pas voir ce que ce groupe regarde."
           }
         }
       }
@@ -6922,6 +7924,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ta session a expiré. Reconnecte-toi."
+          }
+        }
+      }
+    },
+    "Your session on the request server has expired. Sign in again in Settings ▸ Profiles." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ta session sur le serveur de demandes a expiré. Reconnecte-toi dans Réglages ▸ Profils."
           }
         }
       }
@@ -6959,6 +7971,16 @@
     "https://jellyfin.example.com:8096" : {
       "shouldTranslate" : false
     },
+    "https://requests.example.com or 192.0.2.10:5055" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "https://requests.example.com ou 192.0.2.10:5055"
+          }
+        }
+      }
+    },
     "https://…" : {
       "shouldTranslate" : false
     },
@@ -6988,6 +8010,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "mpv et FFmpeg sont utilisés dans leur version LGPL et liés dynamiquement."
+          }
+        }
+      }
+    },
+    "own headers" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "en-têtes ajoutés"
           }
         }
       }

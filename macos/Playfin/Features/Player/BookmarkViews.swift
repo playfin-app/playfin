@@ -103,7 +103,7 @@ struct BookmarksPopover: View {
                 .foregroundStyle(.white)
                 .padding(.horizontal, 10)
             Button { model.addBookmark() } label: {
-                Label("Add one here (B)", systemImage: "plus")
+                Label("Add a bookmark here (B)", systemImage: "plus")
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity, alignment: .leading)

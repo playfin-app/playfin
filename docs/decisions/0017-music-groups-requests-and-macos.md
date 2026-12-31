@@ -1,0 +1,46 @@
+# 0017 — Music, watching together, requests, and more of macOS
+
+Date: 2026-12-31. Checked against the sources of Jellyfin 12.4 and the description of the Seerr API, with fake servers and the real player. **Not yet tried on real servers.**
+
+## Music
+
+- Same volume: the gain measured by the server goes to `volume-gain` of mpv. It is never above 0 dB: the server does not tell the peaks of a song, and raising a quiet one could make them crackle. An album played alone keeps the differences wanted between its songs.
+- Repeat a song: mpv is at its end and paused. The jump to the beginning comes first, and `pause` is removed once `eof-reached` is false again (see 0016 for the same trap).
+- The lyrics and the mixes come from the server. Lyrics without times are shown without following the song.
+
+## Bookmarks
+
+- Jellyfin has nothing like it: one file on this Mac for each profile, kept after a sign-out. A file that cannot be read is put aside, never written over.
+
+## macOS
+
+- Spotlight receives the titles once a day, all together, so that those removed from the server go away. Nothing changes if one library could not be read. A click opens the right profile first.
+- **No App Intents.** They were written, then removed: without an Apple developer team, macOS does not recognise the app (`linkd`: "Unable to get teamId"), and an action that shows in Shortcuts but does not run is worse than none. The `playfin://` links do the same through "Open URLs". A web page can open them too: they never delete or change anything.
+
+## Next episodes
+
+- Off at first. Starts after two minutes, so that opening an episode by mistake costs nothing. An episode that the user deletes does not come back during the same session.
+
+## Headers of a server
+
+- For a server behind a gate (Cloudflare Access…). They are secrets: a file with permissions 600, left out of backups, hidden from the logs.
+- They belong to an address (host and port). The core adds them to its requests; the pictures and the web socket ask it for them. A redirection to another place, or to `http`, loses them.
+- Limit: mpv and FFmpeg follow the redirections of a video themselves, with the headers they were given (it was already so for the token). A Jellyfin server does not redirect its videos.
+
+## Requests (Seerr, Jellyseerr)
+
+- This changes "Playfin only talks to your Jellyfin server": it also talks to the request server, whose address the user types, and to nothing else. The posters go through it (`/imageproxy`), never through the website they come from.
+- Sign-in with Quick Connect: the request server gives a code, and the app approves it with the open account. No password to type. It gives that server access to the account, hence the sentence in the settings.
+- The session is a cookie (`connect.sid`), kept like a token. The client follows no redirection, so that it cannot leave.
+- An expired session and a refusal are both a 403: `/auth/me` tells them apart.
+
+## Watching together (SyncPlay)
+
+- The server decides. What the user asks is sent to it, and it answers to everyone with a command and the time to carry it out. `PlayerController.groupControls` sends the buttons, the keys and the media keys that way.
+- Clock: several exchanges (`/GetUtcTime`), the fastest one counts. Without it, a Mac a second ahead would start a second too early.
+- An item opens paused. `Ready` is only sent once its picture is on screen, at the right place.
+- Every second, the position is read directly from mpv (the one on screen can be 250 ms old). Less than 0.12 s away: nothing. Up to 2.5 s: 8% faster or slower at most. More: a jump. Measured with two real players: less than 0.15 s between them.
+- A network too slow for two seconds: the player pauses and says so, and everyone waits. It then says that it is ready **paused**, because the server only sends the new start to everyone in that case.
+- Closing the player is not leaving the group: the others go on, no longer wait for this Mac, and the next video opens again. The sleep timer leaves the group.
+- A click on the picture does not pause in a group: a double click for the full screen would stop the film of everyone.
+- Only videos: a group that plays music is not followed.

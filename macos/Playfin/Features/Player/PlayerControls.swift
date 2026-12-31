@@ -226,9 +226,12 @@ struct PlayerControlsOverlay: View {
         HStack(spacing: 6) {
             if movie.isAudio {
                 if let model, movie.isMusicTrack {
-                    PlayerIconButton(
-                        systemImage: model.showsLyrics ? "quote.bubble.fill" : "quote.bubble", help: tr("Lyrics")
-                    ) { model.showsLyrics.toggle() }
+                    Button { model.showsLyrics.toggle() } label: {
+                        PlayerDockIcon(systemImage: "quote.bubble", isOn: model.showsLyrics)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Lyrics")
+                    .accessibilityLabel("Lyrics")
                 }
                 if movie.isAudioBook || !controller.chapters.isEmpty {
                     PlayerDockPopoverButton(
@@ -659,6 +662,25 @@ struct PlayerScrubber: View {
 
 enum PlayerPopoverKind: Hashable { case audio, subtitles, chapters, bookmarks, queue, together, options }
 
+/// Icon of the bottom dock: black on white while it is on.
+struct PlayerDockIcon: View {
+    let systemImage: String
+    let isOn: Bool
+    @State private var isHovered = false
+
+    var body: some View {
+        Image(systemName: systemImage)
+            .font(.system(size: 15, weight: .medium))
+            .foregroundStyle(isOn ? Color.black : Color.white.opacity(isHovered ? 1 : 0.85))
+            .frame(width: 34, height: 34)
+            .background(Circle().fill(isOn ? Color.white : (isHovered ? Color.white.opacity(0.14) : Color.clear)))
+            .contentShape(Circle())
+            .animation(Theme.Motion.hover, value: isHovered)
+            .animation(Theme.Motion.hover, value: isOn)
+            .onHover { isHovered = $0 }
+    }
+}
+
 /// Monochrome icon button integrated directly inside the bottom glass dock (Audio, Subtitles, Options).
 struct PlayerDockPopoverButton<Content: View>: View {
     let systemImage: String
@@ -666,30 +688,15 @@ struct PlayerDockPopoverButton<Content: View>: View {
     let kind: PlayerPopoverKind
     @Binding var openPopover: PlayerPopoverKind?
     @ViewBuilder let content: () -> Content
-    @State private var isHovered = false
 
     var body: some View {
         let isOpen = openPopover == kind
         Button {
             openPopover = isOpen ? nil : kind
         } label: {
-            Image(systemName: systemImage)
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(isOpen ? Color.black : Color.white.opacity(isHovered ? 1 : 0.85))
-                .frame(width: 34, height: 34)
-                .background(
-                    Circle().fill(
-                        isOpen
-                            ? Color.white
-                            : (isHovered ? Color.white.opacity(0.14) : Color.clear)
-                    )
-                )
-                .contentShape(Circle())
-                .animation(Theme.Motion.hover, value: isHovered)
-                .animation(Theme.Motion.hover, value: isOpen)
+            PlayerDockIcon(systemImage: systemImage, isOn: isOpen)
         }
         .buttonStyle(.plain)
-        .onHover { isHovered = $0 }
         .help(help)
         .accessibilityLabel(help)
         .popover(

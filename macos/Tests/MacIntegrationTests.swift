@@ -21,7 +21,7 @@ final class MacIntegrationTests: AppTestCase {
         func names(_ profile: String) -> [String] { titles.withLock { $0[profile]?.map(\.name) ?? [] } }
     }
 
-    private nonisolated static func answer(_ line: String) -> (Int, String)? {
+    @Sendable private nonisolated static func answer(_ line: String) -> (Int, String)? {
         if line.contains("parentId=lib-movies") {
             return (200, #"{"Items":[{"Id":"m1","Name":"Alien","Type":"Movie","ProductionYear":1979,"Genres":["Horror"]}],"TotalRecordCount":1}"#)
         }
@@ -134,7 +134,7 @@ final class MacIntegrationTests: AppTestCase {
         XCTAssertEqual(try link("PLAYFIN://PlayPause"), .playPause)
         XCTAssertEqual(try link("playfin://play?title=L%27Arm%C3%A9e%20des%20ombres"), .play(title: "L'Armée des ombres"))
         XCTAssertEqual(try link("playfin://pause?minutes=30"), .pauseLater(minutes: 30))
-        for wrong in ["playfin://play", "playfin://play?title=%20", "playfin://pause?minutes=0", "playfin://pause?minutes=x", "playfin://logout", "https://resume"] {
+        for wrong in ["playfin://play", "playfin://play?title=%20", "playfin://pause?minutes=0", "playfin://pause?minutes=x", "playfin://logout", "https://example.com/resume"] {
             XCTAssertNil(try link(wrong), wrong)
         }
         let types = try XCTUnwrap(Bundle.main.infoDictionary?["CFBundleURLTypes"] as? [[String: Any]])

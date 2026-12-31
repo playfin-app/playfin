@@ -89,6 +89,7 @@ struct MusicMiniBar: View {
     @Environment(\.colorScheme) private var colorScheme
     @State private var showQueuePopover = false
     @State private var showChaptersPopover = false
+    @State private var showBookmarksPopover = false
 
     private var isLight: Bool { colorScheme == .light }
 
@@ -314,6 +315,16 @@ struct MusicMiniBar: View {
                         options: song.isMusicTrack ? MusicOptions(song: song) : nil
                     )
                     .environment(\.colorScheme, .dark)
+                }
+            }
+
+            if song.isAudioBook {
+                miniIconButton("bookmark", isActive: showBookmarksPopover, help: tr("Bookmarks")) {
+                    showBookmarksPopover.toggle()
+                }
+                .popover(isPresented: $showBookmarksPopover, arrowEdge: .top) {
+                    BookmarksPopover(close: { showBookmarksPopover = false })
+                        .environment(\.colorScheme, .dark)
                 }
             }
 
@@ -571,6 +582,12 @@ struct ExpandedMusicPlayerView: View {
         .onChange(of: controller.isPaused) { _, _ in revealControls() }
         .onKeyPress(.space) {
             controller.togglePlayPause()
+            revealControls()
+            return .handled
+        }
+        .onKeyPress("b") {
+            guard song.isAudioBook else { return .ignored }
+            model.addBookmark()
             revealControls()
             return .handled
         }

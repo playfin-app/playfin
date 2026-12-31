@@ -237,6 +237,13 @@ struct PlayerControlsOverlay: View {
                         ChaptersPopover(controller: controller, close: { openPopover = nil })
                     }
                 }
+                if movie.isAudioBook, model != nil {
+                    PlayerDockPopoverButton(
+                        systemImage: "bookmark", help: tr("Bookmarks"), kind: .bookmarks, openPopover: $openPopover
+                    ) {
+                        BookmarksPopover(close: { openPopover = nil })
+                    }
+                }
                 if movie.isMusicTrack || playbackQueue.count > 1 {
                     PlayerDockPopoverButton(
                         systemImage: "music.note.list", help: tr("Queue"), kind: .queue, openPopover: $openPopover
@@ -640,7 +647,7 @@ struct PlayerScrubber: View {
 
 // MARK: - Tracks and options (windows that open upwards)
 
-enum PlayerPopoverKind: Hashable { case audio, subtitles, chapters, queue, options }
+enum PlayerPopoverKind: Hashable { case audio, subtitles, chapters, bookmarks, queue, options }
 
 /// Monochrome icon button integrated directly inside the bottom glass dock (Audio, Subtitles, Options).
 struct PlayerDockPopoverButton<Content: View>: View {

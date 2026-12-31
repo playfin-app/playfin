@@ -177,6 +177,8 @@ final class AppModel {
     let musicController = PlayerController()
     /// Ordered tracks for the active music playback (album, artist discography, or shuffled queue).
     var musicQueue: [Movie] = []
+    /// Moments of the audiobooks to come back to (see `BookmarksModel`).
+    let bookmarks = BookmarksModel()
     /// Lyrics already read.
     @ObservationIgnored var lyricsCache: [String: [LyricLine]] = [:]
     /// The big music player shows the lyrics next to the cover.

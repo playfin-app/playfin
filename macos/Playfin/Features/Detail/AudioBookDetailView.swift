@@ -30,6 +30,7 @@ struct AudioBookDetailView: View {
                         AudiobookChapterList(book: current, chapters: chapters, maxHeight: nil)
                     }
                 }
+                AudiobookBookmarks(parts: [current])
             }
             .audiobookPagePadding()
         }
@@ -463,6 +464,7 @@ private struct MultiPartAudiobookView: View {
                         AudioTrackList(tracks: currentParts, maxHeight: nil, showProgress: true)
                     }
                 }
+                AudiobookBookmarks(parts: currentParts)
             }
             .audiobookPagePadding()
         }
@@ -669,6 +671,19 @@ private struct AudiobookPageBackground: View {
 }
 
 /// "Chapters 13" / "Parts 3" title over the list at the bottom of an audiobook page.
+/// Bookmarks of the book, if it has some.
+private struct AudiobookBookmarks: View {
+    @Environment(AppModel.self) private var model
+    let parts: [Movie]
+
+    var body: some View {
+        let count = model.bookmarks.of(parts.map(\.id)).count
+        if count > 0 {
+            AudiobookListSection(title: tr("Bookmarks"), count: count) { BookmarkList(parts: parts) }
+        }
+    }
+}
+
 private struct AudiobookListSection<Content: View>: View {
     let title: String
     let count: Int

@@ -1,4 +1,6 @@
+import AppKit
 import os
+import SwiftUI
 import XCTest
 @testable import Playfin
 
@@ -41,6 +43,42 @@ final class AutoDownloadTests: AppTestCase {
         XCTAssertEqual(series[1].seasons.map(\.title), ["Season 1", "Season 2", "Specials"])
         XCTAssertEqual(series[1].seasons.map { $0.episodes.map(DownloadedSeries.title) }, [["2 · Title a", "10 · Title b"], ["1 · Title c"], ["Title s"]])
         XCTAssertEqual(DownloadedSeries.count(1), "1 episode")
+    }
+
+    /// An episode that came by itself or with its season was never on screen: its page still opens without the network.
+    func testTheEpisodeOfADownloadOpensOffline() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("jn-offline-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let server = try await MockHttpServer.start(
+            handler: { _ in (200, #"{"Items":[],"TotalRecordCount":0}"#) },
+            file: { $0.contains("/Download") ? Data(repeating: 7, count: 2_000) : nil }
+        )
+        defer { server.stop(); try? FileManager.default.removeItem(at: dir) }
+        let model = makeLibraryModel(server: server, tempDir: dir)
+        model.settings.values.downloadFolder = dir.path
+        defer { model.settings.values.downloadFolder = "" }
+        model.openDownloads(for: try XCTUnwrap(model.client))
+        let id = "offline-\(UUID().uuidString)"
+        var item = episode(id)
+        item.seriesName = "Show"
+        model.downloads.download([item])
+        await waitUntil { model.downloads.downloadedIds.contains(id) }
+        XCTAssertEqual(model.downloads.downloadedItems().map(\.id), [id])
+        XCTAssertEqual(model.downloads.completedSizes[id], 2_000)
+        XCTAssertNil(model.movie(id: id), "never shown before")
+
+        model.isServerUnreachable = true
+        server.stop()
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 600), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: ItemLoaderView(id: id).environment(model))
+        window.orderFront(nil)
+        defer { window.close() }
+        await waitUntil(3) { model.movie(id: id) != nil }
+        XCTAssertEqual(model.movie(id: id)?.seriesName, "Show")
+        model.downloads.remove(id)
+        await waitUntil { model.downloads.downloadedIds.isEmpty }
+        XCTAssertEqual(model.downloads.downloadedItems().count, 0)
     }
 
     func testTimeWatchedAtAnySpeed() {

@@ -119,8 +119,8 @@ struct Shelf<Content: View>: View {
     /// `ShelfCard`.
     var cardWidth: CGFloat?
     /// Card to show first when the row appears (e.g. the episode to watch), with the distance from one card to
-    /// the next. The row opens scrolled to it instead of on the first card.
-    var startCard: (index: Int, stride: CGFloat)?
+    /// the next and the number of cards. The row opens scrolled to it instead of on the first card.
+    var startCard: (index: Int, stride: CGFloat, count: Int)?
     @ViewBuilder let content: Content
     @StateObject private var scroller = ShelfScroller()
     @State private var rowWidth: CGFloat = 0
@@ -178,7 +178,10 @@ struct Shelf<Content: View>: View {
         })
         .onChange(of: fit, initial: true) { _, fit in scroller.page = fit.map { ($0.stride, $0.cardsPerRow) } }
         .onAppear {
-            if let startCard, startCard.index > 0 { scroller.startAt(x: CGFloat(startCard.index) * startCard.stride) }
+            if let startCard, startCard.index > 0 {
+                let width = CGFloat(startCard.count) * startCard.stride - Self.spacing + 2 * horizontalPadding
+                scroller.startAt(x: CGFloat(startCard.index) * startCard.stride, contentWidth: width)
+            }
         }
         .onChange(of: isPageVisible, initial: true) { _, visible in scroller.isActive = visible }
     }
@@ -214,6 +217,8 @@ final class ShelfScroller: ObservableObject {
     private var pendingTargetX: CGFloat?
     /// Position to open the row at (see `Shelf.startCard`), applied once the row's content is wide enough.
     private var startX: CGFloat?
+    /// Width of the row once all its cards are there.
+    private var fullWidth: CGFloat = .infinity
     /// Fitted rows (see `Shelf.cardWidth`): distance from one card to the next and cards per page. The arrows then
     /// move by whole pages and stop on a card edge.
     var page: (stride: CGFloat, cards: Int)?
@@ -268,10 +273,11 @@ final class ShelfScroller: ObservableObject {
     }
 
     /// Opens the row at `x` (from the first card), without animation.
-    func startAt(x: CGFloat) {
+    func startAt(x: CGFloat, contentWidth: CGFloat = .infinity) {
         startX = x
+        fullWidth = contentWidth
         applyStartPosition()
-        // A card near the end can never reach the left edge: the row then goes as far as it can.
+        // In case the row never gets as wide as expected: it goes as far as it can.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
             MainActor.assumeIsolated { self?.applyStartPosition(force: true) }
         }
@@ -280,7 +286,8 @@ final class ShelfScroller: ObservableObject {
     /// The cards of a lazy row arrive over several passes: the start position waits until it can be reached.
     private func applyStartPosition(force: Bool = false) {
         guard let startX, let scrollView else { return }
-        let wanted = minX(of: scrollView) + startX
+        // A card near the end can never reach the left edge: the end of the row is then the place to wait for.
+        let wanted = min(minX(of: scrollView) + startX, max(minX(of: scrollView), fullWidth - scrollView.contentView.bounds.width))
         guard force || maxX(of: scrollView) >= wanted - 1 else { return }
         let target = min(wanted, maxX(of: scrollView))
         self.startX = nil

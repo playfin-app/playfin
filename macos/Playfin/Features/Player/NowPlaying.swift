@@ -19,14 +19,14 @@ final class NowPlayingCenter {
     func start(controller: PlayerController) {
         self.controller = controller
         let center = MPRemoteCommandCenter.shared()
-        add(center.togglePlayPauseCommand) { $0.togglePlayPause() }
-        add(center.playCommand) { if $0.isPaused { $0.togglePlayPause() } }
+        add(center.togglePlayPauseCommand, goesOn: true) { $0.togglePlayPause() }
+        add(center.playCommand, goesOn: true) { if $0.isPaused { $0.togglePlayPause() } }
         add(center.pauseCommand) { if !$0.isPaused { $0.togglePlayPause() } }
         add(center.skipBackwardCommand) { $0.skipBack() }
         add(center.skipForwardCommand) { $0.skipForward() }
         center.skipBackwardCommand.preferredIntervals = [NSNumber(value: controller.skipBackSeconds)]
         center.skipForwardCommand.preferredIntervals = [NSNumber(value: controller.skipForwardSeconds)]
-        add(center.nextTrackCommand) { $0.playNextEpisode?() }
+        add(center.nextTrackCommand, goesOn: true) { $0.playNextEpisode?() }
         add(center.previousTrackCommand) { $0.playPreviousEpisode?() }
         targets.append((center.changePlaybackPositionCommand, center.changePlaybackPositionCommand.addTarget { [weak self] event in
             guard let event = event as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
@@ -92,10 +92,10 @@ final class NowPlayingCenter {
         controller = nil
     }
 
-    private func add(_ command: MPRemoteCommand, _ action: @escaping @MainActor (PlayerController) -> Void) {
+    private func add(_ command: MPRemoteCommand, goesOn: Bool = false, _ action: @escaping @MainActor (PlayerController) -> Void) {
         let target = command.addTarget { [weak self] _ in
             Task { @MainActor in
-                guard let controller = self?.controller else { return }
+                guard let controller = self?.controller, controller.isAnswer?(goesOn) != true else { return }
                 action(controller)
             }
             return .success

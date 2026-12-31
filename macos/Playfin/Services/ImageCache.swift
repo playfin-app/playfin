@@ -37,6 +37,8 @@ public final class ImageCache: @unchecked Sendable {
     private let session: URLSession = {
         let config = URLSessionConfiguration.default
         config.urlCache = nil
+        // Some posters come from another website: nothing of it is kept.
+        config.httpCookieStorage = nil
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
         return URLSession(configuration: config)
     }()

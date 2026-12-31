@@ -369,6 +369,12 @@ const LAYOUTS_WITH_A_CENTRE: &[(&str, usize)] = &[
     ("7.1(wide-side)", 8),
 ];
 
+/// Is there a channel where the voices are? Only then can they be brought out.
+#[uniffi::export]
+pub fn has_voice_channel(channels: &str) -> bool {
+    LAYOUTS_WITH_A_CENTRE.iter().any(|(l, _)| *l == channels)
+}
+
 /// How the voices are brought out. Measured on speech over music, heard in stereo: 6 dB more between them for "light",
 /// 10 dB for "strong", without going over the loudest scenes of the film as it was mixed.
 struct Voices {
@@ -861,9 +867,11 @@ mod tests {
             "no bass channel in 5.0"
         );
         // Without a centre channel ("quad" has none: its third one is behind), nothing pretends to work.
-        for channels in ["mono", "stereo", "quad"] {
+        for channels in ["mono", "stereo", "quad", "2.1"] {
             assert_eq!(filter("strong", false, channels), "");
+            assert!(!has_voice_channel(channels));
         }
+        assert!(has_voice_channel("5.1(side)"));
         assert!(filter("off", true, "stereo").contains("g=-9"));
     }
 

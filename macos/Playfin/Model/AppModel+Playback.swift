@@ -127,6 +127,21 @@ extension AppModel {
         videoController?.cancelFade()
     }
 
+    /// A command of the player, wherever it comes from (window, menu bar, media keys): someone is watching. True: it was the
+    /// answer to "Are you still watching?", there is nothing else to do. `goesOn`: play, pause or next.
+    func isAnswer(goesOn: Bool) -> Bool {
+        userIsWatching()
+        guard isAskingStillWatching, goesOn else { return false }
+        continueWatching()
+        return true
+    }
+
+    /// From the menu bar. `goesOn`: see `isAnswer`.
+    func command(goesOn: Bool, _ action: (PlayerController) -> Void) {
+        guard let videoController, !isAnswer(goesOn: goesOn) else { return }
+        action(videoController)
+    }
+
     /// Saves the picture on screen, from the menu bar.
     func takePicture(withSubtitles: Bool) {
         guard let movie = playback?.movie else { return }

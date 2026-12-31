@@ -503,7 +503,8 @@ struct FilterToolbar: View {
             Spacer(minLength: 12)
 
             HStack(spacing: 8) {
-                if hasActiveFilters {
+                // Not for the search alone: its field has its own.
+                if !activeNames.isEmpty {
                     circleButton("xmark", size: 11, hint: tr("Reset filters"), action: onResetFilters)
                 }
                 if hasFilters { filterMenu }

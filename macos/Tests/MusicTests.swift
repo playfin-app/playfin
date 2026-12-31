@@ -204,10 +204,24 @@ final class MusicTests: AppTestCase {
         XCTAssertNotNil(model.offlineAlertMessage)
     }
 
-    func testSameVolumeSaysWhatItDoes() {
-        XCTAssertEqual(SameVolumeText.detail(isMeasured: false, gain: 0), "Your server has not measured this song: it stays as it is.")
-        XCTAssertTrue(SameVolumeText.detail(isMeasured: true, gain: -8).contains("8.0 dB"))
-        XCTAssertTrue(SameVolumeText.detail(isMeasured: true, gain: 0).contains("stays as it is"))
+    func testSameVolumeSaysWhatItDoes() throws {
+        XCTAssertEqual(SameVolumeText.detail(gain: nil), "Your server has not measured this song: it stays as it is.")
+        XCTAssertTrue(SameVolumeText.detail(gain: -8).contains("8.0 dB"))
+        XCTAssertTrue(SameVolumeText.detail(gain: -8, locale: Locale(identifier: "fr_FR")).contains("8,0 dB"))
+        XCTAssertTrue(SameVolumeText.detail(gain: 0).contains("stays as it is"))
+
+        // What is said is what is done, alone as with its album.
+        let model = AppModel()
+        let onlyAlbum = [song("a", albumGain: -6), song("b", albumGain: -6)]
+        XCTAssertNil(model.measuredGain(of: onlyAlbum[0]), "played alone, the measure of its album does not count")
+        model.musicQueue = onlyAlbum
+        XCTAssertEqual(try XCTUnwrap(model.measuredGain(of: onlyAlbum[0])), -6, accuracy: 0.01)
+        var album = makeItem(id: "album", type: "MusicAlbum")
+        album.normalizationGain = -5
+        model.remember([album])
+        model.musicQueue = [song("a"), song("b")]
+        XCTAssertEqual(try XCTUnwrap(model.measuredGain(of: song("a"))), -5, accuracy: 0.01, "an older server gives it with the album")
+        model.musicQueue = []
     }
 
     /// The button of a music library: every artist, or the genre chosen in its filters.

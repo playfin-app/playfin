@@ -47,9 +47,15 @@ extension AppModel {
     /// Volume change (dB) of a song. The songs of an album keep the differences wanted between them.
     func volumeGain(of song: Movie) -> Double {
         guard settings.values.sameVolume, song.isMusicTrack else { return 0 }
+        return measuredGain(of: song) ?? 0
+    }
+
+    /// Nil: the server gave no measure for the way this song is played (alone or with its album).
+    func measuredGain(of song: Movie) -> Double? {
         let isAlbum = song.parentId != nil && musicQueue.count > 1 && musicQueue.allSatisfy { $0.parentId == song.parentId }
         // Older servers only give the gain of an album with the album itself.
         let album = song.albumNormalizationGain ?? song.parentId.flatMap { movie(id: $0)?.normalizationGain }
+        guard song.normalizationGain != nil || (isAlbum && album != nil) else { return nil }
         return Double(normalizationGain(track: song.normalizationGain, album: album, playsAlbum: isAlbum))
     }
 

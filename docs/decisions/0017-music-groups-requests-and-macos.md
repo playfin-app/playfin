@@ -24,6 +24,7 @@ Date: 2026-12-31. Checked against the sources of Jellyfin 12.4 and the descripti
 ## Next episodes
 
 - The choice is also on the Downloads screen: in the settings alone, nobody found it.
+- A download of an episode also keeps its own picture (`thumb`): the poster and the background are those of the series, the same for all.
 - On that screen, a series is one card. Its page only shows the episodes that are on this Mac, with their number and title.
 - Off at first. Starts after two minutes, so that opening an episode by mistake costs nothing. An episode that the user deletes does not come back during the same session.
 

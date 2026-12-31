@@ -328,6 +328,18 @@ final class PlayerComfortTests: AppTestCase {
         XCTAssertEqual(player.view.mpvProperty("pause"), "yes")
     }
 
+    /// The menu only offers clearer voices where there is a channel for them.
+    func testWhereTheVoicesAre() {
+        let controller = PlayerController()
+        XCTAssertTrue(controller.hasVoiceChannel, "not known yet")
+        for (channels, layout, expected) in [(1, "mono", false), (2, "stereo", false), (3, "2.1", false), (3, "3.0", true), (4, "quad", false),
+                                             (6, "5.1(side)", true), (6, "stereo", true), (8, "7.1", true)] {
+            controller.audioTracks = [TrackItem(id: 1, type: "audio", title: "", language: nil, isSelected: true, codec: nil, channels: channels)]
+            controller.audioChannels = layout
+            XCTAssertEqual(controller.hasVoiceChannel, expected, "\(channels) \(layout)")
+        }
+    }
+
     /// Several subtitles of the same language: each one can be told from the others, and chosen.
     func testEachSecondSubtitleHasItsOwnName() {
         let controller = PlayerController()
@@ -533,6 +545,21 @@ final class PlayerComfortTests: AppTestCase {
         model.playbackFinished()
         XCTAssertEqual(model.playback?.movie.id, "f3")
         XCTAssertFalse(controller.isFadingOut)
+
+        // Answered from the menu bar or with a media key, as in the window: it goes on, and the count starts again.
+        for goesOn in [true, false] {
+            model.startedAlone = 2
+            model.isAskingStillWatching = true
+            let playing = model.playback?.movie.id
+            var acted = 0
+            model.command(goesOn: goesOn) { _ in acted += 1 }
+            XCTAssertEqual(model.startedAlone, 0)
+            XCTAssertEqual(acted, goesOn ? 0 : 1, "an answer does nothing else")
+            XCTAssertEqual(model.playback?.movie.id != playing, goesOn)
+            XCTAssertEqual(model.isAskingStillWatching, !goesOn)
+            model.isAskingStillWatching = false
+        }
+        model.playList(films, startingAt: 3)
 
         // Someone touches the player from time to time: never asked.
         for _ in 0..<3 {

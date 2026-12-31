@@ -45,6 +45,12 @@ struct HoverHint: ViewModifier {
     var edge = HorizontalEdge.leading
     @State var isShown = false
     @State private var waiting: Task<Void, Never>?
+    @Environment(\.isPageVisible) private var isPageVisible
+
+    private func hide() {
+        waiting?.cancel()
+        isShown = false
+    }
 
     func body(content: Content) -> some View {
         content
@@ -59,7 +65,9 @@ struct HoverHint: ViewModifier {
                     if !Task.isCancelled { isShown = true }
                 }
             }
-            .onDisappear { waiting?.cancel() }
+            .onDisappear(perform: hide)
+            // A click opened another page over this one: the pointer never leaves the button.
+            .onChange(of: isPageVisible) { _, isVisible in if !isVisible { hide() } }
             .overlay(alignment: edge == .leading ? .bottomTrailing : .bottomLeading) {
                 if isShown { HoverHintLabel(text: text).offset(y: 34).transition(.opacity) }
             }

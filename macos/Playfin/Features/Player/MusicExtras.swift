@@ -33,7 +33,9 @@ struct LyricsView: View {
             let lines = await model.lyrics(of: song)
             guard !Task.isCancelled else { return }
             content = lines.map(Content.lines) ?? .unavailable
-            if lines?.isEmpty == true { help = await model.pluginHelp(for: .lyrics) }
+            guard lines?.isEmpty == true else { return }
+            let answer = await model.pluginHelp(for: .lyrics)
+            if !Task.isCancelled { help = answer }
         }
     }
 
@@ -118,7 +120,7 @@ struct MusicOptions: View {
             .controlSize(.small)
             .help("Uses the volume that the server measured. A song that it did not measure stays as it is.")
             if settings.values.sameVolume {
-                Text(SameVolumeText.detail(isMeasured: song.normalizationGain != nil || song.albumNormalizationGain != nil, gain: model.volumeGain(of: song)))
+                Text(SameVolumeText.detail(gain: model.measuredGain(of: song)))
                     .font(.caption).foregroundStyle(.white.opacity(0.62)).fixedSize(horizontal: false, vertical: true)
             }
             Divider().overlay(Theme.Colors.hairline)
@@ -131,6 +133,7 @@ struct MusicOptions: View {
             }
             .buttonStyle(.plain)
             .disabled(model.isServerUnreachable)
+            .opacity(model.isServerUnreachable ? 0.45 : 1)
         }
         .padding(18)
         .frame(width: 320)
@@ -139,10 +142,11 @@ struct MusicOptions: View {
 
 /// What "same volume" does to a song: hard to hear, so it is written (pure function, tested).
 enum SameVolumeText {
-    static func detail(isMeasured: Bool, gain: Double) -> String {
-        guard isMeasured else { return tr("Your server has not measured this song: it stays as it is.") }
+    /// `gain`: nil when the server gave no measure for the way this song is played.
+    static func detail(gain: Double?, locale: Locale = TrackGrouping.interfaceLocale) -> String {
+        guard let gain else { return tr("Your server has not measured this song: it stays as it is.") }
         guard gain < -0.05 else { return tr("This song is not louder than the others: it stays as it is.") }
-        return tr("This song is lowered by \(String(format: "%.1f", -gain)) dB.")
+        return tr("The volume of this song is lowered by \(String(format: "%.1f", locale: locale, -gain)) dB.")
     }
 }
 

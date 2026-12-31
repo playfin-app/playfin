@@ -285,7 +285,7 @@ struct SeriesDetailView: View {
             case .episodes:
                 // When the season picker is visible above, omit the duplicate title row.
                 Shelf(title: seasonsList.count > 1 ? nil : episodesTitle, titleColor: .white, isLazy: true,
-                      startCard: (startEpisodeIndex, EpisodeRowCard.width + Shelf<EmptyView>.spacing)) {
+                      startCard: (startEpisodeIndex, EpisodeRowCard.width + Shelf<EmptyView>.spacing, episodesList.count)) {
                     ForEach(episodesList, id: \.id) { episode in
                         EpisodeRowCard(episode: episode)
                     }
@@ -386,7 +386,7 @@ struct EpisodeRowCard: View {
         .buttonStyle(CardButtonStyle())
         .disabled(isCurrent)
         .opacity(isCurrent ? 0.45 : 1)
-        .onHover { isHovered = $0 }
+        .onHover { isHovered = $0 && !isCurrent }
         .contextMenu {
             Button(currentEpisode.resumeSeconds > 0 ? "Resume" : "Play", systemImage: "play.fill") {
                 model.play(currentEpisode, fromStart: false)
@@ -406,8 +406,10 @@ struct EpisodeRowCard: View {
             } else if model.downloads.canDownload {
                 Button("Download", systemImage: "arrow.down.circle") { model.downloads.download([currentEpisode]) }
             }
-            Divider()
-            RouteLink(tr("Details"), value: Route.movie(currentEpisode.id))
+            if !isCurrent {
+                Divider()
+                RouteLink(value: Route.movie(currentEpisode.id), isSuggestion: isSuggestion) { Text("Details") }
+            }
         }
         .accessibilityLabel(currentEpisode.episodeSubtitle ?? currentEpisode.name)
         .accessibilityAction(named: Text("Play")) { model.play(currentEpisode, fromStart: false) }

@@ -132,6 +132,7 @@ extension AppModel {
         if deleted || !libraries.contains(where: isOfKind) {
             guard let fresh = try? await client.userViews(), self.client === client else { return }
             libraries = fresh
+            if !fresh.contains(where: { $0.id == selectedLibraryId }) { selectedLibraryId = fresh.first?.id }
             // The rows of the home page may still show it.
             if deleted { Task { await loadLatestByLibrary(client) } }
         }

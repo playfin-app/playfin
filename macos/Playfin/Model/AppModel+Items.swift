@@ -359,9 +359,14 @@ extension AppModel {
 
     /// 16:9 thumbnail of an episode: its own image if it has one, otherwise its series' background.
     func episodeThumbnailURL(_ episode: Movie, height: UInt32) -> URL? {
-        if let path = downloads.localAssets[episode.id]?["backdrop"] { return URL(fileURLWithPath: path) }
+        let local = downloads.localAssets[episode.id]
+        if let path = local?["thumb"] { return URL(fileURLWithPath: path) }
+        let ownTag = episode.imageTags.first { $0.kind == "Primary" }?.tag
+        // Saved with a download: the background of the series, the same for all its episodes. Better than nothing without a
+        // server, but no more.
+        if let path = local?["backdrop"], isServerUnreachable || ownTag == nil || episode.itemType != "Episode" { return URL(fileURLWithPath: path) }
         guard let client else { return nil }
-        if let tag = episode.imageTags.first(where: { $0.kind == "Primary" })?.tag {
+        if let tag = ownTag {
             return URL(string: client.imageUrl(itemId: episode.id, kind: .primary, maxHeight: height, tag: tag))
         }
         let seriesId = episode.seriesId.flatMap { $0.isEmpty ? nil : $0 } ?? episode.id

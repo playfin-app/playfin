@@ -159,7 +159,33 @@ final class MPVNSView: NSView {
     }
 
     /// Headphones came or went: mpv opens the new device, with its own delay between picture and sound.
-    @objc private func openSoundAgain() { command(["ao-reload"]) }
+    /// Not the output that sends Dolby and DTS to an amplifier: it takes the device for itself, macOS then gives another one to
+    /// the rest of the Mac, and opening it again would start all over. It watches its device by itself.
+    @objc private func openSoundAgain() {
+        // At the end of a file, mpv would forget that it is over: done once it is played again.
+        guard !isAtEnd else {
+            mustOpenSoundAgain = true
+            return
+        }
+        let handle = handle
+        Self.pollQueue.async {
+            _ = handle.withHandle { mpv in
+                let output = mpv_get_property_string(mpv, "current-ao")
+                defer { mpv_free(output) }
+                guard let output, String(cString: output) != "coreaudio_exclusive" else { return }
+                mpv_command_string(mpv, "ao-reload")
+            }
+        }
+    }
+
+    private var mustOpenSoundAgain = false
+
+    /// The end was left, or another file is there.
+    private func openSoundIfItChanged() {
+        guard mustOpenSoundAgain else { return }
+        mustOpenSoundAgain = false
+        openSoundAgain()
+    }
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
@@ -838,6 +864,7 @@ final class MPVNSView: NSView {
             // Not sooner: still at the end, mpv would pause again at once.
             if isReplaying { command(["set", "pause", "no"]) }
             isReplaying = false
+            openSoundIfItChanged()
             return
         }
         let pos = max(position, lastKnownPosition)
@@ -850,6 +877,7 @@ final class MPVNSView: NSView {
     private func fileLoaded() {
         isFileLoaded = true
         didReportFinished = false
+        openSoundIfItChanged()
         if let placeToReach {
             command(["seek", String(max(placeToReach, 0)), "absolute"])
             lastKnownPosition = placeToReach

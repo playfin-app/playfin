@@ -5850,7 +5850,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Affichés en haut de l’image. Ceux faits d’images (PGS, DVD) ne peuvent pas être en deuxième."
+            "value" : "Affichés en haut de l’image. Ceux faits d’images (PGS, DVD) ne peuvent pas servir de deuxièmes sous-titres."
           }
         }
       }
@@ -6860,7 +6860,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Le serveur n’a pas pu ajouter ces sous-titres. Son plugin a peut-être atteint sa limite du jour."
+            "value" : "Le serveur n’a pas pu ajouter ces sous-titres. Son extension a peut-être atteint sa limite du jour."
           }
         }
       }
@@ -7011,6 +7011,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Les titres donnés à Spotlight restent sur ce Mac."
+          }
+        }
+      }
+    },
+    "The voices of this track are mixed with the rest and cannot be brought out. It takes a 5.1 or 7.1 track." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les voix de cette piste sont mélangées au reste et ne peuvent pas ressortir. Il faut une piste 5.1 ou 7.1."
+          }
+        }
+      }
+    },
+    "The volume of this song is lowered by %@ dB." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le volume de cette chanson est baissé de %@ dB."
           }
         }
       }
@@ -7225,16 +7245,6 @@
         }
       }
     },
-    "This song is lowered by %@ dB." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cette chanson est baissée de %@ dB."
-          }
-        }
-      }
-    },
     "This song is not louder than the others: it stays as it is." : {
       "localizations" : {
         "fr" : {
@@ -7251,16 +7261,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ce titre n’a pas pu être ouvert."
-          }
-        }
-      }
-    },
-    "This track is in stereo: its voices are mixed with the rest and cannot be brought out. It takes a 5.1 or 7.1 track." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cette piste est en stéréo : ses voix sont mélangées au reste et ne peuvent pas ressortir. Il faut une piste 5.1 ou 7.1."
           }
         }
       }
@@ -8096,7 +8096,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ton serveur cherche avec ses propres plugins, et garde le fichier à côté de la vidéo."
+            "value" : "Ton serveur cherche avec ses propres extensions, et garde le fichier à côté de la vidéo."
           }
         }
       }

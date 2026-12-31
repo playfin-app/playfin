@@ -174,6 +174,7 @@ final class SubtitleSearchTests: AppTestCase {
             PluginHelp(feature, among: plugins.map { ServerPlugin(name: $0.0, state: $0.1) })
         }
         XCTAssertEqual(help(.subtitles, [("Subtitle Extract", .active), ("Trakt", .active)]), .missing, "it only reads those of the files")
+        XCTAssertEqual(help(.subtitles, [("Subsonic", .active)]), .missing, "nothing to do with subtitles")
         XCTAssertEqual(help(.subtitles, [("Open Subtitles", .active)]), .ready("Open Subtitles"))
         XCTAssertEqual(help(.subtitles, [("Open Subtitles", .off), ("SubBuzz", .active)]), .ready("SubBuzz"), "one is enough")
         XCTAssertEqual(help(.lyrics, [("LrcLib Lyrics", .needsRestart)]), .needsRestart("LrcLib Lyrics"))
@@ -188,6 +189,19 @@ final class SubtitleSearchTests: AppTestCase {
             let answer = await model.pluginHelp(for: .lyrics)
             XCTAssertEqual(answer, expected)
             XCTAssertNotNil(model.client, "not to be told is not a session that ended")
+        }
+        // Nothing to advise when the server said nothing. An expired session is one.
+        for status in [500, 401] {
+            let (model, requests, stop) = try await makeModel { $0.hasPrefix("GET /Plugins") ? (status, "") : nil }
+            defer { stop() }
+            model.isServerUnreachable = true
+            let offline = await model.pluginHelp(for: .lyrics)
+            XCTAssertNil(offline)
+            XCTAssertFalse(requests.withLock { $0.contains { $0.hasPrefix("GET /Plugins") } })
+            model.isServerUnreachable = false
+            let answer = await model.pluginHelp(for: .lyrics)
+            XCTAssertNil(answer)
+            XCTAssertEqual(model.client == nil, status == 401)
         }
         let (model, _, stop) = try await makeModel { $0.contains("/Users/Me") ? (200, #"{"Policy":{"EnableSubtitleManagement":false}}"#) : nil }
         defer { stop() }

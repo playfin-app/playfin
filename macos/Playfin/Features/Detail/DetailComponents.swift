@@ -482,7 +482,7 @@ struct DetailTrackButtons: View {
         .sheet(isPresented: $isSearching) {
             let preferred = preferredLanguages(.subtitles)
             SubtitleSearchSheet(
-                target: SubtitleTarget(itemId: itemId, versionId: versionId), preferredLanguages: preferred,
+                target: SubtitleTarget(itemId: itemId, versionId: playedVersion), preferredLanguages: preferred,
                 language: search.language ?? preferred.first ?? "en", search: search, onClose: { isSearching = false },
                 onAdded: { added in Task { await choose(added) } }
             )
@@ -490,7 +490,8 @@ struct DetailTrackButtons: View {
         // A stack is lined up by its middle: by the circles here (not circles + words), like a single button.
         .alignmentGuide(VerticalAlignment.center) { _ in DetailCircleButton.diameter / 2 }
         .task(id: fileKey) { info = await model.mediaInfo(for: itemId, versionId: versionId) }
-        .task { await model.loadListRights() } // may subtitles be looked for?
+        // May subtitles be looked for? Asked again once the server is back.
+        .task(id: model.isServerUnreachable) { await model.loadListRights() }
         // Another item (next episode…) or another file has other tracks: the previous choice no longer applies to it.
         .onChange(of: fileKey) { _, _ in
             selection = DetailTrackSelection()
@@ -498,7 +499,9 @@ struct DetailTrackButtons: View {
         }
     }
 
-    private var fileKey: [String] { [itemId, versionId ?? ""] }
+    /// The file that these tracks belong to: also the one downloaded, or remembered from the last time.
+    private var playedVersion: String? { model.playedVersion(of: itemId, chosen: versionId) }
+    private var fileKey: [String] { [itemId, playedVersion ?? ""] }
 
     /// Those just added are the ones wanted: the file is described again, then they are chosen for the next playback.
     private func choose(_ added: ExternalSubtitle) async {

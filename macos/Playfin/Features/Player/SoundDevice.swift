@@ -23,8 +23,9 @@ enum SoundDevice {
 
     /// macOS may say it several times for one change. Without any device, there is nothing to open again.
     static func outputMayHaveChanged(to device: AudioObjectID) {
-        guard device != current, device != kAudioObjectUnknown else { return }
-        current = device
+        guard device != current else { return }
+        current = device // even for none: the same one may come back
+        guard device != kAudioObjectUnknown else { return }
         NotificationCenter.default.post(name: changed, object: nil)
     }
 

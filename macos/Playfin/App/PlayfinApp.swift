@@ -57,9 +57,11 @@ struct PlayfinApp: App {
             }
             CommandMenu("Playback") {
                 Group {
-                    Button("Play / pause") { model.videoController?.togglePlayPause() }
-                    Button("Next episode") { model.videoController?.playNextEpisode?() }
-                    Button("Previous episode") { model.videoController?.playPreviousEpisode?() }
+                    Button("Play / pause") { model.command(goesOn: true) { $0.togglePlayPause() } }
+                    Button("Next episode") { model.command(goesOn: true) { $0.playNextEpisode?() } }
+                        .disabled(model.upNext == nil)
+                    Button("Previous episode") { model.command(goesOn: false) { $0.playPreviousEpisode?() } }
+                        .disabled(model.previousEpisode == nil)
                     Divider()
                     // Keys of the player window: given to the menu, they would also work while typing in the main one.
                     Button("Take a picture of the video (⇧S)") { model.takePicture(withSubtitles: true) }

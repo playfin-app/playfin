@@ -12,6 +12,10 @@ final class DownloadsModel {
     private(set) var downloadedIds: Set<String> = []
     /// Saved images of the downloaded items: identifier → (type → path).
     private(set) var localAssets: [String: [String: String]] = [:]
+    /// Size of the complete files.
+    private(set) var completedSizes: [String: UInt64] = [:]
+    /// Their records, read once: in the database, they are texts to decode.
+    @ObservationIgnored private var completedItems: [Movie] = []
     /// Does the administrator allow downloads for this account?
     private(set) var canDownload = true
     private(set) var usedBytes: UInt64 = 0
@@ -104,6 +108,8 @@ final class DownloadsModel {
         activeCount = 0
         downloadedIds = []
         localAssets = [:]
+        completedSizes = [:]
+        completedItems = []
     }
 
     func apply(settings: AppSettings, serverName: String) {
@@ -121,13 +127,16 @@ final class DownloadsModel {
         if listed != listedIds { listedIds = listed }
         let active = snapshot.filter { $0.state == .downloading || $0.state == .queued }.count
         if active != activeCount { activeCount = active }
-        let completed = Set(snapshot.filter { $0.state == .completed }.map(\.itemId))
+        let done = snapshot.filter { $0.state == .completed }
+        let completed = Set(done.map(\.itemId))
         if completed != downloadedIds {
+            completedItems = manager.downloadedItems()
+            completedSizes = Dictionary(done.map { ($0.itemId, $0.totalBytes) }) { first, _ in first }
             downloadedIds = completed
             var assets: [String: [String: String]] = [:]
             for id in completed {
                 var kinds: [String: String] = [:]
-                for kind in ["poster", "backdrop"] {
+                for kind in ["poster", "backdrop", "thumb"] {
                     if let path = manager.localAsset(itemId: id, kind: kind) { kinds[kind] = path }
                 }
                 assets[id] = kinds
@@ -207,9 +216,9 @@ final class DownloadsModel {
         manager?.localSubtitles(itemId: itemId) ?? []
     }
 
-    func downloadedItems() -> [Movie] {
-        (manager?.downloadedItems() ?? []).map(withPendingPosition)
-    }
+    func downloadedItems() -> [Movie] { completedItems.map(withPendingPosition) }
+
+    func downloadedItem(_ id: String) -> Movie? { completedItems.first { $0.id == id }.map(withPendingPosition) }
 
     func queueReport(itemId: String, kind: String, ticks: Int64) {
         guard let manager else { return }

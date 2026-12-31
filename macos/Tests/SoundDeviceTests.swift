@@ -3,6 +3,10 @@ import os
 import XCTest
 @testable import Playfin
 
+/// Calls received by the two listeners of `testOnlyTheFaultyListenerIsStopped` (a C function captures nothing).
+private let faultyCalls = OSAllocatedUnfairLock(initialState: 0)
+private let otherCalls = OSAllocatedUnfairLock(initialState: 0)
+
 /// Headphones that come and go while the app is open.
 @MainActor
 final class SoundDeviceTests: AppTestCase {
@@ -46,6 +50,70 @@ final class SoundDeviceTests: AppTestCase {
             try await aDeviceComesAndGoes()
         }
         XCTAssertGreaterThanOrEqual(told.withLock { $0 }, 6, "macOS did announce the devices")
+    }
+
+    /// At its end, a video is still there: it must not end a second time (the next episode would be skipped).
+    func testAnotherDeviceAtTheEndOfAVideo() async throws {
+        try skipOnCI("no sound device")
+        let player = RealPlayer(movie: makeItem(id: "m", type: "Movie"))
+        defer { player.close() }
+        var ends = 0
+        player.view.onFinished = { ends += 1 }
+        player.play(try await video(channels: 2, seconds: 1))
+        await waitUntil { ends == 1 }
+        try await Task.sleep(nanoseconds: 300_000_000)
+        for _ in 0..<3 {
+            NotificationCenter.default.post(name: SoundDevice.changed, object: nil)
+            try await Task.sleep(nanoseconds: 400_000_000)
+        }
+        XCTAssertEqual(ends, 1)
+        XCTAssertEqual(player.view.mpvProperty("eof-reached"), "yes", "mpv forgets it when its sound is opened again")
+        XCTAssertEqual(player.view.mpvProperty("pause"), "yes")
+
+        // Played again: in the new device, to its end, once more.
+        player.view.replay(from: 0)
+        await waitUntil { ends == 2 }
+        XCTAssertEqual(ends, 2)
+        XCTAssertFalse(player.view.mpvProperty("current-ao").isEmpty)
+        try await Task.sleep(nanoseconds: 400_000_000)
+        XCTAssertEqual(ends, 2)
+    }
+
+    /// mpv has another listener on the list of devices, for the amplifiers: it still hears.
+    func testOnlyTheFaultyListenerIsStopped() async throws {
+        typealias Function = @convention(c) (
+            AudioObjectID, UnsafePointer<AudioObjectPropertyAddress>, AudioObjectPropertyListenerProc, UnsafeMutableRawPointer?
+        ) -> OSStatus
+        /// The function that mpv really calls: the one of the app, found before the one of macOS.
+        func function(_ name: String) throws -> Function {
+            let symbol = try XCTUnwrap(dlsym(UnsafeMutableRawPointer(bitPattern: -2), name))
+            var info = Dl_info()
+            XCTAssertNotEqual(dladdr(symbol, &info), 0)
+            XCTAssertTrue(String(cString: info.dli_fname).contains("Playfin"), String(cString: info.dli_fname))
+            return unsafeBitCast(symbol, to: Function.self)
+        }
+        let (add, remove) = (try function("AudioObjectAddPropertyListener"), try function("AudioObjectRemovePropertyListener"))
+        let system = AudioObjectID(kAudioObjectSystemObject)
+        func address(_ selector: AudioObjectPropertySelector) -> AudioObjectPropertyAddress {
+            AudioObjectPropertyAddress(mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        }
+        var (devices, output) = (address(kAudioHardwarePropertyDevices), address(kAudioHardwarePropertyDefaultOutputDevice))
+        let faulty: AudioObjectPropertyListenerProc = { _, _, _, _ in faultyCalls.withLock { $0 += 1 }; return noErr }
+        let other: AudioObjectPropertyListenerProc = { _, _, _, _ in otherCalls.withLock { $0 += 1 }; return noErr }
+
+        XCTAssertEqual(add(system, &devices, other, nil), noErr)
+        XCTAssertEqual(add(system, &devices, faulty, nil), noErr)
+        XCTAssertEqual(add(system, &output, faulty, nil), noErr)
+        try await aDeviceComesAndGoes()
+        XCTAssertEqual(faultyCalls.withLock { $0 }, 0)
+        XCTAssertGreaterThanOrEqual(otherCalls.withLock { $0 }, 1)
+
+        // Taken back: it no longer hears.
+        XCTAssertEqual(remove(system, &devices, other, nil), noErr)
+        try await Task.sleep(nanoseconds: 200_000_000)
+        let heard = otherCalls.withLock { $0 }
+        try await aDeviceComesAndGoes()
+        XCTAssertEqual(otherCalls.withLock { $0 }, heard)
     }
 
     /// The sound goes to the new device without moving the video, nor starting it again when it is paused.
@@ -95,6 +163,8 @@ final class SoundDeviceTests: AppTestCase {
         SoundDevice.outputMayHaveChanged(to: 999_001)
         SoundDevice.outputMayHaveChanged(to: AudioObjectID(kAudioObjectUnknown))
         XCTAssertEqual(told.withLock { $0 }, 1)
+        SoundDevice.outputMayHaveChanged(to: 999_001)
+        XCTAssertEqual(told.withLock { $0 }, 2, "the only device came back: nothing plays in it any more")
         SoundDevice.outputMayHaveChanged(to: now)
     }
 }

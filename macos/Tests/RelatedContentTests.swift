@@ -6,6 +6,37 @@ import XCTest
 
 /// Trailers, bonuses and similar titles of the detail pages.
 final class RelatedContentTests: AppTestCase {
+    /// The row opens on the next episode: at once near the end of a season, and far in a season of hundreds.
+    @MainActor
+    func testTheRowOpensOnTheNextEpisode() async throws {
+        let model = AppModel()
+        for (count, current) in [(300, 250), (10, 9), (10, 4)] {
+            let episodes = (1...count).map { number in
+                var item = makeItem(id: "e\(number)", type: "Episode")
+                item.indexNumber = Int32(number)
+                return item
+            }
+            let row = EpisodeSeasonSection(episode: episodes[current - 1], episodes: episodes)
+                .padding(.horizontal, Theme.Spacing.screenMargin).environment(model)
+            let view = NSHostingView(rootView: row)
+            view.frame = NSRect(x: 0, y: 0, width: 1200, height: 320)
+            let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = view
+            window.orderFront(nil)
+            defer { window.close() }
+            func scrollView(in view: NSView) -> NSScrollView? {
+                view as? NSScrollView ?? view.subviews.lazy.compactMap { scrollView(in: $0) }.first
+            }
+            func x() -> CGFloat { scrollView(in: view)?.contentView.bounds.origin.x ?? 0 }
+            let stride = EpisodeRowCard.width + Shelf<EmptyView>.spacing
+            let end = CGFloat(count) * stride - Shelf<EmptyView>.spacing + 2 * Theme.Spacing.screenMargin - 1200
+            let expected = min(CGFloat(current) * stride, end)
+            await waitUntil(0.7) { abs(x() - expected) < 2 }
+            XCTAssertEqual(x(), expected, accuracy: 2, "episode \(current) of \(count), before the last resort of 0.8 s")
+        }
+    }
+
     /// The page of an episode really shows its season: the first version never asked for it.
     @MainActor
     func testThePageOfAnEpisodeAsksForItsSeason() async throws {

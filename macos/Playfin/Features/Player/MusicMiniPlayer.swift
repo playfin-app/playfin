@@ -132,6 +132,7 @@ struct MusicMiniBar: View {
 
     private func trackInfoButton(song: Movie, controller: PlayerController) -> some View {
         Button {
+            isTrackHovered = false // the big player covers it: the pointer never leaves it
             withAnimation(Theme.Motion.page) { model.isMusicPlayerExpanded = true }
         } label: {
             HStack(spacing: 12) {

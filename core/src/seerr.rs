@@ -88,6 +88,8 @@ pub struct RequestClient {
     http: Result<reqwest::Client, String>,
     base: String,
     cookie: Mutex<Option<String>>,
+    /// Does it hand out the posters? Once it has said so.
+    gives_posters: std::sync::OnceLock<bool>,
 }
 
 /// "http://nas.example.com:5055/" → "http://nas.example.com:5055". Without a scheme: http, as typed in a browser on a home network.
@@ -128,6 +130,7 @@ impl RequestClient {
                 .map_err(|e| e.to_string()),
             base: clean_address(&address)?,
             cookie: Mutex::new(session.filter(|s| !s.is_empty())),
+            gives_posters: std::sync::OnceLock::new(),
         })
     }
 
@@ -295,12 +298,17 @@ impl RequestClient {
             #[serde(default)]
             cache_images: bool,
         }
-        let Ok(http) = self.http() else { return false };
-        match self.send(http.get(self.url("/settings/public"))).await {
-            Ok(answer) => answer
-                .json::<Settings>()
-                .await
-                .is_ok_and(|s| s.cache_images),
+        if let Some(known) = self.gives_posters.get() {
+            return *known;
+        }
+        let Ok(http) = self.http() else {
+            return false;
+        };
+        let Ok(answer) = self.send(http.get(self.url("/settings/public"))).await else {
+            return false; // asked again at the next search
+        };
+        match answer.json::<Settings>().await {
+            Ok(settings) => *self.gives_posters.get_or_init(|| settings.cache_images),
             Err(_) => false,
         }
     }
@@ -500,20 +508,25 @@ mod tests {
             |r| r.url.query() == Some("query=l%27%C3%A9t%C3%A9%20%26%20co&page=1&language=fr")
         ));
 
-        // This one keeps the pictures: they come from it.
-        Mock::given(method("GET"))
-            .and(path("/api/v1/settings/public"))
-            .respond_with(ResponseTemplate::new(200).set_body_string(r#"{"cacheImages":true}"#))
-            .mount(&server)
-            .await;
-        let found = client.search("x".into(), "fr".into()).await.unwrap();
-        assert_eq!(
-            found[0].poster_url,
-            Some(format!(
-                "{}/imageproxy/tmdb/t/p/w300_and_h450_face/a.jpg",
-                server.uri()
-            ))
-        );
+        // Whether it keeps the pictures, once it has said so: a passing failure no longer matters.
+        for (keeps, body) in [
+            (false, r#"{"cacheImages":false}"#),
+            (true, r#"{"cacheImages":true}"#),
+        ] {
+            let client = RequestClient::new(server.uri(), Some("connect.sid=a".into())).unwrap();
+            Mock::given(method("GET"))
+                .and(path("/api/v1/settings/public"))
+                .respond_with(ResponseTemplate::new(200).set_body_string(body))
+                .up_to_n_times(1)
+                .mount(&server)
+                .await;
+            for _ in 0..2 {
+                let found = client.search("x".into(), "fr".into()).await.unwrap();
+                let poster = found[0].poster_url.clone().unwrap();
+                assert_eq!(poster.starts_with(&server.uri()), keeps, "{poster}");
+                assert!(poster.ends_with("/t/p/w300_and_h450_face/a.jpg"));
+            }
+        }
     }
 
     #[tokio::test]

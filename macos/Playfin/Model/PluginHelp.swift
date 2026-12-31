@@ -12,7 +12,9 @@ enum PluginFeature {
         let name = name.lowercased()
         switch self {
         // "Subtitle Extract" only reads those that are already in the files.
-        case .subtitles: return name.contains("sub") && !name.contains("extract")
+        case .subtitles:
+            let others = ["subbuzz", "subscene", "podnapisi", "napisy", "addic7ed"]
+            return (name.contains("subtitle") && !name.contains("extract")) || others.contains { name.contains($0) }
         case .lyrics: return name.contains("lyric") || name.contains("lrc")
         }
     }
@@ -65,10 +67,19 @@ enum PluginHelp: Equatable {
 }
 
 extension AppModel {
-    /// Asked each time that nothing was found: the plugin may have been installed meanwhile.
-    func pluginHelp(for feature: PluginFeature) async -> PluginHelp {
-        guard let client, let plugins = try? await client.plugins() else { return .unknown }
-        return PluginHelp(feature, among: plugins)
+    /// Asked each time that nothing was found: the plugin may have been installed meanwhile. Nil: the server did not say
+    /// anything (no network, another profile), and there is nothing to advise.
+    func pluginHelp(for feature: PluginFeature) async -> PluginHelp? {
+        guard let client, !isServerUnreachable else { return nil }
+        do {
+            let plugins = try await client.plugins()
+            return self.client === client ? PluginHelp(feature, among: plugins) : nil
+        } catch JellyfinError.Forbidden {
+            return self.client === client ? .unknown : nil
+        } catch {
+            if isSessionExpired(error) { fail(error, for: client) }
+            return nil
+        }
     }
 
     /// May subtitles be looked for on the web for this video?

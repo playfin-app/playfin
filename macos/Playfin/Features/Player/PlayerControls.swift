@@ -1220,7 +1220,7 @@ struct SoundOptions: View {
                 PopoverSegmentedBar(options: SoundText.voices, selection: controller.voices, onSelect: { controller.voices = $0 })
                 note(tr("Louder voices, quieter music and effects. For this video only."))
             } else {
-                note(tr("This track is in stereo: its voices are mixed with the rest and cannot be brought out. It takes a 5.1 or 7.1 track."))
+                note(tr("The voices of this track are mixed with the rest and cannot be brought out. It takes a 5.1 or 7.1 track."))
             }
             Toggle(isOn: $settings.values.nightMode) {
                 Text("Night mode").font(.headline).foregroundStyle(.white)

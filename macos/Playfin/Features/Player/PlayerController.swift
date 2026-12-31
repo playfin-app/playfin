@@ -144,10 +144,12 @@ final class PlayerController {
     var voices = "off"
 
     /// Films put the voices in the centre channel. In stereo they are mixed with the rest, and nothing brings them out.
-    /// True as long as the channels are not known.
+    /// True as long as the channels are not known. The track is asked first: a sound sent as it is to an amplifier passes for
+    /// stereo.
     var hasVoiceChannel: Bool {
         let channels = audioTracks.first(where: \.isSelected)?.channels ?? audioChannelCount
-        return channels == 0 || channels > 2
+        // 2.1 and quad have no centre channel, 3.0 has one. From five channels on, there is always one.
+        return (3...4).contains(channels) ? audioChannels.isEmpty || Playfin.hasVoiceChannel(channels: audioChannels) : channels != 1 && channels != 2
     }
     var audioFormat: String = ""
     var audioBitrate: Double = 0
@@ -540,6 +542,8 @@ final class PlayerController {
 
     /// Episodes around the current one, for the N and P keys (nil: none). Not observed: only read on a key press.
     @ObservationIgnored var playNextEpisode: (() -> Void)?
+    /// Told of the media keys (see `AppModel.isAnswer`). True: the key was an answer, it does nothing else.
+    @ObservationIgnored var isAnswer: ((_ goesOn: Bool) -> Bool)?
     @ObservationIgnored var playPreviousEpisode: (() -> Void)?
 
     /// Subtitle track turned off by the C key: turned on again by the next press.

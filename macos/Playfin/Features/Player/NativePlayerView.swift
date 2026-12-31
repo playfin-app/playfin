@@ -244,6 +244,7 @@ struct NativePlayerView: View {
             }
         }
         .task { await model.loadListRights() } // may subtitles be looked for?
+        .onAppear { controller.isAnswer = { [weak model] in model?.isAnswer(goesOn: $0) ?? false } }
         .onAppear {
             model.videoController = controller
             controller.volume = Double(initialVolume)
@@ -360,11 +361,7 @@ struct NativePlayerView: View {
                   let action = PlayerKeyAction.from(
                     keyCode: event.keyCode, withShift: event.modifierFlags.contains(.shift), withOption: event.modifierFlags.contains(.option))
             else { return event }
-            model.userIsWatching()
-            if model.isAskingStillWatching, action == .togglePause || action == .nextEpisode {
-                model.continueWatching()
-                return nil
-            }
+            if model.isAnswer(goesOn: action == .togglePause || action == .nextEpisode) { return nil }
             switch action {
             case .escape:
                 let window = controller.engine?.hostWindow

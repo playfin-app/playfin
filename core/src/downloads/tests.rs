@@ -1256,3 +1256,37 @@ async fn the_default_file_needs_no_choice() {
         assert_eq!(manager.chosen_source(id.into()), None, "{id}");
     }
 }
+
+/// The poster of an episode is the one of its series: it also keeps a picture of its own.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_episode_keeps_its_own_picture() {
+    let server = MockServer::start().await;
+    mount(&server, FileResponder::new(data(4096), "\"v1\"")).await;
+    for (owner, byte) in [("show", 1u8), ("e1", 2u8)] {
+        Mock::given(method("GET"))
+            .and(path_regex(format!("^/Items/{owner}/Images/")))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(vec![byte]))
+            .mount(&server)
+            .await;
+    }
+    let dir = temp("thumb");
+    let manager = manager(&server, &dir, settings(&dir.join("dl"), 1));
+    let episode: Movie = serde_json::from_str(
+        r#"{"Id":"e1","Name":"One","Type":"Episode","SeriesId":"show","SeriesName":"Show"}"#,
+    )
+    .unwrap();
+    manager
+        .clone()
+        .enqueue(vec![episode, movie("m")])
+        .await
+        .unwrap();
+    wait_for(&manager, "e1", DownloadState::Completed).await;
+    wait_for(&manager, "m", DownloadState::Completed).await;
+    let picture = |kind: &str| {
+        let path = manager.local_asset("e1".into(), kind.into()).unwrap();
+        std::fs::read(path).unwrap()
+    };
+    assert_eq!((picture("poster"), picture("thumb")), (vec![1], vec![2]));
+    assert!(manager.local_asset("m".into(), "thumb".into()).is_none());
+    let _ = std::fs::remove_dir_all(dir);
+}

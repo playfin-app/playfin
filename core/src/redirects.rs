@@ -23,3 +23,56 @@ pub(crate) fn same_server() -> reqwest::redirect::Policy {
         }
     })
 }
+
+/// The same host and port, no longer encrypted: the HTTP client removes the token for another place, not for this one.
+fn shows_the_token(from: &reqwest::Url, to: &reqwest::Url) -> bool {
+    from.scheme() == "https"
+        && to.scheme() == "http"
+        && from.host_str() == to.host_str()
+        && from.port_or_known_default() == to.port_or_known_default()
+}
+
+/// For the files: some servers keep them elsewhere.
+pub(crate) fn files() -> reqwest::redirect::Policy {
+    reqwest::redirect::Policy::custom(|attempt| {
+        let shows_the_token = attempt
+            .previous()
+            .last()
+            .is_some_and(|from| shows_the_token(from, attempt.url()));
+        if attempt.previous().len() > 10 {
+            attempt.error("too many redirections")
+        } else if shows_the_token {
+            attempt.stop()
+        } else {
+            attempt.follow()
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_token_is_never_shown_in_clear() {
+        let shows =
+            |from: &str, to: &str| shows_the_token(&from.parse().unwrap(), &to.parse().unwrap());
+        assert!(shows(
+            "https://media.example.com:8920/a",
+            "http://media.example.com:8920/a"
+        ));
+        // Other ports or hosts: the client removes the token by itself.
+        assert!(!shows(
+            "https://media.example.com/a",
+            "http://media.example.com/a"
+        ));
+        assert!(!shows(
+            "https://media.example.com/a",
+            "http://files.example.com/a"
+        ));
+        assert!(!shows(
+            "http://media.example.com:8096/a",
+            "http://media.example.com:8096/b"
+        ));
+    }
+}

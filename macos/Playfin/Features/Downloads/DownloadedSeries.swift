@@ -9,8 +9,8 @@ struct DownloadedSeries: Identifiable, Equatable {
 
     static func all(in items: [Movie]) -> [DownloadedSeries] {
         let episodes = items.filter { $0.itemType == "Episode" }
-        return Dictionary(grouping: episodes) { $0.seriesId ?? $0.seriesName ?? "" }.map { id, list in
-            DownloadedSeries(id: id, name: list.compactMap(\.seriesName).first ?? tr("Series"), episodes: list.sorted {
+        return Dictionary(grouping: episodes) { $0.seriesId.flatMap { $0.isEmpty ? nil : $0 } ?? $0.seriesName ?? "" }.map { id, list in
+            DownloadedSeries(id: id, name: list.compactMap(\.seriesName).first ?? tr("Series (one)"), episodes: list.sorted {
                 ($0.parentIndexNumber ?? 0, $0.indexNumber ?? 0, $0.name) < ($1.parentIndexNumber ?? 0, $1.indexNumber ?? 0, $1.name)
             })
         }
@@ -18,11 +18,11 @@ struct DownloadedSeries: Identifiable, Equatable {
     }
 
     /// By season. Without a number: the special episodes, at the end.
-    var seasons: [(title: String, episodes: [Movie])] {
+    var seasons: [(number: Int, title: String, episodes: [Movie])] {
         let bySeason = Dictionary(grouping: episodes) { $0.parentIndexNumber ?? 0 }
         return bySeason.keys.sorted { ($0 == 0 ? .max : $0) < ($1 == 0 ? .max : $1) }.map { number in
             let list = bySeason[number] ?? []
-            return (number == 0 ? list.compactMap(\.seasonName).first ?? tr("Specials") : tr("Season \(Int(number))"), list)
+            return (Int(number), number == 0 ? list.compactMap(\.seasonName).first ?? tr("Specials") : tr("Season \(Int(number))"), list)
         }
     }
 
@@ -84,7 +84,7 @@ struct DownloadedSeriesView: View {
         }
         .background(Theme.Colors.background)
         // The last one was deleted: nothing left to show.
-        .onChange(of: series == nil) { _, isGone in if isGone { model.closePage(.downloadedSeries(id: id, name: name)) } }
+        .onChange(of: series == nil, initial: true) { _, isGone in if isGone { model.closePage(.downloadedSeries(id: id, name: name)) } }
     }
 
     private func header(_ series: DownloadedSeries?) -> some View {
@@ -94,7 +94,7 @@ struct DownloadedSeriesView: View {
                 Text(DownloadedSeries.count(series.episodes.count)).font(.system(size: 15)).foregroundStyle(Theme.Colors.textTertiary)
             }
             Spacer()
-            if series?.episodes.first?.seriesId != nil, !model.isServerUnreachable {
+            if series?.episodes.first?.seriesId == id, !model.isServerUnreachable {
                 RouteLink(tr("All the episodes"), value: Route.movie(id))
             }
         }
@@ -106,10 +106,10 @@ struct DownloadedSeasons: View {
     let series: DownloadedSeries
 
     var body: some View {
-        ForEach(series.seasons, id: \.title) { season in
+        ForEach(series.seasons, id: \.number) { season in
             VStack(alignment: .leading, spacing: 10) {
                 Text(season.title).font(Theme.Typography.section)
-                VStack(spacing: 0) {
+                LazyVStack(spacing: 0) {
                     ForEach(season.episodes, id: \.id) { episode in
                         DownloadedEpisodeRow(episode: episode)
                         if episode.id != season.episodes.last?.id { Divider().overlay(Theme.Colors.hairline).padding(.leading, 158) }
@@ -134,7 +134,7 @@ private struct DownloadedEpisodeRow: View {
     private var current: Movie { model.changedItems[episode.id] ?? episode }
 
     private var detail: String {
-        let size = model.downloads.info(for: episode.id).map { ByteCountFormatter.string(fromByteCount: Int64($0.totalBytes), countStyle: .file) }
+        let size = model.downloads.completedSizes[episode.id].map { ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file) }
         return [current.formattedDuration, size, current.isWatched ? tr("Watched") : nil].compactMap { $0 }.joined(separator: " · ")
     }
 

@@ -218,6 +218,7 @@ impl DownloadManager {
         let http = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(5))
             .read_timeout(Duration::from_secs(30))
+            .redirect(crate::redirects::files())
             .build()
             .map_err(|e| JellyfinError::Network(e.to_string()))?;
         let rate = settings.bandwidth_limit_kbps as u64 * 1024;
@@ -887,18 +888,21 @@ impl DownloadManager {
             .unwrap_or_else(|| PathBuf::from(&settings.root).join(".playfin"));
         let _ = std::fs::create_dir_all(&meta_dir);
 
-        // Poster and background: those of the series for an episode, as on screen.
+        // Poster and background: those of the series for an episode, as on screen. Its own picture is a third one: without
+        // it, all the episodes of a series look the same.
         let image_owner = match (&item.series_id, item.item_type.as_deref()) {
             (Some(series), Some("Episode")) if !series.is_empty() => series.clone(),
             _ => item.id.clone(),
         };
-        for (kind, image_kind, height) in [
-            ("poster", crate::ImageKind::Primary, 900),
-            ("backdrop", crate::ImageKind::Backdrop, 1080),
-        ] {
-            let url = self
-                .client()
-                .image_url(&image_owner, image_kind, height, None);
+        let mut pictures = vec![
+            ("poster", &image_owner, crate::ImageKind::Primary, 900),
+            ("backdrop", &image_owner, crate::ImageKind::Backdrop, 1080),
+        ];
+        if image_owner != item.id {
+            pictures.push(("thumb", &item.id, crate::ImageKind::Primary, 480));
+        }
+        for (kind, owner, image_kind, height) in pictures {
+            let url = self.client().image_url(owner, image_kind, height, None);
             let path = meta_dir.join(format!("{}-{kind}.jpg", item.id));
             if self.save_url(&url, &path).await.is_ok() {
                 let _ = self

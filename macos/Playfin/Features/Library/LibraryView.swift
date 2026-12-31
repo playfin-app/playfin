@@ -486,6 +486,8 @@ struct ItemLoaderView: View {
     }
 
     private func load() async {
+        // Downloaded by itself or with its season: never shown before, and the server may not answer.
+        if model.movie(id: id) == nil, let item = model.downloads.downloadedItem(id) { model.remember([item]) }
         await model.loadDetails(of: id)
         if model.movie(id: id) == nil { failed = true }
     }

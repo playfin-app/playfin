@@ -155,7 +155,7 @@ struct FindSubtitlesButton: View {
                 Button(action: action) {
                     Label("Find subtitles online…", systemImage: "magnifyingglass")
                         .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.primary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
                 }
@@ -165,7 +165,7 @@ struct FindSubtitlesButton: View {
                 // Said, not hidden: otherwise nobody knows what is missing.
                 if access == .refused {
                     Text("Your account may not add subtitles. In Jellyfin, an administrator can allow it: Dashboard ▸ Users.")
-                        .font(.caption).foregroundStyle(.white.opacity(0.62)).fixedSize(horizontal: false, vertical: true)
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
             .padding(.horizontal, 18)
@@ -217,7 +217,9 @@ struct SubtitleSearchSheet: View {
         .onExitCommand(perform: onClose)
         .task(id: language) {
             if !search.hasResults(in: language) { await search.search(language: language, for: target, model) }
-            if search.state == .found([]) { help = await model.pluginHelp(for: .subtitles) }
+            guard search.state == .found([]) else { return }
+            let answer = await model.pluginHelp(for: .subtitles)
+            if !Task.isCancelled { help = answer }
         }
     }
 

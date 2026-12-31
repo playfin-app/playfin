@@ -340,7 +340,11 @@ final class WatchTogether {
             let former = entry
             queue = items
             self.index = Int(index)
-            guard let entry else { stopPlayer(); return }
+            guard let entry else {
+                // Empty from the start (see `.stop`), or emptied by someone.
+                if former != nil { stopPlayer() }
+                return
+            }
             model?.showGroupNeighbours()
             if entry != former || (isNew && isFollowing) {
                 open(entry, at: Double(startTicks) / ticksPerSecond)
@@ -356,7 +360,11 @@ final class WatchTogether {
             switch kind {
             case .play: playing = .running(from: position, since: Double(whenMs))
             case .pause, .seek: playing = .paused(at: position)
-            case .stop: stopPlayer(); return
+            case .stop:
+                // Also what the server says to someone who joins a group that watches nothing: what they were watching on
+                // their own, perhaps to share it, goes on.
+                if entry != nil { stopPlayer() }
+                return
             }
             let command = Command(kind: kind, position: position, when: Double(whenMs), date: emittedMs)
             // Not open yet: the last command is carried out as soon as it is.

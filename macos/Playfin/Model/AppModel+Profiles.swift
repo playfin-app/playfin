@@ -138,7 +138,7 @@ extension AppModel {
             try? await leaving?.logout() // also clears the cache of this profile
             await requestServer?.signOut()
             // Last: a gate would not let these two requests through without its headers.
-            forgetUnusedHeaders()
+            forgetHeaders(of: profile.addresses.map(\.url) + [requestServer?.address()].compactMap { $0 })
         }
         SessionStore.delete(serverId: profile.serverId, userId: profile.userId)
 
@@ -171,8 +171,9 @@ extension AppModel {
             }
         }
         try? ProfileStore.saveAll(all)
+        let former = profiles.filter { $0.serverId == serverId }.flatMap(\.addresses).map(\.url)
         refreshProfiles()
-        forgetUnusedHeaders()
+        forgetHeaders(of: former)
     }
 
     /// Ends the session of the request server, and forgets its address.
@@ -180,14 +181,13 @@ extension AppModel {
         let server = requests.disconnect()
         Task {
             await server?.signOut()
-            forgetUnusedHeaders()
+            if let server { forgetHeaders(of: [server.address()]) }
         }
     }
 
-    /// Those of the addresses that no profile has any more.
-    private func forgetUnusedHeaders() {
+    private func forgetHeaders(of removed: [String]) {
         guard let profiles = try? ProfileStore.loadAll() else { return }
-        HeaderStore.forget(allBut: profiles.flatMap(\.addresses).map(\.url) + RequestsModel.savedAddresses)
+        HeaderStore.forget(removed, unlessIn: profiles.flatMap(\.addresses).map(\.url) + RequestsModel.savedAddresses)
     }
 
     func moveAddress(forServer serverId: String, from: Int, to: Int) {

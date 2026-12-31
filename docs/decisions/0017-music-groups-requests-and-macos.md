@@ -42,6 +42,7 @@ Date: 2026-12-31. Checked against the sources of Jellyfin 12.4 and the descripti
 
 - The server decides. What the user asks is sent to it, and it answers to everyone with a command and the time to carry it out. `PlayerController.groupControls` sends the buttons, the keys and the media keys that way.
 - Clock: several exchanges (`/GetUtcTime`), the fastest one counts. Without it, a Mac a second ahead would start a second too early.
+- To someone who joins a group that watches nothing, the server says "stop", then gives an empty queue. Neither closes the video that this person is watching, perhaps to share it.
 - An item opens paused. `Ready` is only sent once its picture is on screen, at the right place.
 - Every second, the position is read directly from mpv (the one on screen can be 250 ms old). Less than 0.12 s away: nothing. Up to 2.5 s: 8% faster or slower at most. More: a jump. Measured with two real players: less than 0.15 s between them.
 - A network too slow for two seconds: the player pauses and says so, and everyone waits. This goes on apart from the commands: a pause asked by someone meanwhile must not make the others wait for ever. It then says that it is ready **paused**, because the server only sends the new start to everyone in that case.

@@ -46,11 +46,13 @@ enum HeaderStore {
         return true
     }
 
-    /// Addresses removed from the profiles: their secrets go with them.
-    static func forget(allBut addresses: [String]) {
+    /// Addresses removed from the profiles: their secrets go with them, unless another address leads to the same server.
+    /// Only those: some may have just been typed for a server that is being added.
+    static func forget(_ removed: [String], unlessIn used: [String]) {
         guard let all = try? read() else { return }
-        let kept = Set(addresses.compactMap { serverOrigin(address: $0) })
-        let remaining = all.filter { kept.contains($0.key) }
+        let origins = { (addresses: [String]) in Set(addresses.compactMap { serverOrigin(address: $0) }) }
+        let gone = origins(removed).subtracting(origins(used))
+        let remaining = all.filter { !gone.contains($0.key) }
         guard remaining.count != all.count, write(remaining) else { return }
         give(remaining)
     }

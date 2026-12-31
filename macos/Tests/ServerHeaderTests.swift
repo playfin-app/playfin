@@ -8,7 +8,8 @@ final class ServerHeaderTests: AppTestCase {
     private let secret = ServerHeader(name: "CF-Access-Client-Secret", value: "s3cret, with a comma")
 
     override func tearDown() {
-        MainActor.assumeIsolated { HeaderStore.forget(allBut: []) }
+        try? FileManager.default.removeItem(at: AppPaths.supportDirectory.appendingPathComponent("headers.json"))
+        MainActor.assumeIsolated { HeaderStore.load() }
         super.tearDown()
     }
 
@@ -30,7 +31,10 @@ final class ServerHeaderTests: AppTestCase {
         XCTAssertEqual(names("https://jellyfin.example.com/"), ["cf-access-client-secret"])
 
         XCTAssertTrue(HeaderStore.save([secret], for: "https://old.example.com"))
-        HeaderStore.forget(allBut: ["https://jellyfin.example.com"])
+        XCTAssertTrue(HeaderStore.save([secret], for: "https://new.example.com"))
+        HeaderStore.forget(["https://old.example.com", "https://jellyfin.example.com"], unlessIn: ["https://jellyfin.example.com/web"])
+        XCTAssertEqual(names("https://new.example.com"), ["cf-access-client-secret"], "just typed, for a server that is being added")
+        XCTAssertTrue(HeaderStore.save([], for: "https://new.example.com"))
         XCTAssertEqual(names("https://old.example.com"), [], "the address was removed")
         XCTAssertEqual(names("https://jellyfin.example.com"), ["cf-access-client-secret"])
         XCTAssertTrue(HeaderStore.save([], for: "https://jellyfin.example.com"))
@@ -40,7 +44,7 @@ final class ServerHeaderTests: AppTestCase {
     func testAnAddressIsKnownHoweverItIsWritten() throws {
         XCTAssertTrue(HeaderStore.save([secret], for: "https://Media.example.com:443/jellyfin/"))
         XCTAssertEqual(HeaderStore.headers(of: "https://media.example.com/seerr"), [secret], "the same server")
-        HeaderStore.forget(allBut: ["https://media.example.com"])
+        HeaderStore.forget(["https://media.example.com/jellyfin"], unlessIn: ["https://media.example.com/seerr"])
         XCTAssertEqual(HeaderStore.headers(of: "https://media.example.com"), [secret])
         XCTAssertEqual(names("http://media.example.com/"), [], "never in clear")
         for nowhere in ["", "  ", "https://"] { XCTAssertFalse(HeaderStore.save([secret], for: nowhere), nowhere) }
@@ -93,5 +97,32 @@ final class ServerHeaderTests: AppTestCase {
         _ = try? await ImageCache(diskCacheURL: dir).loadImage(forKey: "k", from: URL(string: "\(address)/picture"))
         XCTAssertEqual(asked.withLock { $0 }, ["/Items": true, "/System/Info/Public": true, "/picture": true])
         XCTAssertTrue(try client.playbackHeader().hasSuffix(#",cf-access-client-secret: s3cret\, with a comma"#), "for mpv")
+    }
+
+    /// What mpv really sends: a comma separates its fields, and a backslash is one of the value.
+    func testThePlayerSendsThem() async throws {
+        let video = try await TestVideo.make(seconds: 1)
+        let asked = OSAllocatedUnfairLock<[String]>(initialState: [])
+        let server = try await MockHttpServer.start(file: { request in
+            asked.withLock { $0.append(request) }
+            return video
+        })
+        defer { server.stop() }
+        let address = "http://127.0.0.1:\(server.port)"
+        let odd = ServerHeader(name: "X-Odd", value: #"back\slash"#)
+        XCTAssertTrue(HeaderStore.save([secret, odd], for: address))
+        let session = SessionInfo(serverUrl: address, serverId: "s", userId: "u", accessToken: "the-token")
+        let client = JellyfinClient.restore(info: session, cacheDir: FileManager.default.temporaryDirectory.path)
+        let film = makeItem(id: "film", type: "Movie")
+        let player = RealPlayer(movie: film)
+        defer { player.close() }
+        player.view.play(Playback(
+            movie: film, url: client.streamUrl(itemId: "film", sourceId: nil), httpHeader: try client.playbackHeader(), startSeconds: 0, subtitles: []
+        ))
+        await waitUntil { player.controller.isVideoShown }
+        let lines = try XCTUnwrap(asked.withLock { $0.first }).components(separatedBy: "\r\n")
+        XCTAssertTrue(lines.contains { $0.lowercased() == "cf-access-client-secret: s3cret, with a comma" }, "\(lines)")
+        XCTAssertTrue(lines.contains { $0.lowercased() == #"x-odd: back\slash"# }, "\(lines)")
+        XCTAssertTrue(lines.contains { $0.contains(#"Token="the-token""#) })
     }
 }

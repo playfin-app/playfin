@@ -449,6 +449,49 @@ final class WatchTogetherTests: AppTestCase {
         XCTAssertEqual(engine.calls.filter { $0 == "play" }.count, 1)
     }
 
+    /// What Jellyfin says after the creation of a group by someone who is watching: "stop", then an empty queue. The video
+    /// must stay open: it is the one to share.
+    func testCreatingAGroupKeepsTheVideoOpen() async throws {
+        let person = try await start()[0]
+        let (model, together) = (person.model, person.model.together)
+        let (controller, engine) = openFake(person)
+        defer { withExtendedLifetime(controller) {} }
+        let film = makeItem(id: "film", type: "Movie")
+        model.playback = Playback(movie: film, url: "http://localhost/v", httpHeader: "", startSeconds: 0, subtitles: [])
+        engine.place = PlayerPlace(seconds: 61, date: Date(), isPaused: false, isBusy: false)
+        await together.create(name: "Friday", sharing: (movie: film, seconds: 61))
+        XCTAssertTrue(together.isBusy, "until the group comes through the connection")
+        XCTAssertEqual(posts("New"), [#"{"GroupName":"Friday"}"#])
+        let connection = try XCTUnwrap(person.connections.last)
+        let (none, now) = (String(repeating: "0", count: 32), "2026-12-31T05:00:00.0000000Z")
+        for message in [
+            #"{"MessageType":"SyncPlayGroupUpdate","Data":{"GroupId":"g","Type":"GroupJoined","Data":{"GroupId":"g","GroupName":"Friday","State":"Idle","#
+                + #""Participants":["Me"],"LastUpdatedAt":"\#(now)"}}}"#,
+            #"{"MessageType":"SyncPlayCommand","Data":{"GroupId":"g","PlaylistItemId":"\#(none)","When":"\#(now)","PositionTicks":0,"Command":"Stop","#
+                + #""EmittedAt":"\#(now)"}}"#,
+            #"{"MessageType":"SyncPlayGroupUpdate","Data":{"GroupId":"g","Type":"PlayQueue","Data":{"Reason":"NewPlaylist","LastUpdate":"\#(now)","#
+                + #""Playlist":[],"PlayingItemIndex":-1,"StartPositionTicks":610000000,"IsPlaying":false,"ShuffleMode":"Sorted","RepeatMode":"RepeatNone"}}}"#
+        ] { connection.say(message) }
+        await waitUntil { self.posts("SetNewQueue").count == 1 }
+        XCTAssertEqual(posts("SetNewQueue").count, 1)
+        XCTAssertTrue(posts("SetNewQueue").first?.contains(#""StartPositionTicks":610000000"#) == true)
+        XCTAssertEqual(model.playback?.movie.id, "film")
+        XCTAssertFalse(together.isActive)
+        XCTAssertFalse(together.isBusy)
+        XCTAssertNil(controller.groupControls)
+
+        // The queue comes back: the same player, paused at the place of the group.
+        together.receive(queue(["film"], seconds: 61))
+        await waitUntil { self.posts("Ready").count == 1 }
+        XCTAssertEqual(posts("Ready").count, 1)
+        XCTAssertEqual(model.playback?.url, "http://localhost/v", "not opened again")
+        XCTAssertTrue(together.isActive)
+
+        // Stopped for everyone: now it does close.
+        together.receive(command(.stop, at: 0))
+        XCTAssertNil(model.playback)
+    }
+
     func testTheTimerAtTheEndOfTheVideoLeavesTheGroup() async throws {
         let person = try await start()[0]
         let (controller, _) = openFake(person)

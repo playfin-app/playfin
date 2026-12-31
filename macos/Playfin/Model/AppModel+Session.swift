@@ -399,6 +399,7 @@ extension AppModel {
         featured = []
         isChoosingFeatured = true
         gridCache = [:]
+        hdrIdsCache = [:]
         known = [:]
         changedItems = [:]
         fallbackArtwork = [:]

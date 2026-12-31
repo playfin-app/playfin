@@ -117,6 +117,67 @@ impl JellyfinClient {
         }
     }
 
+    /// Films of a library (None: of all of them) that are in HDR or Dolby Vision. The server has no filter for this: it
+    /// describes the picture of each film, at least in 720p.
+    pub async fn hdr_movie_ids(
+        &self,
+        parent_id: Option<String>,
+    ) -> Result<Vec<String>, JellyfinError> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "PascalCase")]
+        struct Item {
+            id: String,
+            #[serde(default)]
+            media_streams: Vec<Stream>,
+        }
+        #[derive(Deserialize)]
+        #[serde(rename_all = "PascalCase")]
+        struct Stream {
+            #[serde(rename = "Type", default)]
+            kind: String,
+            video_range: Option<String>,
+        }
+        const PAGE: usize = 200;
+        let user_id = self.user_id()?;
+        let limit = PAGE.to_string();
+        let mut found = Vec::new();
+        let mut start = 0;
+        loop {
+            let start_index = start.to_string();
+            let mut query = vec![
+                ("userId", user_id.as_str()),
+                ("includeItemTypes", "Movie"),
+                ("recursive", "true"),
+                ("minWidth", "1200"),
+                ("fields", "MediaStreams"),
+                ("sortBy", "SortName"),
+                ("startIndex", start_index.as_str()),
+                ("limit", limit.as_str()),
+                ("enableImages", "false"),
+                ("enableUserData", "false"),
+            ];
+            if let Some(id) = parent_id.as_deref().filter(|s| !s.is_empty()) {
+                query.push(("parentId", id));
+            }
+            let page: ItemsResponse<Item> = self.get_json("/Items", &query).await?;
+            let received = page.items.len();
+            found.extend(
+                page.items
+                    .into_iter()
+                    .filter(|item| {
+                        item.media_streams
+                            .iter()
+                            .any(|s| s.kind == "Video" && s.video_range.as_deref() == Some("HDR"))
+                    })
+                    .map(|item| item.id),
+            );
+            start += received;
+            if received < PAGE {
+                return Ok(found);
+            }
+        }
+    }
+
     /// Search across all of the user's libraries (movies, series, episodes, audiobooks, music,
     /// collections). The server does the sorting: we only download the best `limit` results.
     pub async fn search(&self, term: String, limit: u32) -> Result<Vec<Movie>, JellyfinError> {

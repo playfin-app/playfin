@@ -1658,3 +1658,26 @@ async fn an_odd_subtitle_identifier_does_not_change_the_address() {
     assert!(sent.url.query().is_none());
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[tokio::test]
+async fn hdr_films_are_found_page_after_page() {
+    let server = wiremock::MockServer::start().await;
+    let film = |n: usize, range: &str| {
+        format!(
+            r#"{{"Id":"f{n}","MediaStreams":[{{"Type":"Audio"}},{{"Type":"Video","VideoRange":"{range}"}}]}}"#
+        )
+    };
+    let first: Vec<_> = (0..200)
+        .map(|n| film(n, if n == 7 { "HDR" } else { "SDR" }))
+        .collect();
+    let first = format!(r#"{{"Items":[{}]}}"#, first.join(","));
+    let last = format!(r#"{{"Items":[{},{{"Id":"empty"}}]}}"#, film(200, "HDR"));
+    for (start, body) in [("0", &first), ("200", &last)] {
+        let query = [("startIndex", start), ("parentId", "lib")];
+        expect_request(&server, "GET", "/Items", &query, 200, body).await;
+    }
+    let (client, dir) = client_of(&server);
+    let found = client.hdr_movie_ids(Some("lib".into())).await.unwrap();
+    assert_eq!(found, ["f7", "f200"]);
+    let _ = std::fs::remove_dir_all(dir);
+}

@@ -345,6 +345,7 @@ extension AppModel {
 
     func refresh() async {
         guard let client else { return }
+        hdrIdsCache = [:]
         do {
             let home = try await client.home()
             guard self.client === client else { return }
@@ -390,6 +391,7 @@ extension AppModel {
     func clearMetadataCache() {
         client?.clearCache()
         gridCache = [:]
+        hdrIdsCache = [:]
         movies = []
         libraryItems = []
         loadedLibraryId = nil

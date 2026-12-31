@@ -5,6 +5,7 @@ struct GridQuery: Hashable, Sendable {
     var search = ""
     var watchFilter: WatchFilter = .all
     var genre: String?
+    var media = MediaFilters()
     /// Sorting done locally (Movies screen). `nil`: the received order is kept (already sorted by the server).
     var localSort: MovieSortOption?
     /// Letters from Z to A, digits and symbols last.
@@ -17,6 +18,7 @@ struct GridContent: Sendable {
     var sections: [(letter: String, movies: [Movie])] = []
     var activeLetters: Set<String> = []
     var genres: [(genre: String, count: Int)] = []
+    var mediaChoices = MediaFilters.Choices()
     /// Shape of every card of the grid (from the whole library: it does not change with the filters).
     var cardAspectRatio: Double = 2.0 / 3.0
     /// The items letter by letter, in the order of `sections`.
@@ -26,7 +28,7 @@ struct GridContent: Sendable {
 
 enum GridContentBuilder {
     /// Filters, sorts, groups by letter and counts genres in a single pass.
-    static func build(items: [Movie], query: GridQuery) -> GridContent {
+    static func build(items: [Movie], query: GridQuery, hdrIds: Set<String> = []) -> GridContent {
         var list = items
 
         let search = query.search.trimmingCharacters(in: .whitespaces)
@@ -49,6 +51,8 @@ enum GridContentBuilder {
         if let genre = query.genre, !genre.isEmpty {
             list = list.filter { $0.genres.contains(genre) }
         }
+
+        if query.media.isActive { list = list.filter { query.media.accepts($0, hdrIds: hdrIds) } }
 
         if let sort = query.localSort { list = sorted(list, by: sort) }
 
@@ -74,6 +78,7 @@ enum GridContentBuilder {
             sections: letters.map { ($0, grouped[$0] ?? []) },
             activeLetters: Set(letters),
             genres: counts.keys.sorted().map { ($0, counts[$0] ?? 0) },
+            mediaChoices: MediaFilters.Choices(items: items),
             cardAspectRatio: Movie.commonCardAspectRatio(of: items),
             sectioned: letters.flatMap { grouped[$0] ?? [] }
         )

@@ -101,6 +101,8 @@ final class AppModel {
     /// Last grid shown per library ("movies" for the Movies grid). The grids are built again in the background on
     /// each visit: showing this one meanwhile avoids a blank frame (a flicker) before the posters appear.
     @ObservationIgnored var gridCache: [String: CachedGrid] = [:]
+    /// Films in HDR, by library (see `MediaFilters`).
+    @ObservationIgnored var hdrIdsCache: [String: Set<String>] = [:]
     struct CachedGrid { let query: GridQuery; let content: GridContent }
     /// "Recently added in …": one row per library.
     struct LibraryLatest { let library: UserView; let items: [Movie] }

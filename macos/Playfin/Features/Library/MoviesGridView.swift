@@ -95,6 +95,7 @@ struct LibraryPreferences: Equatable {
     var sort: MovieSortOption = .titleAsc
     var watchFilter: WatchFilter = .all
     var genre: String?
+    var media = MediaFilters()
 
     private static func key(_ libraryId: String, _ name: String) -> String { "library.\(libraryId).\(name)" }
 
@@ -102,7 +103,12 @@ struct LibraryPreferences: Equatable {
         LibraryPreferences(
             sort: defaults.string(forKey: key(libraryId, "sort")).flatMap(MovieSortOption.init(rawValue:)) ?? .titleAsc,
             watchFilter: defaults.string(forKey: key(libraryId, "watchFilter")).flatMap(WatchFilter.init(rawValue:)) ?? .all,
-            genre: defaults.string(forKey: key(libraryId, "genre"))
+            genre: defaults.string(forKey: key(libraryId, "genre")),
+            media: MediaFilters(
+                decade: defaults.object(forKey: key(libraryId, "decade")) as? Int,
+                minimumRating: defaults.object(forKey: key(libraryId, "minimumRating")) as? Int,
+                picture: defaults.string(forKey: key(libraryId, "picture")).flatMap(MediaFilters.Picture.init(rawValue:))
+            )
         )
     }
 
@@ -110,6 +116,9 @@ struct LibraryPreferences: Equatable {
         defaults.set(sort.rawValue, forKey: Self.key(libraryId, "sort"))
         defaults.set(watchFilter.rawValue, forKey: Self.key(libraryId, "watchFilter"))
         defaults.set(genre, forKey: Self.key(libraryId, "genre"))
+        defaults.set(media.decade, forKey: Self.key(libraryId, "decade"))
+        defaults.set(media.minimumRating, forKey: Self.key(libraryId, "minimumRating"))
+        defaults.set(media.picture?.rawValue, forKey: Self.key(libraryId, "picture"))
     }
 
     /// Letter sections and A–Z bar: title order (A → Z or Z → A), no search or genre. The same in every library, whatever its size.
@@ -126,6 +135,7 @@ struct MoviesGridView: View {
     @State private var sortOption: MovieSortOption = .titleAsc
     @State private var watchFilter: WatchFilter = .all
     @State private var selectedGenre: String? = nil
+    @State private var media = MediaFilters()
 
     @State private var content: GridContent?
     @State private var gridScroller = PosterGridScroller()
@@ -137,7 +147,7 @@ struct MoviesGridView: View {
     private var gridQuery: GridQuery {
         GridQuery(
             search: search, watchFilter: watchFilter,
-            genre: selectedGenre ?? model.selectedGenreFilter, localSort: sortOption,
+            genre: selectedGenre ?? model.selectedGenreFilter, media: media, localSort: sortOption,
             lettersDescending: sortOption == .titleDesc
         )
     }
@@ -150,7 +160,7 @@ struct MoviesGridView: View {
     }
 
     private var hasActiveFilters: Bool {
-        watchFilter != .all || selectedGenre != nil || model.selectedGenreFilter != nil || !search.isEmpty
+        watchFilter != .all || selectedGenre != nil || model.selectedGenreFilter != nil || !search.isEmpty || media.isActive
     }
 
     @AppStorage("libraryCardSize") private var cardSizeRaw = CardSize.medium.rawValue
@@ -176,8 +186,12 @@ struct MoviesGridView: View {
                         }
                     ),
                     genres: allGenresWithCounts,
+                    media: $media,
+                    mediaChoices: content?.mediaChoices ?? MediaFilters.Choices(),
+                    shown: filteredMovies,
                     hasActiveFilters: hasActiveFilters,
                     onResetFilters: {
+                        media = MediaFilters()
                         watchFilter = .all
                         selectedGenre = nil
                         model.selectedGenreFilter = nil
@@ -198,6 +212,7 @@ struct MoviesGridView: View {
                     } actions: {
                         if hasActiveFilters {
                             Button("Reset filters") {
+                                media = MediaFilters()
                                 watchFilter = .all
                                 selectedGenre = nil
                                 model.selectedGenreFilter = nil
@@ -244,8 +259,9 @@ struct MoviesGridView: View {
             if model.isLoadingMovies && model.movies.isEmpty { return }
             let items = model.movies
             let query = gridQuery
+            guard let hdrIds = await model.hdrIds(for: $media, in: nil) else { return }
             let built = await Task.detached(priority: .userInitiated) {
-                GridContentBuilder.build(items: items, query: query)
+                GridContentBuilder.build(items: items, query: query, hdrIds: hdrIds)
             }.value
             guard !Task.isCancelled else { return }
             content = built
@@ -399,12 +415,19 @@ struct FilterToolbar: View {
     @Binding var watchFilter: WatchFilter
     @Binding var selectedGenre: String?
     let genres: [(genre: String, count: Int)]
+    var media: Binding<MediaFilters>?
+    var mediaChoices = MediaFilters.Choices()
+    /// Titles on screen, for "Surprise me".
+    var shown: [Movie] = []
     let hasActiveFilters: Bool
     let onResetFilters: () -> Void
     @Binding var search: String
     let searchPrompt: String
     @AppStorage("libraryCardSize") private var cardSizeRaw = CardSize.medium.rawValue
     @State private var isSearchExpanded = false
+    /// Last title proposed by "Surprise me".
+    @State private var lastSurprise: String?
+    @Environment(AppModel.self) private var model: AppModel?
 
     private var cardSize: CardSize { CardSize(rawValue: cardSizeRaw) ?? .medium }
 
@@ -500,6 +523,10 @@ struct FilterToolbar: View {
                     .fixedSize()
                 }
 
+                if let media, filterProfile == .video, !mediaChoices.isEmpty {
+                    MediaFilterMenu(filters: media, choices: mediaChoices)
+                }
+
                 Menu {
                     ForEach(filterProfile.sortOptions) { option in
                         Button {
@@ -531,6 +558,23 @@ struct FilterToolbar: View {
                 .buttonStyle(.plain)
                 .menuIndicator(.hidden)
                 .fixedSize()
+
+                if filterProfile == .video, !shown.isEmpty, !isSearchExpanded, search.isEmpty {
+                    Button {
+                        guard let movie = Surprise.pick(from: shown, except: lastSurprise) else { return }
+                        lastSurprise = movie.id
+                        model?.openPage(.movie(movie.id))
+                    } label: {
+                        Image(systemName: "dice")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(Theme.Colors.textSecondary)
+                            .frame(width: 30, height: 30)
+                            .background(CinemaGlassCircle(borderOpacity: 0.2, shadowRadius: 0))
+                    }
+                    .buttonStyle(PressableButtonStyle())
+                    .help("Surprise me: a title at random among these")
+                    .accessibilityLabel("Surprise me")
+                }
 
                 if isSearchExpanded || !search.isEmpty {
                     GridSearchField(text: $search, prompt: searchPrompt, onCollapse: {

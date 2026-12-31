@@ -12,6 +12,7 @@ struct LibraryGridView: View {
     @State private var sortOption: MovieSortOption
     @State private var watchFilter: WatchFilter
     @State private var selectedGenre: String?
+    @State private var media: MediaFilters
 
     init(libraryId: String) {
         self.libraryId = libraryId
@@ -19,10 +20,11 @@ struct LibraryGridView: View {
         _sortOption = State(initialValue: saved.sort)
         _watchFilter = State(initialValue: saved.watchFilter)
         _selectedGenre = State(initialValue: saved.genre)
+        _media = State(initialValue: saved.media)
     }
 
     private var preferences: LibraryPreferences {
-        LibraryPreferences(sort: sortOption, watchFilter: watchFilter, genre: selectedGenre)
+        LibraryPreferences(sort: sortOption, watchFilter: watchFilter, genre: selectedGenre, media: media)
     }
 
     private var showsLetterSections: Bool {
@@ -56,13 +58,14 @@ struct LibraryGridView: View {
             search: search,
             watchFilter: filterProfile.showsStatusFilter ? watchFilter : .all,
             genre: selectedGenre,
+            media: filterProfile == .video ? media : MediaFilters(),
             localSort: nil,
             lettersDescending: sortOption == .titleDesc
         )
     }
 
     private var hasActiveFilters: Bool {
-        (filterProfile.showsStatusFilter && watchFilter != .all) || selectedGenre != nil || !search.isEmpty
+        (filterProfile.showsStatusFilter && watchFilter != .all) || selectedGenre != nil || !search.isEmpty || gridQuery.media.isActive
     }
 
     @AppStorage("libraryCardSize") private var cardSizeRaw = CardSize.medium.rawValue
@@ -81,8 +84,12 @@ struct LibraryGridView: View {
                     watchFilter: $watchFilter,
                     selectedGenre: $selectedGenre,
                     genres: allGenresWithCounts,
+                    media: $media,
+                    mediaChoices: content?.mediaChoices ?? MediaFilters.Choices(),
+                    shown: filteredItems,
                     hasActiveFilters: hasActiveFilters,
                     onResetFilters: {
+                        media = MediaFilters()
                         watchFilter = .all
                         selectedGenre = nil
                         search = ""
@@ -117,6 +124,7 @@ struct LibraryGridView: View {
                     } actions: {
                         if hasActiveFilters {
                             Button("Reset filters") {
+                                media = MediaFilters()
                                 watchFilter = .all
                                 selectedGenre = nil
                                 search = ""
@@ -190,8 +198,9 @@ struct LibraryGridView: View {
             if model.isLoadingLibrary && model.libraryItems.isEmpty { return }
             let items = model.libraryItems
             let query = gridQuery
+            guard let hdrIds = await model.hdrIds(for: $media, in: libraryId) else { return }
             let built = await Task.detached(priority: .userInitiated) {
-                GridContentBuilder.build(items: items, query: query)
+                GridContentBuilder.build(items: items, query: query, hdrIds: hdrIds)
             }.value
             guard !Task.isCancelled else { return }
             content = built

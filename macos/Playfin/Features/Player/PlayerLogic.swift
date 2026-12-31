@@ -8,9 +8,9 @@ enum PlayerKeyAction: Equatable {
     case capture(withSubtitles: Bool)
 
     /// Physical key codes (positions of a QWERTY keyboard).
-    static func from(keyCode: UInt16, withShift: Bool = false) -> PlayerKeyAction? {
+    static func from(keyCode: UInt16, withShift: Bool = false, withOption: Bool = false) -> PlayerKeyAction? {
         switch keyCode {
-        case 1: return .capture(withSubtitles: !withShift) // S
+        case 1: return withShift ? .capture(withSubtitles: !withOption) : nil // S, not alone: too easily pressed by mistake
         case 53: return .escape
         case 49: return .togglePause
         case 3: return .toggleFullScreen

@@ -34,11 +34,11 @@ struct PressableButtonStyle: ButtonStyle {
 }
 
 extension View {
-    /// Says what a button is for, just under it, as soon as the pointer rests on it.
+    /// Says what a button is for, just under it, when the pointer stays on it. For the buttons that are only an icon.
     func hoverHint(_ text: String) -> some View { modifier(HoverHint(text: text)) }
 }
 
-/// The help tags of the system take over a second to come, and icons alone were not understood.
+/// Easier to notice than the help tags of the system. Not at once: moving across the buttons must not make them flash.
 struct HoverHint: ViewModifier {
     let text: String
     @State var isShown = false
@@ -53,7 +53,7 @@ struct HoverHint: ViewModifier {
                     return
                 }
                 waiting = Task {
-                    try? await Task.sleep(for: .milliseconds(250))
+                    try? await Task.sleep(for: .milliseconds(700))
                     if !Task.isCancelled { isShown = true }
                 }
             }

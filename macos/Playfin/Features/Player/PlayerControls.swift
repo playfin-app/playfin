@@ -287,20 +287,10 @@ struct PlayerControlsOverlay: View {
                                      })
                         SecondSubtitlesPicker(controller: controller)
                         if model?.canSearchSubtitles == true {
-                            Button {
+                            FindSubtitlesButton {
                                 openPopover = nil
                                 controller.showSubtitleSearch = true
-                            } label: {
-                                Label("Find subtitles online…", systemImage: "magnifyingglass")
-                                    .font(.system(size: 13, weight: .medium))
-                                    .foregroundStyle(.white)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
-                            .padding(.horizontal, 18)
-                            .padding(.bottom, 16)
-                            .frame(width: 300)
                         }
                     }
                 }
@@ -1188,7 +1178,7 @@ struct OptionsPopover: View {
             Divider().overlay(Theme.Colors.hairline)
             VStack(alignment: .leading, spacing: 8) {
                 if !isAudio, let movie {
-                    actionRow(tr("Take a picture of the video (S)"), systemImage: "camera") {
+                    actionRow(tr("Take a picture of the video (⇧S)"), systemImage: "camera") {
                         controller.capture(title: movie.captureTitle, withSubtitles: true)
                         close()
                     }

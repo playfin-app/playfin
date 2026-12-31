@@ -454,6 +454,56 @@ final class PlayerComfortTests: AppTestCase {
 
     // MARK: Are you still watching?
 
+    /// The whole player, with its window: episodes that follow one another while nobody touches anything.
+    func testTheQuestionComesAfterFourEpisodes() async throws {
+        try skipOnCI("needs the window of the player")
+        let video = try await TestVideo.make(seconds: 1)
+        let server = try await MockHttpServer.start(handler: { request in
+            guard request.contains("/Shows/show/Episodes") else { return (200, #"{"Items":[],"TotalRecordCount":0}"#) }
+            let items = (1...8).map { #"{"Id":"e\#($0)","Name":"\#($0)","Type":"Episode","SeriesId":"show","SeriesName":"Show","IndexNumber":\#($0),"ParentIndexNumber":1}"# }
+            return (200, #"{"Items":[\#(items.joined(separator: ","))],"TotalRecordCount":8}"#)
+        }, file: { $0.contains("/Videos/") ? video : nil })
+        defer { server.stop() }
+        let model = makeLibraryModel(server: server, tempDir: folder)
+        let saved = model.settings.values
+        defer { model.settings.values = saved }
+        model.settings.values.autoPlayNext = true
+        model.settings.values.askStillWatchingAfter = 4
+        let host = NSWindow(contentRect: NSRect(x: 100, y: 100, width: 700, height: 420), styleMask: [.titled], backing: .buffered, defer: false)
+        host.isReleasedWhenClosed = false
+        let window = PlayerWindowController()
+        window.hostWindow = host
+        defer { model.playback = nil; window.close(); host.close() }
+
+        var first = makeItem(id: "e1", type: "Episode")
+        (first.seriesId, first.seriesName, first.indexNumber, first.parentIndexNumber) = ("show", "Show", 1, 1)
+        model.play(first)
+        var seen: [String] = []
+        func follow(until condition: () -> Bool) async {
+            await waitUntil(40) {
+                if let id = model.playback?.movie.id, id != seen.last { seen.append(id); window.show(model: model) }
+                return condition()
+            }
+        }
+        await follow { model.isAskingStillWatching }
+        XCTAssertTrue(model.isAskingStillWatching)
+        XCTAssertEqual(seen, ["e1", "e2", "e3", "e4", "e5"], "the one chosen, then four by themselves")
+        try await Task.sleep(nanoseconds: 1_500_000_000)
+        XCTAssertEqual(model.playback?.movie.id, "e5", "nothing starts without an answer")
+
+        // Space answers "yes": the series goes on, and the count starts again.
+        let playerWindow = try XCTUnwrap(window.window)
+        let key = try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: playerWindow.windowNumber,
+            context: nil, characters: " ", charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49
+        ))
+        NSApp.sendEvent(key)
+        XCTAssertFalse(model.isAskingStillWatching)
+        await follow { seen.last == "e7" }
+        XCTAssertEqual(seen.suffix(2), ["e6", "e7"])
+        XCTAssertFalse(model.isAskingStillWatching)
+    }
+
     func testAfterSeveralEpisodesTheAppAsks() async throws {
         let dir = folder
         let server = try await MockHttpServer.start(handler: { _ in (200, #"{"Items":[],"TotalRecordCount":0}"#) })

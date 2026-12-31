@@ -214,6 +214,24 @@ impl RequestClient {
     }
 
     /// Films and series matching a text, whether the library has them or not. `language`: of the titles ("fr").
+    /// Does this server hand out the posters itself? Off at first ("Enable Image Caching", in its settings): its own pages
+    /// then take them from another website, which the app does not do.
+    pub async fn gives_posters(&self) -> bool {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Settings {
+            cache_images: Option<bool>,
+        }
+        let settings = async {
+            let request = self.http()?.get(self.url("/settings/public"));
+            Ok::<Settings, JellyfinError>(self.send(request).await?.json().await?)
+        };
+        // Not known: nothing is said.
+        settings
+            .await
+            .map_or(true, |s| s.cache_images.unwrap_or(true))
+    }
+
     pub async fn search(
         &self,
         text: String,
@@ -507,6 +525,25 @@ mod tests {
             sent.url.query(),
             Some("query=l%27%C3%A9t%C3%A9%20%26%20co&page=1&language=fr")
         );
+    }
+
+    #[tokio::test]
+    async fn it_says_whether_it_gives_the_posters() {
+        for (status, body, expected) in [
+            (200, r#"{"cacheImages":false}"#, false),
+            (200, r#"{"cacheImages":true}"#, true),
+            (200, "{}", true),
+            (500, "", true),
+        ] {
+            let server = MockServer::start().await;
+            Mock::given(method("GET"))
+                .and(path("/api/v1/settings/public"))
+                .respond_with(ResponseTemplate::new(status).set_body_string(body))
+                .mount(&server)
+                .await;
+            let client = RequestClient::new(server.uri(), None).unwrap();
+            assert_eq!(client.gives_posters().await, expected, "{status} {body}");
+        }
     }
 
     #[tokio::test]

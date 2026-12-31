@@ -113,6 +113,10 @@ struct MusicOptions: View {
             .toggleStyle(.switch)
             .controlSize(.small)
             .help("Uses the volume that the server measured. A song that it did not measure stays as it is.")
+            if settings.values.sameVolume {
+                Text(SameVolumeText.detail(isMeasured: song.normalizationGain != nil || song.albumNormalizationGain != nil, gain: model.volumeGain(of: song)))
+                    .font(.caption).foregroundStyle(.white.opacity(0.62)).fixedSize(horizontal: false, vertical: true)
+            }
             Button { model.playInstantMix(from: song) } label: {
                 Label("Mix from this song", systemImage: "wand.and.stars")
                     .font(.system(size: 13, weight: .medium))
@@ -128,14 +132,23 @@ struct MusicOptions: View {
     }
 }
 
-/// "Mix" of the right-click menus.
+/// What "same volume" does to a song: hard to hear, so it is written (pure function, tested).
+enum SameVolumeText {
+    static func detail(isMeasured: Bool, gain: Double) -> String {
+        guard isMeasured else { return tr("Your server has not measured this song: it stays as it is.") }
+        guard gain < -0.05 else { return tr("This song is not louder than the others: it stays as it is.") }
+        return tr("This song is lowered by \(String(format: "%.1f", -gain)) dB.")
+    }
+}
+
+/// "Mix from this song" of the right-click menus. Not for an artist or an album: it would look like their "Shuffle".
 struct InstantMixMenuItem: View {
     @Environment(AppModel.self) private var model
     let item: Movie
 
     var body: some View {
-        if item.canStartMix, !model.isServerUnreachable {
-            Button("Start a mix", systemImage: "wand.and.stars") { model.playInstantMix(from: item) }
+        if item.isMusicTrack, !model.isServerUnreachable {
+            Button("Mix from this song", systemImage: "wand.and.stars") { model.playInstantMix(from: item) }
         }
     }
 }

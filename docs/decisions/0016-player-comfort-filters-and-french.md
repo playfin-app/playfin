@@ -11,6 +11,7 @@ Date: 2026-12-31. Checked with the embedded mpv (0.41) and FFmpeg, small video f
 
 ## Picture of the video
 
+- ⇧S takes the picture (⌥⇧S without the subtitles), not S alone, too easily pressed by mistake. Also in the "Playback" menu, without a key equivalent: it would work while typing in the main window.
 - mpv's `screenshot` commands do not work here: they cannot read what the video chip has decoded, and the FFmpeg of the app writes no pictures. The current picture is drawn a second time by mpv, off the screen, at the size of the video, and macOS writes the PNG.
 - On an HDR display the pixels are BT.2100 PQ: converted to ordinary colours, otherwise the picture looks grey elsewhere.
 - Files go to Pictures ▸ Playfin and are never written over.
@@ -36,12 +37,13 @@ Date: 2026-12-31. Checked with the embedded mpv (0.41) and FFmpeg, small video f
 
 ## Subtitles found on the web
 
+- In the player, and on the page of a film or of an episode, under its subtitles.
 - The server does the search, with its plugins and for the accounts allowed to (`EnableSubtitleManagement`). The app still only talks to the server.
 - `POST …/RemoteSearch/Subtitles/{id}` answers 204 even when the download failed: the app waits until the file is listed with the video (20 seconds). It compares the files, not their addresses: a new one changes the numbers of the others. For the same reason, mpv is given the new address even when it has already opened it.
 
 ## Filters
 
-- One button for all of them (status, genre, years, rating, picture), another for the order and the size. It names the filter in use, or counts them. Under the pointer, each button says what it is for at once (`hoverHint`): the help tags of the system take over a second, and nobody saw them.
+- One button for all of them (status, genre, years, rating, picture), another for the order and the size. It names the filter in use, or counts them. The buttons that are only an icon say what they are for when the pointer stays on them (`hoverHint`).
 - Years, rating and 4K are applied on the Mac, on lists that are already complete. The server has no filter for HDR: the films are described once per session, when it is asked for.
 - If the server does not answer, the HDR filter is removed with a message: an empty grid would say that there are no such films.
 

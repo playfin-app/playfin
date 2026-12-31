@@ -300,13 +300,37 @@ final class ScreenshotTests: XCTestCase {
         try render(
             ZStack {
                 Color.gray
-                SubtitleSearchSheet(playback: playback, controller: controller, language: "fr", search: SubtitleSearch(state: .found([
+                SubtitleSearchSheet(target: SubtitleTarget(playback), preferredLanguages: ["fr", "nl"], language: "fr", search: SubtitleSearch(state: .found([
                     found("Alone.S03E01.1080p.WEB.H264-GROUP", exact: true, downloads: 12_840),
                     found("Alone 3x01 A New Land (a rather long name that does not fit on one line at all).srt", sdh: true, downloads: 420),
                     found("Alone.S03E01.720p", machine: true, downloads: 9)
-                ]), language: "fr"))
+                ]), language: "fr"), onClose: {}, onAdded: { _ in })
             }.environment(model).environment(\.colorScheme, .dark),
             size: CGSize(width: 700, height: 520), name: "check-subtitle-search", to: dir
+        )
+    }
+
+    /// Downloads: a card for a series, its episodes, and the automatic ones.
+    func testRenderDownloadedSeries() throws {
+        guard let dir = outputDirectory else { throw XCTSkip("RENDER_SCREENSHOTS not set") }
+        let model = AppModel()
+        let episodes = [(1, 1, "I'm Luffy!"), (1, 2, "The great swordsman appears"), (2, 1, "The first line of defense")].enumerated().map { index, entry in
+            var item = demoMovie(index + 1, type: "Episode", name: entry.2)
+            (item.seriesId, item.seriesName) = ("one", "One Piece")
+            (item.parentIndexNumber, item.indexNumber) = (Int32(entry.0), Int32(entry.1))
+            return item
+        }
+        seedImages(model: model, items: episodes)
+        let series = try XCTUnwrap(DownloadedSeries.all(in: episodes).first)
+        try render(
+            VStack(alignment: .leading, spacing: 24) {
+                HStack { Spacer(); NextEpisodesMenu(settings: model.settings) }
+                HStack(alignment: .top, spacing: 30) {
+                    DownloadedSeriesCard(series: series).frame(width: 150)
+                    VStack(alignment: .leading, spacing: 20) { DownloadedSeasons(series: series) }
+                }
+            }.padding(24).background(Theme.Colors.background).environment(model),
+            size: CGSize(width: 900, height: 520), name: "check-downloaded-series", to: dir, scheme: .dark
         )
     }
 
@@ -884,7 +908,8 @@ final class ScreenshotTests: XCTestCase {
                 hasActiveFilters: false,
                 onResetFilters: {},
                 search: .constant("Arc"),
-                searchPrompt: "Filter…"
+                searchPrompt: "Filter…",
+                onMix: {}
             )
         }
         .overlay(alignment: .bottomTrailing) { HoverHintLabel(text: "Surprise me: a title at random among these").padding(20) }

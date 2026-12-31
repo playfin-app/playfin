@@ -169,8 +169,13 @@ struct NativePlayerView: View {
             }
             if controller.showSubtitleSearch {
                 SubtitleSearchSheet(
-                    playback: playback, controller: controller,
-                    language: controller.subtitleSearch.language ?? preferredSubtitleLanguages.first ?? "en", search: controller.subtitleSearch
+                    target: SubtitleTarget(playback), preferredLanguages: preferredSubtitleLanguages,
+                    language: controller.subtitleSearch.language ?? preferredSubtitleLanguages.first ?? "en", search: controller.subtitleSearch,
+                    onClose: { controller.showSubtitleSearch = false },
+                    onAdded: { added in
+                        controller.engine?.show(added)
+                        controller.show(PlayerNotice(text: tr("Subtitles added"), systemImage: "captions.bubble"))
+                    }
                 )
                     .transition(Theme.Motion.panelTransition)
             }
@@ -352,7 +357,8 @@ struct NativePlayerView: View {
             guard PlayerKeyAction.shouldHandle(
                     eventWindowIsPlayerWindow: inPlayerWindow, isTypingText: typing,
                     hasCommandModifier: event.modifierFlags.contains(.command)),
-                  let action = PlayerKeyAction.from(keyCode: event.keyCode, withShift: event.modifierFlags.contains(.shift))
+                  let action = PlayerKeyAction.from(
+                    keyCode: event.keyCode, withShift: event.modifierFlags.contains(.shift), withOption: event.modifierFlags.contains(.option))
             else { return event }
             model.userIsWatching()
             if model.isAskingStillWatching, action == .togglePause || action == .nextEpisode {

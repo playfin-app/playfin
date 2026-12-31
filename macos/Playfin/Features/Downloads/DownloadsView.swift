@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Downloads screen (always reachable, even without a server): in progress, waiting, failures, then what
-/// is available offline, sorted into Movies / Series / Audiobooks.
+/// is available offline, sorted into Movies / Series / Audiobooks. A series is one card, whatever the number of episodes.
 struct DownloadsView: View {
     @Environment(AppModel.self) private var model
 
@@ -23,6 +23,7 @@ struct DownloadsView: View {
                         .foregroundStyle(Theme.Colors.textTertiary)
                 }
                 Spacer()
+                if downloads.canDownload { NextEpisodesMenu(settings: model.settings) }
             }
             .padding(.horizontal, Theme.Spacing.screenMargin)
             .padding(.top, Theme.Spacing.floatingNavTopInset)
@@ -78,7 +79,7 @@ struct DownloadsView: View {
         let downloaded = downloads.downloadedItems()
         let movies = downloaded.filter { !$0.isAudio && $0.itemType != "Episode" }
         let audio = downloaded.filter(\.isAudio)
-        let bySeries = Dictionary(grouping: downloaded.filter { $0.itemType == "Episode" }) { $0.seriesName ?? tr("Series") }
+        let series = DownloadedSeries.all(in: downloaded)
         return VStack(alignment: .leading, spacing: 22) {
             HStack(alignment: .firstTextBaseline) {
                 Text("Available offline").font(.title2.bold())
@@ -87,11 +88,20 @@ struct DownloadsView: View {
                 Spacer()
             }
             if !movies.isEmpty { shelf(tr("Movies"), items: movies) }
-            ForEach(bySeries.keys.sorted(), id: \.self) { series in
-                let episodes = (bySeries[series] ?? []).sorted {
-                    ($0.parentIndexNumber ?? 0, $0.indexNumber ?? 0) < ($1.parentIndexNumber ?? 0, $1.indexNumber ?? 0)
+            if !series.isEmpty {
+                Shelf(title: tr("Series"), horizontalPadding: 0, cardWidth: Theme.Layout.posterWidth) {
+                    ForEach(series) { entry in
+                        RouteLink(value: Route.downloadedSeries(id: entry.id, name: entry.name)) {
+                            ShelfCard(base: Theme.Layout.posterWidth) { DownloadedSeriesCard(series: entry).frame(width: $0) }
+                        }
+                        .buttonStyle(CardButtonStyle())
+                        .contextMenu {
+                            Button("Delete these downloads", systemImage: "trash", role: .destructive) {
+                                entry.episodes.forEach { downloads.remove($0.id) }
+                            }
+                        }
+                    }
                 }
-                shelf(series, items: episodes)
             }
             if !audio.isEmpty { shelf(tr("Audiobooks"), items: audio) }
         }

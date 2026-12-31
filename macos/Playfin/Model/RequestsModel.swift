@@ -25,6 +25,8 @@ final class RequestsModel {
 
     private(set) var address: String?
     private(set) var isSignedIn = false
+    /// This server can hand out the posters, but its administrator has to turn it on.
+    private(set) var givesPosters = true
     @ObservationIgnored private var client: RequestClient?
     @ObservationIgnored private var profile: String?
     private let logger = Logger(subsystem: "com.playfin.app", category: "Requests")
@@ -151,7 +153,11 @@ final class RequestsModel {
     func missingTitles(_ text: String) async throws -> [RequestableTitle] {
         guard let client, isSignedIn else { throw JellyfinError.NotLoggedIn(message: "request server") }
         do {
-            return try await client.search(text: text, language: InterfaceLanguage.current).filter { $0.status != .available }
+            async let posters = client.givesPosters()
+            let titles = try await client.search(text: text, language: InterfaceLanguage.current).filter { $0.status != .available }
+            let gives = await posters
+            if client === self.client { givesPosters = gives }
+            return titles
         } catch {
             throw await explained(error, from: client)
         }

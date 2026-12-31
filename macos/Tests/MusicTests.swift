@@ -202,7 +202,27 @@ final class MusicTests: AppTestCase {
         model.isServerUnreachable = true
         model.playInstantMix(from: song("b"))
         XCTAssertNotNil(model.offlineAlertMessage)
-        XCTAssertTrue(song("a").canStartMix && !makeItem(type: "AudioBook").canStartMix && !makeItem(type: "Movie").canStartMix)
+    }
+
+    func testSameVolumeSaysWhatItDoes() {
+        XCTAssertEqual(SameVolumeText.detail(isMeasured: false, gain: 0), "Your server has not measured this song: it stays as it is.")
+        XCTAssertTrue(SameVolumeText.detail(isMeasured: true, gain: -8).contains("8.0 dB"))
+        XCTAssertTrue(SameVolumeText.detail(isMeasured: true, gain: 0).contains("stays as it is"))
+    }
+
+    /// The button of a music library: every artist, or the genre chosen in its filters.
+    func testTheMixOfAWholeLibrary() async throws {
+        let (model, requests) = try await connectedModel { line in
+            line.contains("sortBy=Random") ? (200, Self.items(line.contains("genres=Empty") ? [] : ["a", "b"])) : nil
+        }
+        model.playLibraryMix(libraryId: "music", genre: nil)
+        await waitUntil { model.musicPlayback != nil }
+        XCTAssertEqual(model.musicQueue.map(\.id), ["a", "b"])
+        XCTAssertTrue(requests.withLock { $0.contains { $0.contains("parentId=music") && $0.contains("recursive=true") && !$0.contains("genres=") } })
+        model.playLibraryMix(libraryId: "music", genre: "Empty")
+        await waitUntil { model.offlineAlertMessage != nil }
+        XCTAssertEqual(model.offlineAlertMessage, "There are no songs here.")
+        XCTAssertEqual(model.musicPlayback?.movie.id, "a", "what was playing goes on")
     }
 
     // MARK: Lyrics

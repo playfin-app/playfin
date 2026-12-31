@@ -127,11 +127,18 @@ extension AppModel {
         videoController?.cancelFade()
     }
 
-    /// The server only looks for the subtitles of films and episodes, for the accounts allowed to.
-    var canSearchSubtitles: Bool {
-        guard let playback, playback.isStreamed, !isServerUnreachable, listRights?.subtitles == true else { return false }
-        return ["Movie", "Episode"].contains(playback.movie.itemType ?? "")
+    /// Saves the picture on screen, from the menu bar.
+    func takePicture(withSubtitles: Bool) {
+        guard let movie = playback?.movie else { return }
+        videoController?.capture(title: movie.captureTitle, withSubtitles: withSubtitles)
     }
+
+    /// The server only looks for the subtitles of films and episodes, for the accounts allowed to.
+    func canSearchSubtitles(of item: Movie?) -> Bool {
+        !isServerUnreachable && listRights?.subtitles == true && ["Movie", "Episode"].contains(item?.itemType ?? "")
+    }
+
+    var canSearchSubtitles: Bool { playback?.isStreamed == true && canSearchSubtitles(of: playback?.movie) }
 
     /// Answer to "Are you still watching?".
     func continueWatching() {

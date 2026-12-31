@@ -610,6 +610,9 @@ final class PlayerShortcutsTests: XCTestCase {
     func testEpisodeSubtitleAndSpeedKeys() {
         XCTAssertEqual(PlayerKeyAction.from(keyCode: 45), .nextEpisode)
         XCTAssertEqual(PlayerKeyAction.from(keyCode: 35), .previousEpisode)
+        XCTAssertNil(PlayerKeyAction.from(keyCode: 1), "S alone is too easily pressed by mistake")
+        XCTAssertEqual(PlayerKeyAction.from(keyCode: 1, withShift: true), .capture(withSubtitles: true))
+        XCTAssertEqual(PlayerKeyAction.from(keyCode: 1, withShift: true, withOption: true), .capture(withSubtitles: false))
         XCTAssertEqual(PlayerKeyAction.from(keyCode: 8), .toggleSubtitles)
         XCTAssertEqual(PlayerKeyAction.from(keyCode: 33), .slower)
         XCTAssertEqual(PlayerKeyAction.from(keyCode: 30), .faster)

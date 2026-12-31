@@ -887,6 +887,16 @@
         }
       }
     },
+    "All the episodes" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tous les épisodes"
+          }
+        }
+      }
+    },
     "Always convert to SDR" : {
       "localizations" : {
         "fr" : {
@@ -1123,6 +1133,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Automatique (5.1 / 7.1 si possible)"
+          }
+        }
+      }
+    },
+    "Automatic download: next %lld episodes" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Téléchargement auto : %lld épisodes suivants"
+          }
+        }
+      }
+    },
+    "Automatic download: next episode" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Téléchargement auto : épisode suivant"
+          }
+        }
+      }
+    },
+    "Automatic download: off" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Téléchargement auto : désactivé"
           }
         }
       }
@@ -1453,36 +1493,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Choisir l’image de la playlist"
-          }
-        }
-      }
-    },
-    "Choose what is shown: genre" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Choisir ce qui est affiché : genre"
-          }
-        }
-      }
-    },
-    "Choose what is shown: status, genre" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Choisir ce qui est affiché : statut, genre"
-          }
-        }
-      }
-    },
-    "Choose what is shown: unwatched, genre, years, rating, 4K…" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Choisir ce qui est affiché : non vus, genre, années, note, 4K…"
           }
         }
       }
@@ -1940,6 +1950,16 @@
         }
       }
     },
+    "Delete these downloads" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimer ces téléchargements"
+          }
+        }
+      }
+    },
     "Delete “%@”?" : {
       "localizations" : {
         "fr" : {
@@ -2206,6 +2226,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Téléchargements (⌘3)"
+          }
+        }
+      }
+    },
+    "Downloads the next episodes while you watch a series." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Télécharge les épisodes suivants pendant que tu regardes une série."
           }
         }
       }
@@ -4389,26 +4419,6 @@
         }
       }
     },
-    "Order of the titles, and size of the covers" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ordre des titres et taille des pochettes"
-          }
-        }
-      }
-    },
-    "Order of the titles, and size of the posters" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ordre des titres et taille des affiches"
-          }
-        }
-      }
-    },
     "Original" : {
       "localizations" : {
         "fr" : {
@@ -4862,6 +4872,16 @@
         }
       }
     },
+    "Plays songs of the whole library at random, all artists together" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Joue des chansons de toute la bibliothèque au hasard, tous artistes confondus"
+          }
+        }
+      }
+    },
     "Position" : {
       "localizations" : {
         "fr" : {
@@ -4938,6 +4958,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Chapitre précédent"
+          }
+        }
+      }
+    },
+    "Previous episode" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Épisode précédent"
           }
         }
       }
@@ -5642,6 +5672,16 @@
         }
       }
     },
+    "Season %lld" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saison %lld"
+          }
+        }
+      }
+    },
     "Second subtitles" : {
       "localizations" : {
         "fr" : {
@@ -6188,26 +6228,6 @@
         }
       }
     },
-    "Songs that go well with this album, chosen by the server" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Des chansons qui vont bien avec cet album, choisies par le serveur"
-          }
-        }
-      }
-    },
-    "Songs that go well with this artist, chosen by the server" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Des chansons qui vont bien avec cet artiste, choisies par le serveur"
-          }
-        }
-      }
-    },
     "Sort by" : {
       "localizations" : {
         "fr" : {
@@ -6244,6 +6264,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Espace utilisé"
+          }
+        }
+      }
+    },
+    "Specials" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Épisodes spéciaux"
           }
         }
       }
@@ -6308,12 +6338,12 @@
         }
       }
     },
-    "Start a mix" : {
+    "Starts after two minutes of an episode, downloaded or not." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lancer un mix"
+            "value" : "Commence après deux minutes d’un épisode, téléchargé ou non."
           }
         }
       }
@@ -6518,12 +6548,22 @@
         }
       }
     },
-    "Take a picture of the video (S)" : {
+    "Take a picture of the video (⇧S)" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Capturer l’image (S)"
+            "value" : "Prendre une photo de la vidéo (⇧S)"
+          }
+        }
+      }
+    },
+    "Take a picture without the subtitles (⌥⇧S)" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prendre une photo sans les sous-titres (⌥⇧S)"
           }
         }
       }
@@ -6943,7 +6983,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Le serveur n’a trouvé aucune chanson qui aille avec « %@ »."
+            "value" : "Le serveur n’a trouvé aucune chanson qui va avec « %@ »."
           }
         }
       }
@@ -7024,6 +7064,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "La recherche montre alors aussi les films et les séries absents de ta bibliothèque, et tu peux les demander. Playfin s’y connecte avec le profil ouvert : ne donne que l’adresse d’un serveur de confiance."
+          }
+        }
+      }
+    },
+    "There are no songs here." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il n’y a aucune chanson ici."
           }
         }
       }
@@ -7218,6 +7268,26 @@
         }
       }
     },
+    "This song is lowered by %@ dB." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette chanson est baissée de %@ dB."
+          }
+        }
+      }
+    },
+    "This song is not louder than the others: it stays as it is." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette chanson n’est pas plus forte que les autres : elle reste telle quelle."
+          }
+        }
+      }
+    },
     "This title could not be opened." : {
       "localizations" : {
         "fr" : {
@@ -7324,6 +7394,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Titre (Z → A)"
+          }
+        }
+      }
+    },
+    "To see the posters, turn on \"Enable Image Caching\" in the general settings of your request server." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pour voir les affiches, active « Activer la mise en cache d’images » dans les réglages généraux de ton serveur de demandes."
           }
         }
       }
@@ -8020,6 +8100,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tes signets n’ont pas pu être lus. Leur fichier a été mis de côté."
+          }
+        }
+      }
+    },
+    "Your server has not measured this song: it stays as it is." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ton serveur n’a pas mesuré cette chanson : elle reste telle quelle."
           }
         }
       }

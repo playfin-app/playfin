@@ -95,7 +95,9 @@ struct LibraryGridView: View {
                         search = ""
                     },
                     search: $search,
-                    searchPrompt: tr("Filter…")
+                    searchPrompt: tr("Filter…"),
+                    onMix: library?.collectionType?.lowercased() == "music" && !model.isServerUnreachable
+                        ? { model.playLibraryMix(libraryId: libraryId, genre: selectedGenre) } : nil
                 )
 
                 if content == nil {

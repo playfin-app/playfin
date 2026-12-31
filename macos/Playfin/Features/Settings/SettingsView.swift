@@ -407,11 +407,7 @@ struct DownloadsSettingsTab: View {
                     Text("None").tag("none")
                 }
                 Toggle("Delete a download once watched", isOn: $settings.values.deleteAfterWatched)
-                Picker("Download the next episodes automatically", selection: $settings.values.downloadNextEpisodes) {
-                    Text("Never").tag(UInt32(0))
-                    Text("The next one").tag(UInt32(1))
-                    ForEach([2, 3, 5, 10] as [UInt32], id: \.self) { Text("The next \($0)").tag($0) }
-                }
+                Picker("Download the next episodes automatically", selection: $settings.values.downloadNextEpisodes) { NextEpisodesChoices() }
                 .disabled(!model.downloads.canDownload)
                 if settings.values.downloadNextEpisodes > 0 {
                     Text("""

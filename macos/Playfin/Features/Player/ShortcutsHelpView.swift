@@ -13,7 +13,7 @@ struct ShortcutsHelpView: View {
         (tr("Player"), [
             (tr("Space"), tr("Play / pause")), ("← / →", tr("Skip back / forward (length set in Settings)")),
             ("↑ / ↓", tr("Volume")), ("M", tr("Mute")), ("C", tr("Subtitles on / off")), ("[ / ]", tr("Slower / faster")),
-            ("P / N", tr("Previous / next episode")), ("S / ⇧S", tr("Take a picture, with / without subtitles")),
+            ("P / N", tr("Previous / next episode")), ("⇧S / ⌥⇧S", tr("Take a picture, with / without subtitles")),
             ("B", tr("Bookmark in an audiobook")), ("F", tr("Full screen")), (tr("Esc"), tr("Leave full screen"))
         ])
     ]

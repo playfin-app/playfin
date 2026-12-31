@@ -30,6 +30,10 @@ struct MissingTitles: View {
                 Text(isAlone ? "Nothing was found, in your library or outside it." : "Nothing else was found.")
                     .font(.callout).foregroundStyle(.secondary)
             }
+            if !model.requests.givesPosters, titles.contains(where: { $0.posterUrl != nil }) {
+                Text("To see the posters, turn on \"Enable Image Caching\" in the general settings of your request server.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 380), spacing: 14)], alignment: .leading, spacing: 14) {
                 ForEach(titles, id: \.key) { title in
                     MissingTitleRow(title: title) { status in

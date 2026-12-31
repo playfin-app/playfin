@@ -71,6 +71,31 @@ impl JellyfinClient {
             .await?;
         Ok(response.items)
     }
+
+    /// Songs of a whole music library at random, all artists together. `genre`: only these.
+    pub async fn random_songs(
+        &self,
+        library_id: String,
+        genre: Option<String>,
+        limit: u32,
+    ) -> Result<Vec<Movie>, JellyfinError> {
+        let user_id = self.user_id()?;
+        let limit = limit.clamp(1, 300).to_string();
+        let mut query = vec![
+            ("userId", user_id.as_str()),
+            ("parentId", library_id.as_str()),
+            ("includeItemTypes", "Audio"),
+            ("recursive", "true"),
+            ("sortBy", "Random"),
+            ("limit", limit.as_str()),
+            ("fields", SONG_FIELDS),
+        ];
+        if let Some(genre) = genre.as_deref().filter(|g| !g.is_empty()) {
+            query.push(("genres", genre));
+        }
+        let response: ItemsResponse<Movie> = self.get_json("/Items", &query).await?;
+        Ok(response.items)
+    }
 }
 
 /// Line being sung at a position (None before the first one, or if the lyrics do not follow the song).

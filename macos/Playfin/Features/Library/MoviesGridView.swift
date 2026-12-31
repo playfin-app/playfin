@@ -436,7 +436,7 @@ enum LibraryFilterProfile: Equatable {
 }
 
 /// Header of a library: title and count on the left. On the right, what is shown (filters), in which order (sort and size),
-/// then a title at random and the search. Each one says what it is for under the pointer.
+/// then a title at random (or a mix, for music) and the search.
 struct FilterToolbar: View {
     var title: String = tr("Library")
     var filterProfile: LibraryFilterProfile = .video
@@ -454,6 +454,8 @@ struct FilterToolbar: View {
     let onResetFilters: () -> Void
     @Binding var search: String
     let searchPrompt: String
+    /// Plays the whole library at random (music only).
+    var onMix: (() -> Void)?
     @AppStorage("libraryCardSize") private var cardSizeRaw = CardSize.medium.rawValue
     @State private var isSearchExpanded = false
     /// Last title proposed by "Surprise me".
@@ -499,6 +501,11 @@ struct FilterToolbar: View {
                 }
                 if hasFilters { filterMenu }
                 sortMenu
+                if let onMix {
+                    Button(action: onMix) { glassMenuLabel(tr("Mix"), systemImage: "shuffle", isHighlighted: false) }
+                        .buttonStyle(PressableButtonStyle())
+                        .hoverHint(tr("Plays songs of the whole library at random, all artists together"))
+                }
                 if filterProfile == .video, !shown.isEmpty, !isSearchExpanded, search.isEmpty {
                     circleButton("dice", size: 13, hint: tr("Surprise me: a title at random among these")) {
                         guard let movie = Surprise.pick(from: shown, except: lastSurprise) else { return }
@@ -561,15 +568,6 @@ struct FilterToolbar: View {
             )
         }
         .glassMenu()
-        .hoverHint(activeNames.count > 1 ? activeNames.joined(separator: " · ") : filterHint)
-    }
-
-    private var filterHint: String {
-        switch filterProfile {
-        case .video: tr("Choose what is shown: unwatched, genre, years, rating, 4K…")
-        case .audiobooks, .books: tr("Choose what is shown: status, genre")
-        case .music: tr("Choose what is shown: genre")
-        }
     }
 
     private var sortMenu: some View {
@@ -586,7 +584,6 @@ struct FilterToolbar: View {
             glassMenuLabel(shortSortLabel(sortOption), systemImage: "arrow.up.arrow.down", isHighlighted: sortOption != .titleAsc)
         }
         .glassMenu()
-        .hoverHint(filterProfile == .video ? tr("Order of the titles, and size of the posters") : tr("Order of the titles, and size of the covers"))
     }
 
     // MARK: Parts

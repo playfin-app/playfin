@@ -53,8 +53,17 @@ extension AppModel {
         return Double(normalizationGain(track: song.normalizationGain, album: album, playsAlbum: isAlbum))
     }
 
-    /// Plays songs that go well with this one (a song, an album or an artist), chosen by the server.
-    func playInstantMix(from item: Movie) {
+    /// Plays songs that go well with this one, chosen by the server.
+    func playInstantMix(from song: Movie) {
+        playMix(orSay: tr("The server found no songs that go with \"\(song.name)\".")) { try await $0.instantMix(itemId: song.id, limit: 100) }
+    }
+
+    /// Plays songs of a whole library at random, all artists together. `genre`: the one chosen in its filters.
+    func playLibraryMix(libraryId: String, genre: String?) {
+        playMix(orSay: tr("There are no songs here.")) { try await $0.randomSongs(libraryId: libraryId, genre: genre, limit: 200) }
+    }
+
+    private func playMix(orSay nothing: String, _ load: @escaping @MainActor (JellyfinClient) async throws -> [Movie]) {
         guard let client, !isServerUnreachable else {
             offlineAlertMessage = tr("A mix requires a connection to the Jellyfin server.")
             return
@@ -63,15 +72,11 @@ extension AppModel {
         let request = playRequest
         Task {
             do {
-                let songs = try await client.instantMix(itemId: item.id, limit: 100).filter(\.isAudio)
+                let songs = try await load(client).filter(\.isAudio)
                 // Something else was started, or another profile opened, meanwhile.
                 guard request == playRequest, self.client === client else { return }
                 remember(songs, from: client)
-                if songs.isEmpty {
-                    offlineAlertMessage = tr("The server found no songs that go with \"\(item.name)\".")
-                } else {
-                    playAudioQueue(songs)
-                }
+                if songs.isEmpty { offlineAlertMessage = nothing } else { playAudioQueue(songs) }
             } catch {
                 if isSessionExpired(error) { fail(error, for: client) }
                 guard request == playRequest, self.client === client else { return }
@@ -93,9 +98,4 @@ extension AppModel {
             return nil
         }
     }
-}
-
-extension Movie {
-    /// Can the server make a mix from it?
-    var canStartMix: Bool { isMusicTrack || isMusicAlbum || isMusicArtist }
 }

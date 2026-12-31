@@ -1949,3 +1949,25 @@ async fn a_code_is_approved_by_the_account() {
     ));
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[tokio::test]
+async fn songs_at_random_come_from_the_whole_library() {
+    let server = wiremock::MockServer::start().await;
+    let query = [
+        ("parentId", "music"),
+        ("includeItemTypes", "Audio"),
+        ("recursive", "true"),
+        ("sortBy", "Random"),
+        ("limit", "200"),
+        ("genres", "Rock & Pop"),
+    ];
+    let body = r#"{"Items":[{"Id":"s","Name":"S","Type":"Audio"}]}"#;
+    expect_request(&server, "GET", "/Items", &query, 200, body).await;
+    let (client, dir) = client_of(&server);
+    let songs = client
+        .random_songs("music".into(), Some("Rock & Pop".into()), 200)
+        .await
+        .unwrap();
+    assert_eq!(songs.len(), 1);
+    let _ = std::fs::remove_dir_all(dir);
+}

@@ -53,7 +53,7 @@ final class SubtitleSearchTests: AppTestCase {
         model.playback = film()
         let search = SubtitleSearch()
         search.pause = .milliseconds(20)
-        let added = await search.add(found, to: film(), model)
+        let added = await search.add(found, to: SubtitleTarget(film()), model)
         XCTAssertEqual(added?.title, "French - New")
         XCTAssertTrue(added?.url.contains("/hd/Subtitles/0/") == true, added?.url ?? "")
         XCTAssertNil(search.addingId)
@@ -69,7 +69,7 @@ final class SubtitleSearchTests: AppTestCase {
         let search = SubtitleSearch()
         search.pause = .milliseconds(5)
         search.attempts = 3
-        let added = await search.add(found, to: film(), model)
+        let added = await search.add(found, to: SubtitleTarget(film()), model)
         XCTAssertNil(added)
         XCTAssertTrue(search.addingFailed)
         XCTAssertNotNil(model.client)
@@ -90,7 +90,7 @@ final class SubtitleSearchTests: AppTestCase {
         model.playback = film()
         let search = SubtitleSearch()
         search.pause = .milliseconds(5)
-        let adding = Task { await search.add(found, to: film(), model) }
+        let adding = Task { await search.add(found, to: SubtitleTarget(film()), model) }
         try await latch.waitForRequest()
         model.playback = Playback(movie: makeItem(id: "next", type: "Episode"), url: "http://localhost/n", httpHeader: "", startSeconds: 0, subtitles: [])
         latch.unblock()
@@ -103,7 +103,7 @@ final class SubtitleSearchTests: AppTestCase {
         let (model, _, stop) = try await makeModel { $0.contains("RemoteSearch") ? (200, "[]") : nil }
         defer { stop() }
         let search = SubtitleSearch()
-        await search.search(language: "fr", for: film(), model)
+        await search.search(language: "fr", for: SubtitleTarget(film()), model)
         XCTAssertEqual(search.language, "fr", "the window opens with it the next time")
         XCTAssertTrue(search.hasResults(in: "fr"))
         XCTAssertFalse(search.hasResults(in: "en"))
@@ -119,7 +119,7 @@ final class SubtitleSearchTests: AppTestCase {
             model.playback = film()
             let search = SubtitleSearch()
             search.pause = .milliseconds(60)
-            let adding = Task { await search.add(found, to: film(), model) }
+            let adding = Task { await search.add(found, to: SubtitleTarget(film()), model) }
             for _ in 0..<200 where !requests.withLock({ $0.contains { $0.hasPrefix("POST") } }) { try await Task.sleep(nanoseconds: 5_000_000) }
             if switchesProfile { model.reset() } else { model.playback = nil }
             let added = await adding.value
@@ -137,13 +137,35 @@ final class SubtitleSearchTests: AppTestCase {
         }
         defer { stop() }
         let search = SubtitleSearch()
-        let first = Task { await search.search(language: "fr", for: film(), model) }
+        let first = Task { await search.search(language: "fr", for: SubtitleTarget(film()), model) }
         try await latch.waitForRequest()
-        await search.search(language: "en", for: film(), model)
+        await search.search(language: "en", for: SubtitleTarget(film()), model)
         latch.unblock()
         await first.value
         guard case .found(let list) = search.state else { return XCTFail("results expected") }
         XCTAssertEqual(list.map(\.id), ["english"])
+    }
+
+    /// From the page of a video, nothing plays: the subtitles are still for it.
+    func testSubtitlesAreAddedFromThePageOfAVideo() async throws {
+        let isThere = OSAllocatedUnfairLock(initialState: false)
+        let (model, _, stop) = try await makeModel { line in
+            if line.contains("/Users/Me") { return (200, #"{"Policy":{"EnableSubtitleManagement":true}}"#) }
+            if line.hasPrefix("POST") { isThere.withLock { $0 = true }; return (204, "") }
+            return line.hasPrefix("GET /Items/film?") ? (200, Self.item(isThere.withLock { $0 } ? ["French", "New"] : ["French"])) : nil
+        }
+        defer { stop() }
+        XCTAssertFalse(model.canSearchSubtitles(of: makeItem(id: "film", type: "Movie")), "not known yet")
+        await model.loadListRights()
+        XCTAssertTrue(model.canSearchSubtitles(of: makeItem(id: "film", type: "Movie")))
+        XCTAssertFalse(model.canSearchSubtitles(of: makeItem(id: "show", type: "Series")))
+        XCTAssertFalse(model.canSearchSubtitles(of: nil))
+        XCTAssertNil(model.playback)
+        let search = SubtitleSearch()
+        search.pause = .milliseconds(5)
+        let added = await search.add(found, to: SubtitleTarget(itemId: "film"), model)
+        XCTAssertNotNil(added)
+        XCTAssertFalse(search.addingFailed)
     }
 
     func testAForbiddenOrExpiredSearch() async throws {
@@ -151,7 +173,7 @@ final class SubtitleSearchTests: AppTestCase {
             let (model, _, stop) = try await makeModel { $0.contains("/RemoteSearch/") ? (status, "") : nil }
             defer { stop() }
             let search = SubtitleSearch()
-            await search.search(language: "fr", for: film(), model)
+            await search.search(language: "fr", for: SubtitleTarget(film()), model)
             guard case .failed(let message) = search.state else { return XCTFail("failure expected") }
             XCTAssertEqual(message.contains("does not allow"), !signsOut)
             XCTAssertEqual(model.client == nil, signsOut)

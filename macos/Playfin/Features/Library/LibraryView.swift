@@ -7,6 +7,8 @@ enum Route: Hashable {
     case person(id: String, name: String)
     /// The artist of a song or album (search results): their page rather than the song's or album's.
     case artist(ofItem: String)
+    /// The episodes of a series that are on this Mac (Downloads screen).
+    case downloadedSeries(id: String, name: String)
 
     /// Page of a card in a "Recently added" row: a song or an album of a music library opens its artist,
     /// an episode or a season its series, anything else its own page.
@@ -235,7 +237,7 @@ struct LibraryView: View {
         if let page = pages.last {
             switch page.route {
             case .movie(let id): return model.movie(id: id)?.name ?? ""
-            case .person(_, let name): return name
+            case .person(_, let name), .downloadedSeries(_, let name): return name
             case .artist: return ""
             }
         }
@@ -323,6 +325,8 @@ struct LibraryView: View {
             PersonView(personId: id, name: name)
         case .artist(let itemId):
             ArtistPageLoaderView(itemId: itemId)
+        case .downloadedSeries(let id, let name):
+            DownloadedSeriesView(id: id, name: name)
         }
     }
 }

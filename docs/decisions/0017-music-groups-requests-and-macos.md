@@ -5,6 +5,7 @@ Date: 2026-12-31. Checked against the sources of Jellyfin 12.4 and the descripti
 ## Music
 
 - Same volume: the gain measured by the server goes to `volume-gain` of mpv. It is never above 0 dB: the server does not tell the peaks of a song, and raising a quiet one could make them crackle. An album played alone keeps the differences wanted between its songs.
+- Mix: a button of the music library, which plays the whole of it at random (or the genre chosen in its filters). It was on the pages of artists and albums, where it looked like their "Shuffle". The mix made by the server is only offered from a song.
 - Repeat a song: mpv is at its end and paused. The jump to the beginning comes first, and `pause` is removed once `eof-reached` is false again (see 0016 for the same trap).
 - The lyrics and the mixes come from the server. Lyrics without times are shown without following the song.
 
@@ -21,6 +22,8 @@ Date: 2026-12-31. Checked against the sources of Jellyfin 12.4 and the descripti
 
 ## Next episodes
 
+- The choice is also on the Downloads screen: in the settings alone, nobody found it.
+- On that screen, a series is one card. Its page only shows the episodes that are on this Mac, with their number and title.
 - Off at first. Starts after two minutes, so that opening an episode by mistake costs nothing. An episode that the user deletes does not come back during the same session.
 
 ## Headers of a server
@@ -34,6 +37,7 @@ Date: 2026-12-31. Checked against the sources of Jellyfin 12.4 and the descripti
 ## Requests (Seerr, Jellyseerr)
 
 - This changes "Playfin only talks to your Jellyfin server": it also talks to the request server, whose address the user types, and to nothing else. The posters go through it (`/imageproxy`), never through the website they come from.
+- The posters only come if the request server keeps the pictures ("Enable Image Caching"), which is off at first: its own pages then take them from TMDB. The app does not, and says which setting to turn on.
 - Sign-in with Quick Connect: the request server gives a code, and the app approves it with the open account. No password to type. It gives that server access to the account, hence the sentence in the settings.
 - The session is a cookie (`connect.sid`), kept like a token. The client follows no redirection, so that it cannot leave.
 - An expired session and a refusal are both a 403: `/auth/me` tells them apart. A 401 from there (often a proxy in front of it) says nothing of the Jellyfin session, which stays open.

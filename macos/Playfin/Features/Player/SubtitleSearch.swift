@@ -1,7 +1,26 @@
 import Observation
 import SwiftUI
 
-/// Search for subtitles on the web, made by the server for the video being played.
+/// File that subtitles are looked for: the one being played, or the one of a page.
+struct SubtitleTarget: Equatable {
+    let itemId: String
+    var versionId: String?
+    /// Set in the player: once another video plays, the subtitles that arrive are not for it.
+    var playedFile: String?
+
+    init(itemId: String, versionId: String? = nil) {
+        self.itemId = itemId
+        self.versionId = versionId
+    }
+
+    init(_ playback: Playback) {
+        itemId = playback.movie.id
+        versionId = playback.versionId
+        playedFile = playback.fileKey
+    }
+}
+
+/// Search for subtitles on the web, made by the server for a video.
 @MainActor
 @Observable
 final class SubtitleSearch {
@@ -35,7 +54,7 @@ final class SubtitleSearch {
         return language == self.language
     }
 
-    func search(language: String, for playback: Playback, _ model: AppModel) async {
+    func search(language: String, for target: SubtitleTarget, _ model: AppModel) async {
         guard let client = model.client else { return }
         round += 1
         let round = round
@@ -43,7 +62,7 @@ final class SubtitleSearch {
         self.language = language
         addingFailed = false
         do {
-            let found = try await client.searchOnlineSubtitles(itemId: playback.versionId ?? playback.movie.id, language: language)
+            let found = try await client.searchOnlineSubtitles(itemId: target.versionId ?? target.itemId, language: language)
             guard round == self.round, model.client === client else { return }
             state = .found(found)
         } catch {
@@ -64,17 +83,17 @@ final class SubtitleSearch {
 
     /// Has the server download them, then waits until it lists them with the video. Nil if they do not come, or if the
     /// video is no longer the one being played.
-    func add(_ subtitle: OnlineSubtitle, to playback: Playback, _ model: AppModel) async -> ExternalSubtitle? {
+    func add(_ subtitle: OnlineSubtitle, to target: SubtitleTarget, _ model: AppModel) async -> ExternalSubtitle? {
         guard addingId == nil, let client = model.client else { return nil }
         addingId = subtitle.id
         addingFailed = false
         defer { addingId = nil }
-        let isCurrent = { model.client === client && model.playback?.fileKey == playback.fileKey }
-        let list = { try await client.externalSubtitles(itemId: playback.movie.id, sourceId: playback.versionId) }
+        let isCurrent = { model.client === client && (target.playedFile == nil || model.playback?.fileKey == target.playedFile) }
+        let list = { try await client.externalSubtitles(itemId: target.itemId, sourceId: target.versionId) }
         do {
             let before = try await list()
             guard isCurrent() else { return nil }
-            try await client.downloadOnlineSubtitle(itemId: playback.versionId ?? playback.movie.id, subtitleId: subtitle.id)
+            try await client.downloadOnlineSubtitle(itemId: target.versionId ?? target.itemId, subtitleId: subtitle.id)
             for _ in 0..<attempts {
                 try await Task.sleep(for: pause)
                 guard isCurrent() else { return nil }
@@ -82,7 +101,7 @@ final class SubtitleSearch {
                 // Also after the answer: the next episode may have started meanwhile.
                 guard isCurrent() else { return nil }
                 if let added = Self.added(in: after, since: before) {
-                    model.mediaVersionsCache[playback.movie.id] = nil // described again with them
+                    model.mediaVersionsCache[target.itemId] = nil // described again with them
                     return added
                 }
             }
@@ -124,12 +143,33 @@ enum OnlineSubtitleText {
     }
 }
 
-/// Panel in the centre of the player.
+/// Under the subtitles of a video, in the player as on its page.
+struct FindSubtitlesButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label("Find subtitles online…", systemImage: "magnifyingglass")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 18)
+        .padding(.bottom, 16)
+        .frame(width: 300)
+    }
+}
+
+/// Panel in the centre of the player, or window over the page of a video.
 struct SubtitleSearchSheet: View {
-    let playback: Playback
-    let controller: PlayerController
+    let target: SubtitleTarget
+    let preferredLanguages: [String]
     @State var language: String
     let search: SubtitleSearch
+    let onClose: () -> Void
+    let onAdded: (ExternalSubtitle) -> Void
     @Environment(AppModel.self) private var model
 
     var body: some View {
@@ -137,7 +177,7 @@ struct SubtitleSearchSheet: View {
             HStack {
                 Text("Find subtitles").font(.headline).foregroundStyle(.white)
                 Spacer()
-                Button { controller.showSubtitleSearch = false } label: {
+                Button(action: onClose) {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary).font(.title3)
                 }
                 .buttonStyle(.plain)
@@ -145,7 +185,7 @@ struct SubtitleSearchSheet: View {
             }
             Divider()
             Picker("Language", selection: $language) {
-                ForEach(LanguageChoices.named(including: controller.preferredSubtitleLanguages), id: \.code) { Text($0.name).tag($0.code) }
+                ForEach(LanguageChoices.named(including: preferredLanguages), id: \.code) { Text($0.name).tag($0.code) }
             }
             .disabled(search.addingId != nil)
             results.frame(height: 260)
@@ -159,8 +199,9 @@ struct SubtitleSearchSheet: View {
         .frame(width: 520)
         .background(RoundedRectangle(cornerRadius: 16).fill(.regularMaterial).shadow(radius: 30))
         .environment(\.colorScheme, .dark)
+        .onExitCommand(perform: onClose)
         .task(id: language) {
-            if !search.hasResults(in: language) { await search.search(language: language, for: playback, model) }
+            if !search.hasResults(in: language) { await search.search(language: language, for: target, model) }
         }
     }
 
@@ -228,10 +269,9 @@ struct SubtitleSearchSheet: View {
 
     private func add(_ subtitle: OnlineSubtitle) {
         Task {
-            guard let added = await search.add(subtitle, to: playback, model) else { return }
-            controller.engine?.show(added)
-            controller.showSubtitleSearch = false
-            controller.show(PlayerNotice(text: tr("Subtitles added"), systemImage: "captions.bubble"))
+            guard let added = await search.add(subtitle, to: target, model) else { return }
+            onAdded(added)
+            onClose()
         }
     }
 }

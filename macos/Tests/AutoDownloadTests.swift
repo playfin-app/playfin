@@ -26,6 +26,23 @@ final class AutoDownloadTests: AppTestCase {
         XCTAssertEqual(AutoDownload.hasRoom(at: folder.appendingPathComponent("not/there/yet")), AutoDownload.hasRoom(at: folder))
     }
 
+    /// One card for a series on the Downloads screen, and its episodes told apart on its page.
+    func testDownloadedEpisodesAreGroupedBySeries() {
+        func one(_ id: String, _ series: String, _ season: Int32?, _ number: Int32?) -> Movie {
+            var item = makeItem(id: id, type: "Episode")
+            (item.seriesId, item.seriesName, item.parentIndexNumber, item.indexNumber) = (series.lowercased(), series, season, number)
+            item.name = "Title \(id)"
+            return item
+        }
+        let items = [one("c", "One Piece", 2, 1), one("a", "One Piece", 1, 2), one("x", "Alone", 1, 1), one("b", "One Piece", 1, 10),
+                     one("s", "One Piece", nil, nil), makeItem(id: "film", type: "Movie")]
+        let series = DownloadedSeries.all(in: items)
+        XCTAssertEqual(series.map(\.name), ["Alone", "One Piece"], "the film is not a series")
+        XCTAssertEqual(series[1].seasons.map(\.title), ["Season 1", "Season 2", "Specials"])
+        XCTAssertEqual(series[1].seasons.map { $0.episodes.map(DownloadedSeries.title) }, [["2 · Title a", "10 · Title b"], ["1 · Title c"], ["Title s"]])
+        XCTAssertEqual(DownloadedSeries.count(1), "1 episode")
+    }
+
     func testTimeWatchedAtAnySpeed() {
         for (speed, seconds) in [(1.0, 60.0), (0.5, 60), (1.5, 60), (2, 60)] {
             var watched = AutoDownload.Watched()

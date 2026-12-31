@@ -119,14 +119,6 @@ struct MusicArtistDetailView: View {
                     ) {
                         model.playAudioQueue(allTracks, startingAt: 0, shuffle: true)
                     }
-                    DetailCircleButton(
-                        systemName: "wand.and.stars",
-                        caption: tr("Mix"),
-                        help: tr("Songs that go well with this artist, chosen by the server")
-                    ) {
-                        model.playInstantMix(from: current)
-                    }
-                    .disabled(model.isServerUnreachable)
                 }
             }
         }
@@ -381,13 +373,6 @@ struct MusicAlbumDetailView: View {
                     ) {
                         model.playAudioQueue(tracks, startingAt: 0, shuffle: true)
                     }
-                    DetailCircleButton(
-                        systemName: "wand.and.stars",
-                        help: tr("Songs that go well with this album, chosen by the server")
-                    ) {
-                        model.playInstantMix(from: current)
-                    }
-                    .disabled(model.isServerUnreachable)
                 }
                 .padding(.top, 4)
             }

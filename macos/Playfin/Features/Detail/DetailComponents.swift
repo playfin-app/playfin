@@ -420,6 +420,10 @@ struct DetailTrackButtons: View {
     @Binding var selection: DetailTrackSelection
     @State private var info: MediaInfo?
     @State private var openKind: TrackMenu.Kind?
+    @State private var search = SubtitleSearch()
+    @State private var isSearching = false
+
+    private var canSearch: Bool { model.canSearchSubtitles(of: model.movie(id: itemId)) }
 
     var body: some View {
         HStack(spacing: 14) {
@@ -444,30 +448,61 @@ struct DetailTrackButtons: View {
                 tint: selection.subtitleId != nil || selection.subtitlesOff ? Theme.Colors.accent : Theme.Colors.textPrimary,
                 caption: tr("Subtitles"), help: tr("Subtitles")
             ) { toggle(.subtitles) }
-            .disabled(subtitleTracks.isEmpty)
+            .disabled(subtitleTracks.isEmpty && !canSearch)
             .popover(isPresented: isOpen(.subtitles), arrowEdge: .bottom) {
-                TrackPopover(
-                    kind: .subtitles, groups: groups(for: subtitleTracks, system: .subtitles),
-                    isActive: !selection.subtitlesOff,
-                    onSelect: { id in
-                        if let track = subtitleTracks.first(where: { $0.id == id }) { selection.chooseSubtitle(track) }
-                        openKind = nil
-                    },
-                    onDisable: {
-                        selection.disableSubtitles()
-                        openKind = nil
+                VStack(spacing: 0) {
+                    TrackPopover(
+                        kind: .subtitles, groups: groups(for: subtitleTracks, system: .subtitles),
+                        isActive: !selection.subtitlesOff,
+                        onSelect: { id in
+                            if let track = subtitleTracks.first(where: { $0.id == id }) { selection.chooseSubtitle(track) }
+                            openKind = nil
+                        },
+                        onDisable: {
+                            selection.disableSubtitles()
+                            openKind = nil
+                        }
+                    )
+                    if canSearch {
+                        FindSubtitlesButton {
+                            openKind = nil
+                            isSearching = true
+                        }
                     }
-                )
+                }
             }
+        }
+        .sheet(isPresented: $isSearching) {
+            let preferred = preferredLanguages(.subtitles)
+            SubtitleSearchSheet(
+                target: SubtitleTarget(itemId: itemId, versionId: versionId), preferredLanguages: preferred,
+                language: search.language ?? preferred.first ?? "en", search: search, onClose: { isSearching = false },
+                onAdded: { added in Task { await choose(added) } }
+            )
         }
         // A stack is lined up by its middle: by the circles here (not circles + words), like a single button.
         .alignmentGuide(VerticalAlignment.center) { _ in DetailCircleButton.diameter / 2 }
         .task(id: fileKey) { info = await model.mediaInfo(for: itemId, versionId: versionId) }
+        .task { await model.loadListRights() } // may subtitles be looked for?
         // Another item (next episode…) or another file has other tracks: the previous choice no longer applies to it.
-        .onChange(of: fileKey) { _, _ in selection = DetailTrackSelection() }
+        .onChange(of: fileKey) { _, _ in
+            selection = DetailTrackSelection()
+            search = SubtitleSearch()
+        }
     }
 
     private var fileKey: [String] { [itemId, versionId ?? ""] }
+
+    /// Those just added are the ones wanted: the file is described again, then they are chosen for the next playback.
+    private func choose(_ added: ExternalSubtitle) async {
+        let file = fileKey
+        let described = await model.mediaInfo(for: itemId, versionId: versionId)
+        guard file == fileKey, let described else { return }
+        info = described
+        let language = TrackGrouping.languageCode(added.language)
+        guard let track = subtitleTracks.last(where: { $0.isExternal && TrackGrouping.languageCode($0.language) == language }) else { return }
+        selection.chooseSubtitle(track)
+    }
 
     private func toggle(_ kind: TrackMenu.Kind) { openKind = openKind == kind ? nil : kind }
 
@@ -490,9 +525,12 @@ struct DetailTrackButtons: View {
     }
 
     private func groups(for tracks: [TrackItem], system kind: TrackMenu.Kind) -> [LanguageGroup] {
+        TrackGrouping.groups(tracks, preferred: preferredLanguages(kind))
+    }
+
+    private func preferredLanguages(_ kind: TrackMenu.Kind) -> [String] {
         let setting = kind == .audio ? model.settings.values.audioLanguage : model.settings.values.subtitleLanguage
-        let preferred = TrackGrouping.preferredLanguages(setting: setting, system: PlayerOptions.systemLanguageCodes())
-        return TrackGrouping.groups(tracks, preferred: preferred)
+        return TrackGrouping.preferredLanguages(setting: setting, system: PlayerOptions.systemLanguageCodes())
     }
 }
 

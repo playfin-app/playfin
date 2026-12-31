@@ -120,6 +120,7 @@ final class MPVNSView: NSView {
         for option in PlayerOptions.current(settings: settings) {
             mpv_set_option_string(mpv, option.name, option.value)
         }
+        sound = settings
         hdrMode = settings.hdrMode
         smoothMotion = settings.smoothMotion
         // Fast relative jumps (arrows) on keyframes; precise frame-accurate absolute jump (seek bar),
@@ -160,6 +161,7 @@ final class MPVNSView: NSView {
         // Next item in the same player: the old picture fades away, the new one will fade in.
         if isVideoShown { setVideoVisible(false) }
         currentURL = playback.url
+        isVideoItem = !playback.movie.isAudio
         isFileLoaded = false
         isBeingReported = false
         askedFile += 1
@@ -172,6 +174,10 @@ final class MPVNSView: NSView {
         serverProgressTimer?.invalidate()
         subtitles = playback.subtitles
         addedSubtitles = Set(playback.subtitles.map(\.url))
+        // Made for the channels of the previous file: refused with others, it would leave this one silent.
+        if !audioFilterInUse.isEmpty { command(["set", "af", ""]) }
+        audioFilterInUse = ""
+        audioChannels = ""
         // Properties (not options): they replace the previous value instead of adding to it.
         mpv_set_property_string(mpv, "http-header-fields", playback.httpHeader)
         mpv_set_property_string(mpv, "start", playback.startSeconds > 0 ? String(playback.startSeconds) : "none")
@@ -225,11 +231,12 @@ final class MPVNSView: NSView {
 
     private var sleepActivity: NSObjectProtocol?
 
-    /// Prevents the screen from turning off during playback (mpv does not do it when it draws in our layer).
+    /// Prevents the screen from turning off during playback (mpv does not do it when it draws in our layer). Music only
+    /// needs the Mac to stay awake.
     private func beginSleepPrevention() {
         guard sleepActivity == nil else { return }
         sleepActivity = ProcessInfo.processInfo.beginActivity(
-            options: [.idleDisplaySleepDisabled, .userInitiated], reason: "Playback in progress"
+            options: [isVideoItem ? .idleDisplaySleepDisabled : .idleSystemSleepDisabled, .userInitiated], reason: "Playback in progress"
         )
     }
 
@@ -328,6 +335,56 @@ final class MPVNSView: NSView {
         updatePlaybackState()
     }
 
+    // MARK: - Sound
+
+    /// Settings of the sound of a video; music is played as it was made.
+    private var sound: AppSettings?
+    private var isVideoItem = false
+    private var audioFilterInUse = ""
+    /// Channels of the sound being decoded ("stereo", "5.1(side)"). mpv has none for an instant after each setting.
+    private var audioChannels = ""
+
+    func setSound(_ settings: AppSettings) {
+        sound = settings
+        guard isVideoItem else { return }
+        for option in soundOptions(settings: settings) { command(["set", option.name, option.value]) }
+        updateAudioFilter()
+    }
+
+    /// The filter depends on the channels, only known once the sound is decoded. They change with the track, too.
+    private func updateAudioFilter(channels: String = "") {
+        guard !isDestroyed, let sound, isVideoItem else { return }
+        if !channels.isEmpty { audioChannels = channels }
+        let filter = audioFilter(settings: sound, channels: audioChannels)
+        guard filter != audioFilterInUse else { return }
+        audioFilterInUse = filter
+        command(["set", "af", filter])
+    }
+
+    // MARK: - Picture of the video
+
+    /// The picture is drawn once more, off the screen and at the size of the video. mpv's own `screenshot` commands cannot
+    /// read what the video chip has decoded, and this one has the colours seen on screen.
+    func captureFrame(withSubtitles: Bool) async -> CapturedFrame? {
+        guard isVideoShown, !isDestroyed else { return nil }
+        let isHDR = isHDROutput
+        var (width, height) = (Int64(0), Int64(0))
+        mpv_get_property(mpv, "dwidth", MPV_FORMAT_INT64, &width)
+        mpv_get_property(mpv, "dheight", MPV_FORMAT_INT64, &height)
+        if !withSubtitles { setSubtitlesHidden(true) }
+        defer { if !withSubtitles { setSubtitlesHidden(false) } }
+        // Commands are asynchronous: the subtitles leave the picture an instant later.
+        if !withSubtitles { try? await Task.sleep(for: .milliseconds(150)) }
+        guard !isDestroyed else { return nil }
+        return await withCheckedContinuation { continuation in
+            mpvLayer.capture(width: Int(width), height: Int(height), isHDR: isHDR) { continuation.resume(returning: $0) }
+        }
+    }
+
+    private func setSubtitlesHidden(_ hidden: Bool) {
+        for name in ["sub-visibility", "secondary-sub-visibility"] { command(["set", name, hidden ? "no" : "yes"]) }
+    }
+
     // MARK: - Extracting tracks and chapters
 
     nonisolated static func readTracks(_ mpv: OpaquePointer) -> [TrackItem] {
@@ -365,6 +422,10 @@ final class MPVNSView: NSView {
                 mpv_get_property(mpv, "track-list/\(i)/\(name)", MPV_FORMAT_FLAG, &value)
                 return value != 0
             }
+            // The second subtitles are "selected" too: only their order tells them from the first ones.
+            var order: Int64 = 0
+            mpv_get_property(mpv, "track-list/\(i)/main-selection", MPV_FORMAT_INT64, &order)
+            let isSecond = selected != 0 && order == 1
             var codec: String?
             if let codecPtr = mpv_get_property_string(mpv, "track-list/\(i)/codec") {
                 codec = String(cString: codecPtr)
@@ -378,13 +439,14 @@ final class MPVNSView: NSView {
                 type: type,
                 title: title,
                 language: lang,
-                isSelected: selected != 0,
+                isSelected: selected != 0 && !isSecond,
                 codec: codec,
                 channels: hasChannels && channels > 0 ? Int(channels) : nil,
                 isForced: flag("forced"),
                 isDefault: flag("default"),
                 isHearingImpaired: flag("hearing-impaired"),
-                isExternal: flag("external")
+                isExternal: flag("external"),
+                isSecond: isSecond
             ))
         }
         return items
@@ -439,6 +501,8 @@ final class MPVNSView: NSView {
         if cachedPaused != snapshot.paused {
             cachedPaused = snapshot.paused
             scheduleSyncTimer()
+            // Paused (by someone who fell asleep, too): the screen may turn off.
+            if cachedPaused { endSleepPrevention() } else if isFileLoaded { beginSleepPrevention() }
         }
         // The file is still opening: mpv gives a position of 0, or the tracks and chapters of the previous one. Shown, they
         // made a second change of quality start the video again from the beginning.
@@ -464,6 +528,7 @@ final class MPVNSView: NSView {
             subtitleTracks: subs,
             selectedAudioId: audios.first(where: \.isSelected)?.id ?? controller.selectedAudioId,
             selectedSubtitleId: subs.first(where: \.isSelected)?.id ?? controller.selectedSubtitleId,
+            selectedSecondSubtitleId: subs.first(where: \.isSecond)?.id ?? controller.selectedSecondSubtitleId,
             videoCodec: snapshot.videoCodec,
             audioCodec: snapshot.audioCodec,
             audioCodecName: snapshot.audioCodecName,
@@ -478,6 +543,7 @@ final class MPVNSView: NSView {
             hwdecCurrent: snapshot.hwdec
         )
         if let chapters = snapshot.chapters { controller.receiveChapters(chapters) }
+        updateAudioFilter(channels: snapshot.audioChannels)
     }
 
     // MARK: - HDR and display
@@ -508,6 +574,9 @@ final class MPVNSView: NSView {
             command(["set", "display-fps-override", String(rate)])
         }
     }
+
+    /// Read by the tests.
+    func mpvProperty(_ name: String) -> String { stringProperty(name) }
 
     private func stringProperty(_ name: String) -> String {
         guard let pointer = mpv_get_property_string(mpv, name) else { return "" }
@@ -546,6 +615,8 @@ final class MPVNSView: NSView {
             case MPV_EVENT_VIDEO_RECONFIG:
                 // Video format known (or changed): HDR or SDR output for this video on this display.
                 updateDisplayOutput()
+            case MPV_EVENT_AUDIO_RECONFIG where isCurrentFile(openedFile):
+                updateAudioFilter(channels: stringProperty("audio-params/hr-channels"))
             case MPV_EVENT_PROPERTY_CHANGE:
                 handlePropertyChange(event)
             case MPV_EVENT_PLAYBACK_RESTART where isCurrentFile(openedFile):
@@ -751,7 +822,8 @@ final class MPVNSView: NSView {
 }
 
 /// OpenGL layer in which mpv draws each frame.
-final class MPVLayer: CAOpenGLLayer {
+/// Used from the main thread and from its render queue: what they share is under `lock`.
+final class MPVLayer: CAOpenGLLayer, @unchecked Sendable {
     private let mpv: OpaquePointer
     private var renderContext: OpaquePointer?
     private let pixelFormat: CGLPixelFormatObj
@@ -931,6 +1003,67 @@ final class MPVLayer: CAOpenGLLayer {
             mpv_render_context_free(renderContext)
             self.renderContext = nil
         }
+    }
+
+    /// Draws the current picture in memory, at any size.
+    func capture(width: Int, height: Int, isHDR: Bool, completion: @escaping @Sendable (CapturedFrame?) -> Void) {
+        guard width > 0, height > 0, width <= 16_384, height <= 16_384 else { return completion(nil) }
+        Self.renderQueue.async { [self] in
+            let frame = lock.withLock { drawInMemory(width: width, height: height, isHDR: isHDR) }
+            // mpv goes back to the size of the window.
+            scheduleRender()
+            completion(frame)
+        }
+    }
+
+    private func drawInMemory(width: Int, height: Int, isHDR: Bool) -> CapturedFrame? {
+        guard let renderContext, CGLSetCurrentContext(glContext) == kCGLNoError else { return nil }
+        var (texture, framebuffer) = (GLuint(0), GLuint(0))
+        var previous: GLint = 0
+        glGetIntegerv(GLenum(GL_FRAMEBUFFER_BINDING), &previous)
+        glGenTextures(1, &texture)
+        glGenFramebuffers(1, &framebuffer)
+        defer {
+            glBindFramebuffer(GLenum(GL_FRAMEBUFFER), GLuint(previous))
+            glDeleteFramebuffers(1, &framebuffer)
+            glDeleteTextures(1, &texture)
+            forceDraw = true
+        }
+        let format = isHDR ? GL_RGBA16F : GL_RGBA8
+        glBindTexture(GLenum(GL_TEXTURE_2D), texture)
+        glTexImage2D(GLenum(GL_TEXTURE_2D), 0, format, GLsizei(width), GLsizei(height), 0, GLenum(GL_RGBA), GLenum(GL_FLOAT), nil)
+        glTexParameteri(GLenum(GL_TEXTURE_2D), GLenum(GL_TEXTURE_MIN_FILTER), GL_LINEAR)
+        glBindTexture(GLenum(GL_TEXTURE_2D), 0)
+        glBindFramebuffer(GLenum(GL_FRAMEBUFFER), framebuffer)
+        glFramebufferTexture2D(GLenum(GL_FRAMEBUFFER), GLenum(GL_COLOR_ATTACHMENT0), GLenum(GL_TEXTURE_2D), texture, 0)
+        guard glCheckFramebufferStatus(GLenum(GL_FRAMEBUFFER)) == GLenum(GL_FRAMEBUFFER_COMPLETE) else { return nil }
+
+        var fbo = mpv_opengl_fbo(fbo: Int32(framebuffer), w: Int32(width), h: Int32(height), internal_format: format)
+        var noWait: CInt = 0
+        let drawn = withUnsafeMutablePointer(to: &fbo) { fboPtr in
+            withUnsafeMutablePointer(to: &noWait) { waitPtr in
+                var params = [
+                    mpv_render_param(type: MPV_RENDER_PARAM_OPENGL_FBO, data: fboPtr),
+                    // Not flipped: the first line read below is then the top of the picture.
+                    mpv_render_param(type: MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME, data: waitPtr),
+                    mpv_render_param(),
+                ]
+                return mpv_render_context_render(renderContext, &params)
+            }
+        }
+        guard drawn >= 0 else { return nil }
+        glBindFramebuffer(GLenum(GL_FRAMEBUFFER), framebuffer)
+        let bytesPerRow = width * (isHDR ? 8 : 4)
+        var pixels = Data(count: bytesPerRow * height)
+        pixels.withUnsafeMutableBytes { buffer in
+            glPixelStorei(GLenum(GL_PACK_ALIGNMENT), 1)
+            glReadPixels(
+                0, 0, GLsizei(width), GLsizei(height), GLenum(isHDR ? GL_RGBA : GL_BGRA),
+                GLenum(isHDR ? GL_UNSIGNED_SHORT : GL_UNSIGNED_INT_8_8_8_8_REV), buffer.baseAddress
+            )
+        }
+        guard glGetError() == GLenum(GL_NO_ERROR) else { return nil }
+        return CapturedFrame(width: width, height: height, bytesPerRow: bytesPerRow, pixels: pixels, isHDR: isHDR)
     }
 
     override func copyCGLPixelFormat(forDisplayMask mask: UInt32) -> CGLPixelFormatObj {

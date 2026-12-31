@@ -245,6 +245,63 @@ final class ScreenshotTests: XCTestCase {
         )
     }
 
+    /// Sound, second subtitles, sleep timer, question and message of the player.
+    func testRenderPlayerComfort() throws {
+        guard let dir = outputDirectory else { throw XCTSkip("RENDER_SCREENSHOTS not set") }
+        let model = AppModel()
+        let controller = PlayerController()
+        let subtitles = [("fre", true, false), ("eng", false, true), ("ger", false, false)].enumerated().map { index, track in
+            TrackItem(id: index + 1, type: "sub", title: "", language: track.0, isSelected: track.1, codec: "subrip", isSecond: track.2)
+        }
+        controller.update(
+            position: 600, duration: 5400, isPaused: false, volume: 80, isMuted: false, speed: 1,
+            audioTracks: [TrackItem(id: 1, type: "audio", title: "", language: "eng", isSelected: true, codec: "eac3", channels: 6)],
+            subtitleTracks: subtitles, selectedAudioId: 1, selectedSubtitleId: 1, selectedSecondSubtitleId: 2
+        )
+        model.sleepTimer.start(.minutes(30))
+        let film = demoMovie(1, type: "Movie", name: "Alone")
+        try render(
+            HStack(alignment: .top, spacing: 20) {
+                VStack(spacing: 0) {
+                    TrackPopover(kind: .audio, groups: controller.audioGroups, isActive: true, onSelect: { _ in }, onDisable: nil)
+                    SoundOptions(controller: controller, settings: model.settings)
+                }.background(Color(white: 0.16))
+                VStack(spacing: 0) {
+                    TrackPopover(kind: .subtitles, groups: controller.subtitleGroups, isActive: true, onSelect: { _ in }, onDisable: {}, onSettings: {})
+                    SecondSubtitlesPicker(controller: controller)
+                }.background(Color(white: 0.16))
+                OptionsPopover(controller: controller, movie: film, quality: .original, close: {}).background(Color(white: 0.16))
+            }.environment(model).padding(20),
+            size: CGSize(width: 1040, height: 620), name: "check-comfort-popovers", to: dir
+        )
+        try render(
+            ZStack {
+                Color.gray
+                StillWatchingCard(next: film, onContinue: {}, onStop: {})
+                VStack {
+                    PlayerNoticeView(notice: PlayerNotice(text: "Picture saved in Pictures ▸ Playfin", systemImage: "camera", file: dir))
+                    Spacer()
+                    SleepTimerBadge(timer: model.sleepTimer)
+                }.padding(20)
+            }.environment(\.colorScheme, .dark),
+            size: CGSize(width: 900, height: 480), name: "check-comfort-cards", to: dir
+        )
+        model.sleepTimer.cancel()
+    }
+
+    /// A real HDR file, given by `HDR_FILE`: the picture taken must look like an ordinary one.
+    func testCaptureOfAnHDRFile() async throws {
+        guard let dir = outputDirectory, let path = ProcessInfo.processInfo.environment["HDR_FILE"] else { throw XCTSkip("HDR_FILE not set") }
+        let player = RealPlayer(movie: demoMovie(1, type: "Movie", name: "HDR"))
+        defer { player.close() }
+        player.play(URL(fileURLWithPath: path))
+        for _ in 0..<500 where !player.controller.isVideoShown { try await Task.sleep(for: .milliseconds(10)) }
+        try await Task.sleep(for: .milliseconds(600))
+        let frame = await player.view.captureFrame(withSubtitles: true)
+        print("HDR capture: \(player.controller.dynamicRange), \(frame.map { "\($0.width)x\($0.height) HDR \($0.isHDR)" } ?? "none")")
+        _ = try CaptureFile.save(try XCTUnwrap(frame?.image()), name: "check-hdr", in: dir)
+    }
+
     private func makeListItem(_ index: Int) -> Movie { demoMovie(index, type: index == 4 ? "Audio" : "Movie", name: "") }
 
     /// Page of a playlist (films and an episode) and the window that adds to a list, over a fake server.

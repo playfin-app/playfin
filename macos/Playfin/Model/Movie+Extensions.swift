@@ -280,6 +280,16 @@ extension Movie {
         typeIs(["MusicAlbum"])
     }
 
+    /// "Alone - S3:E1 - A New Land": title of a picture taken in the player.
+    var captureTitle: String { [displayTitle, episodeSubtitle].compactMap { $0 }.joined(separator: " - ") }
+
+    /// What it is, in a sentence.
+    var kindName: String {
+        if itemType == "Episode" { return "episode" }
+        if isMusicTrack { return "song" }
+        return isAudio ? "part" : "video"
+    }
+
     /// List made by a user, of videos as well as songs (see `PlaylistDetailView`).
     var isPlaylist: Bool { typeIs(["Playlist"]) }
 

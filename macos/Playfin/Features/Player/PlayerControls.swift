@@ -40,6 +40,8 @@ struct PlayerControlsOverlay: View {
     @Binding var isPopoverOpen: Bool
 
     @State private var openPopover: PlayerPopoverKind?
+    /// Optional: the rendering tests show the controls without it.
+    @Environment(AppModel.self) private var model: AppModel?
 
     var body: some View {
         ZStack {
@@ -148,6 +150,7 @@ struct PlayerControlsOverlay: View {
                 HStack(spacing: 12) {
                     volumeControl
                     Spacer()
+                    if let model { SleepTimerBadge(timer: model.sleepTimer) }
                     if controller.playbackSpeed != 1 {
                         Text(formatPlaybackSpeed(controller.playbackSpeed))
                             .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
@@ -247,25 +250,31 @@ struct PlayerControlsOverlay: View {
                 PlayerDockPopoverButton(
                     systemImage: "waveform", help: "Audio track", kind: .audio, openPopover: $openPopover
                 ) {
-                    TrackPopover(kind: .audio, groups: controller.audioGroups, isActive: true,
-                                 onSelect: { controller.selectAudio(id: $0) }, onDisable: nil)
+                    VStack(spacing: 0) {
+                        TrackPopover(kind: .audio, groups: controller.audioGroups, isActive: true,
+                                     onSelect: { controller.selectAudio(id: $0) }, onDisable: nil)
+                        if let model { SoundOptions(controller: controller, settings: model.settings) }
+                    }
                 }
                 PlayerDockPopoverButton(
                     systemImage: controller.selectedSubtitleId != nil ? "captions.bubble.fill" : "captions.bubble",
                     help: "Subtitles", kind: .subtitles, openPopover: $openPopover
                 ) {
-                    TrackPopover(kind: .subtitles, groups: controller.subtitleGroups,
-                                 isActive: controller.selectedSubtitleId != nil,
-                                 onSelect: { controller.selectSubtitle(id: $0) },
-                                 onDisable: { controller.selectSubtitle(id: nil) },
-                                 onSettings: {
-                                     openPopover = nil
-                                     controller.showSubtitleSettings = true
-                                 })
+                    VStack(spacing: 0) {
+                        TrackPopover(kind: .subtitles, groups: controller.subtitleGroups,
+                                     isActive: controller.selectedSubtitleId != nil,
+                                     onSelect: { controller.selectSubtitle(id: $0) },
+                                     onDisable: { controller.selectSubtitle(id: nil) },
+                                     onSettings: {
+                                         openPopover = nil
+                                         controller.showSubtitleSettings = true
+                                     })
+                        SecondSubtitlesPicker(controller: controller)
+                    }
                 }
             }
             PlayerDockPopoverButton(systemImage: "ellipsis", help: "Options", kind: .options, openPopover: $openPopover) {
-                OptionsPopover(controller: controller, isAudio: movie.isAudio, quality: quality, onSelectQuality: { value in
+                OptionsPopover(controller: controller, movie: movie, isAudio: movie.isAudio, quality: quality, onSelectQuality: { value in
                     openPopover = nil
                     onSelectQuality(value)
                 }, close: { openPopover = nil })
@@ -1030,11 +1039,13 @@ struct QueuePopover: View {
 /// Options window: speed, aspect ratio (video only), chapters (video only), and playback information.
 struct OptionsPopover: View {
     @Bindable var controller: PlayerController
+    var movie: Movie?
     var isAudio = false
     /// Nil: no choice of quality.
     var quality: StreamingQuality?
     var onSelectQuality: (StreamingQuality) -> Void = { _ in }
     let close: () -> Void
+    @Environment(AppModel.self) private var model: AppModel?
 
     private static let aspectOptions: [(label: String, value: String)] = [
         ("Original", "-1"), ("16:9", "16:9"), ("2.35:1", "2.35:1"), ("Fill", "zoom")
@@ -1086,6 +1097,12 @@ struct OptionsPopover: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
+            if let model, let movie {
+                SleepTimerSection(
+                    timer: model.sleepTimer, itemName: movie.isAudioBook && controller.chapters.count > 1 ? "chapter" : movie.kindName,
+                    hasChapters: movie.isAudioBook && controller.chapters.count > 1
+                )
+            }
             if !isAudio && !controller.chapters.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Chapters")
@@ -1113,31 +1130,103 @@ struct OptionsPopover: View {
                             }
                         }
                     }
-                    .frame(maxHeight: 200)
+                    .frame(maxHeight: 130)
                 }
             }
             Divider().overlay(Theme.Colors.hairline)
-            Button {
-                controller.showInfoSheet.toggle()
-                close()
-            } label: {
-                Label("Stream details", systemImage: "info.circle")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.vertical, 2)
-                    .contentShape(Rectangle())
+            VStack(alignment: .leading, spacing: 8) {
+                if !isAudio, let movie {
+                    actionRow("Take a picture of the video (S)", systemImage: "camera") {
+                        controller.capture(title: movie.captureTitle, withSubtitles: true)
+                        close()
+                    }
+                }
+                actionRow("Stream details", systemImage: "info.circle") {
+                    controller.showInfoSheet.toggle()
+                    close()
+                }
             }
-            .buttonStyle(.plain)
         }
         .padding(16)
         .frame(width: 340)
+    }
+
+    private func actionRow(_ title: String, systemImage: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: systemImage)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 2)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// Under the audio tracks: voices and night mode, applied at once and kept for the following videos.
+struct SoundOptions: View {
+    let controller: PlayerController
+    @Bindable var settings: SettingsModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Divider().overlay(Theme.Colors.hairline)
+            Text("Voices").font(.headline).foregroundStyle(.white)
+            PopoverSegmentedBar(
+                options: SoundText.boosts, selection: settings.values.dialogueBoost, onSelect: { settings.values.dialogueBoost = $0 }
+            )
+            Toggle(isOn: $settings.values.nightMode) {
+                Text("Night mode").font(.headline).foregroundStyle(.white)
+                Text(SoundText.nightMode).font(.caption).foregroundStyle(.white.opacity(0.62)).fixedSize(horizontal: false, vertical: true)
+            }
+            .toggleStyle(.switch)
+            .controlSize(.small)
+        }
+        .padding(.horizontal, 18)
+        .padding(.bottom, 16)
+        .frame(width: 300)
+        .onChange(of: settings.values.dialogueBoost) { _, _ in controller.engine?.setSound(settings.values) }
+        .onChange(of: settings.values.nightMode) { _, _ in controller.engine?.setSound(settings.values) }
+    }
+}
+
+/// Texts of the sound settings, the same in the player and in the settings window.
+enum SoundText {
+    static let boosts: [(label: String, value: String)] = [("As mixed", "off"), ("Clearer", "light"), ("Much clearer", "strong")]
+    static let nightMode = "Loud scenes and bass quieter. Works best with Dolby Digital sound."
+}
+
+/// Under the subtitles: other ones to show at the same time, at the top of the picture.
+struct SecondSubtitlesPicker: View {
+    let controller: PlayerController
+
+    var body: some View {
+        let choices = controller.secondSubtitleChoices
+        if controller.selectedSubtitleId != nil, !choices.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Divider().overlay(Theme.Colors.hairline)
+                Picker(selection: Binding(
+                    get: { controller.selectedSecondSubtitleId }, set: { controller.selectSecondSubtitle(id: $0) }
+                )) {
+                    Text("None").tag(Int?.none)
+                    ForEach(choices, id: \.id) { Text($0.title).tag(Int?.some($0.id)) }
+                } label: {
+                    Text("Second subtitles").foregroundStyle(.white)
+                }
+                .pickerStyle(.menu)
+                Text("Shown at the top of the picture.").font(.caption).foregroundStyle(.white.opacity(0.62))
+            }
+            .padding(.horizontal, 18)
+            .padding(.bottom, 14)
+            .frame(width: 300)
+        }
     }
 }
 
 /// Monochrome Cinema Pure segmented selector that always fits cleanly inside its popover width
 /// without overflowing or clipping on macOS.
-private struct PopoverSegmentedBar<Value: Equatable>: View {
+struct PopoverSegmentedBar<Value: Equatable>: View {
     let options: [(label: String, value: Value)]
     let selection: Value
     let onSelect: (Value) -> Void

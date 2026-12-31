@@ -159,6 +159,9 @@ struct TrackPreference: Codable, Equatable {
     var subtitlesOff = false
     /// Kind of the audio track (main, commentary…): without it, the main track is always preferred.
     var audioKind: Int?
+    /// Second subtitles, at the top of the picture.
+    var secondSubtitleLanguage: String?
+    var secondSubtitleKind: Int?
 }
 
 /// Per-series track memory (pure functions + storage in the app preferences).
@@ -174,14 +177,23 @@ enum TrackMemory {
         if let data = try? JSONEncoder().encode(preference) { defaults.set(data, forKey: key(seriesId)) }
     }
 
-    static func preference(audio: TrackItem?, subtitle: TrackItem?) -> TrackPreference {
+    static func preference(audio: TrackItem?, subtitle: TrackItem?, second: TrackItem? = nil) -> TrackPreference {
         TrackPreference(
             audioLanguage: TrackGrouping.languageCode(audio?.language),
             subtitleLanguage: TrackGrouping.languageCode(subtitle?.language),
             subtitleKind: subtitle.map { TrackGrouping.kind(of: $0).rawValue },
             subtitlesOff: subtitle == nil,
-            audioKind: audio.map { TrackGrouping.kind(of: $0).rawValue }
+            audioKind: audio.map { TrackGrouping.kind(of: $0).rawValue },
+            secondSubtitleLanguage: TrackGrouping.languageCode(second?.language),
+            secondSubtitleKind: second.map { TrackGrouping.kind(of: $0).rawValue }
         )
+    }
+
+    /// Second subtitles to show with `first`, nil if there are none in that language (yet).
+    static func secondSubtitleChoice(_ tracks: [TrackItem], preference: TrackPreference, first: Int?) -> Int? {
+        guard let language = preference.secondSubtitleLanguage else { return nil }
+        let matching = tracks.filter { $0.canBeSecond && $0.id != first && TrackGrouping.languageCode($0.language) == language }
+        return (matching.first { TrackGrouping.kind(of: $0).rawValue == preference.secondSubtitleKind } ?? matching.first)?.id
     }
 
     /// Audio track to choose: same language and same kind if known, otherwise the main track.

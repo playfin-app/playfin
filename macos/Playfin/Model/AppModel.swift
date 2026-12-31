@@ -120,10 +120,20 @@ final class AppModel {
             if playback == nil {
                 trickplay.reset()
                 cancelStreamRequest()
+                isAskingStillWatching = false
+                if musicPlayback == nil { sleepTimer.cancel() }
             }
             if let old = oldValue?.conversion, old.sessionId != playback?.conversion?.sessionId { endConversion(old) }
         }
     }
+    /// Pauses the playback later (see `SleepTimer`).
+    let sleepTimer = SleepTimer()
+    /// Controller of the open video player, `musicController` being the one of the music.
+    @ObservationIgnored weak var videoController: PlayerController?
+    /// Videos started by themselves since someone last touched the player.
+    @ObservationIgnored var startedAlone = 0
+    /// "Are you still watching?" is on screen.
+    var isAskingStillWatching = false
     /// Quality chosen in the player, for the current video only.
     var streamingQuality: StreamingQuality = .original
     /// True while the server is asked for a converted stream (see `AppModel+Conversion`).
@@ -222,6 +232,13 @@ final class AppModel {
 
     init() {
         setupNetworkMonitor()
+        sleepTimer.onEnd = { [weak self] in self?.activeController?.fadeOutAndPause() }
+    }
+
+    /// Player of what is being played, video or music.
+    var activeController: PlayerController? {
+        if playback != nil { return videoController }
+        return musicPlayback != nil ? musicController : nil
     }
 
     // MARK: Internal state used by the extensions

@@ -29,6 +29,7 @@ struct MusicEngineHost: View {
                 .allowsHitTesting(false)
 
                 NowPlayingSync(controller: controller, center: nowPlaying)
+                SleepTimerSync(controller: controller, timer: model.sleepTimer)
             }
             .onAppear {
                 controller.volume = Double(model.settings.values.playerVolume)

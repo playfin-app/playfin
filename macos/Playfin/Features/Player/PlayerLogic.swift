@@ -5,10 +5,12 @@ import CoreGraphics
 enum PlayerKeyAction: Equatable {
     case escape, togglePause, toggleFullScreen, toggleMute, skipBack, skipForward, volumeUp, volumeDown
     case nextEpisode, previousEpisode, toggleSubtitles, slower, faster
+    case capture(withSubtitles: Bool)
 
     /// Physical key codes (positions of a QWERTY keyboard).
-    static func from(keyCode: UInt16) -> PlayerKeyAction? {
+    static func from(keyCode: UInt16, withShift: Bool = false) -> PlayerKeyAction? {
         switch keyCode {
+        case 1: return .capture(withSubtitles: !withShift) // S
         case 53: return .escape
         case 49: return .togglePause
         case 3: return .toggleFullScreen
@@ -117,6 +119,12 @@ enum SubtitleLayout {
         guard controlsVisible, playerHeight > 0, barHeight > 0 else { return 100 }
         let lifted = 100 - Double((barHeight + margin) / playerHeight) * 100
         return min(100, max(60, lifted))
+    }
+
+    /// The second subtitles, at the top: lowered under the title when it shows (room for two lines).
+    static func secondPosition(playerHeight: CGFloat, controlsVisible: Bool, header: CGFloat = 76) -> Double {
+        guard controlsVisible, playerHeight > 0 else { return 0 }
+        return min(45, Double(header / playerHeight) * 100 + 15)
     }
 }
 

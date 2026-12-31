@@ -43,6 +43,7 @@ extension AppModel {
         _ item: Movie, fromStart: Bool = false, startSeconds: Double? = nil, tracks: TrackPreference? = nil, version: String? = nil,
         queue: [Movie] = []
     ) {
+        startedAlone = 0
         // A downloaded item is always played from disk, whether the server is reachable or not.
         if downloads.localFile(for: item.id) != nil {
             videoQueue = queue
@@ -91,7 +92,25 @@ extension AppModel {
 
     /// Natural end of a video: the next episode, or the next video of the list, starts when auto-play is on.
     func playbackFinished() {
-        guard goesOnAutomatically else { return }
+        guard !sleepTimer.itemFinished(), goesOnAutomatically, upNext != nil else { return }
+        if StillWatching.mustAsk(startedAlone: startedAlone, limit: settings.values.askStillWatchingAfter) {
+            isAskingStillWatching = true
+            return
+        }
+        startedAlone += 1
+        playUpNext()
+    }
+
+    /// The mouse, a key or a button of the player: someone is watching.
+    func userIsWatching() {
+        startedAlone = 0
+        videoController?.cancelFade()
+    }
+
+    /// Answer to "Are you still watching?".
+    func continueWatching() {
+        startedAlone = 0
+        isAskingStillWatching = false
         playUpNext()
     }
 
@@ -122,6 +141,7 @@ extension AppModel {
     /// Stops inline audio playback and dismisses the bottom mini bar / expanded audio view.
     func stopMusic() {
         musicPlayback = nil
+        if playback == nil { sleepTimer.cancel() }
         isMusicPlayerExpanded = false
         nextMusicTrack = nil
         previousMusicTrack = nil
@@ -146,6 +166,7 @@ extension AppModel {
 
     /// Natural end of a song or audiobook part: advances automatically to the next item in `musicQueue`.
     func musicPlaybackFinished() {
+        guard !sleepTimer.itemFinished() else { return }
         playNextMusicTrack(fromStart: true)
     }
 
@@ -271,6 +292,7 @@ extension AppModel {
             streamingQuality = .original
             playedQuality = .original
             isFileUnreadable = false
+            isAskingStillWatching = false
         }
         abandonedURL = nil
         playback = next

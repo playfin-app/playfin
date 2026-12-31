@@ -149,6 +149,11 @@ struct PlaybackSettingsTab: View {
                     ForEach([5, 10, 15, 30, 60] as [UInt32], id: \.self) { Text("\($0) s").tag($0) }
                 }
                 Toggle("Automatically play the next episode", isOn: $settings.values.autoPlayNext)
+                Picker("Ask if you are still watching", selection: $settings.values.askStillWatchingAfter) {
+                    Text("Never").tag(UInt32(0))
+                    ForEach([2, 3, 4, 6, 8] as [UInt32], id: \.self) { Text("After \($0) episodes in a row").tag($0) }
+                }
+                .disabled(!settings.values.autoPlayNext)
             }
             Section("Video") {
                 Toggle("Hardware decoding (recommended)", isOn: $settings.values.hardwareDecoding)
@@ -168,10 +173,17 @@ struct PlaybackSettingsTab: View {
                 Picker("Channels", selection: $settings.values.audioChannels) {
                     Text("Automatic (5.1 / 7.1 when available)").tag("auto"); Text("Stereo").tag("stereo")
                 }
+                Picker("Voices", selection: $settings.values.dialogueBoost) {
+                    ForEach(SoundText.boosts, id: \.value) { Text($0.label).tag($0.value) }
+                }
+                Toggle("Night mode", isOn: $settings.values.nightMode)
+                Text(SoundText.nightMode + " Both can also be changed in the player, in the audio menu.")
+                    .font(.caption).foregroundStyle(.secondary)
                 Toggle("Send Dolby and DTS to the amplifier (passthrough)", isOn: $settings.values.audioPassthrough)
                 Text("For a receiver connected by HDMI or optical cable: it decodes Dolby Digital, Dolby Digital+ "
                      + "and DTS itself. Dolby Atmos is played as its 7.1 base: macOS cannot pass TrueHD / Atmos "
-                     + "through. Applies at the next playback.")
+                     + "through. Clearer voices and night mode need the sound to be decoded by the Mac: they replace it. "
+                     + "Applies at the next playback.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Subtitle style") {

@@ -16,6 +16,11 @@ struct TrackItem: Identifiable, Hashable {
     var isDefault = false
     var isHearingImpaired = false
     var isExternal = false
+    /// Shown as the second subtitles, at the top of the picture.
+    var isSecond = false
+
+    /// Subtitles made of pictures (Blu-ray, DVD) have a fixed place: as second ones, they would cover the first.
+    var canBeSecond: Bool { !["hdmv_pgs_subtitle", "dvd_subtitle", "dvb_subtitle", "xsub"].contains(codec ?? "") }
 }
 
 /// Represents a chapter of the video.
@@ -46,8 +51,17 @@ protocol PlayerEngine: AnyObject {
     func setRenderingSuspended(_ suspended: Bool)
     /// Any other mpv property (subtitle style, delay…), applied at once.
     func setProperty(_ name: String, to value: String)
+    /// Clearer voices and night mode, applied at once.
+    func setSound(_ settings: AppSettings)
+    /// Picture on screen, at the size of the video.
+    func captureFrame(withSubtitles: Bool) async -> CapturedFrame?
     /// Window that shows the player (the player keys must only act in this one).
     var hostWindow: NSWindow? { get }
+}
+
+extension PlayerEngine {
+    func setSound(_ settings: AppSettings) {}
+    func captureFrame(withSubtitles: Bool) async -> CapturedFrame? { nil }
 }
 
 /// State controller of the video player, shared between SwiftUI and MPVNSView.
@@ -62,6 +76,8 @@ final class PlayerController {
 
     var volume: Double = 100 {
         didSet {
+            fadeTask?.cancel()
+            fadeTask = nil
             engine?.setVolume(volume)
         }
     }
@@ -74,6 +90,8 @@ final class PlayerController {
 
     var selectedAudioId: Int? = nil
     var selectedSubtitleId: Int? = nil
+    /// Second subtitles, shown at the top of the picture (to learn a language, or for two people).
+    var selectedSecondSubtitleId: Int?
 
     var currentAspectRatio: String = "-1"
     var isZoomed: Bool = false
@@ -131,6 +149,14 @@ final class PlayerController {
         TrackGrouping.groups(subtitleTracks, preferred: preferredSubtitleLanguages)
     }
 
+    /// Subtitles that can be shown with the current ones.
+    var secondSubtitleChoices: [(id: Int, title: String)] {
+        let tracks = subtitleTracks.filter { $0.canBeSecond && $0.id != selectedSubtitleId }
+        return TrackGrouping.groups(tracks, preferred: preferredSubtitleLanguages).flatMap { group in
+            group.choices.map { ($0.id, group.choices.count > 1 ? "\(group.name) · \($0.label)" : group.name) }
+        }
+    }
+
     var currentAudioTitle: String {
         TrackGrouping.activeSummary(audioGroups) ?? "Default track"
     }
@@ -150,6 +176,7 @@ final class PlayerController {
         subtitleTracks: [TrackItem],
         selectedAudioId: Int?,
         selectedSubtitleId: Int?,
+        selectedSecondSubtitleId: Int? = nil,
         videoCodec: String = "",
         audioCodec: String = "",
         audioCodecName: String = "",
@@ -186,9 +213,11 @@ final class PlayerController {
         defer {
             applyTrackMemoryIfNeeded()
             applyInitialTrackChoiceIfNeeded()
+            applySecondSubtitleIfNeeded()
         }
         if self.selectedAudioId != selectedAudioId { self.selectedAudioId = selectedAudioId }
         if self.selectedSubtitleId != selectedSubtitleId { self.selectedSubtitleId = selectedSubtitleId }
+        if self.selectedSecondSubtitleId != selectedSecondSubtitleId { self.selectedSecondSubtitleId = selectedSecondSubtitleId }
         if !videoCodec.isEmpty, self.videoCodec != videoCodec { self.videoCodec = videoCodec }
         if !audioCodec.isEmpty, self.audioCodec != audioCodec { self.audioCodec = audioCodec }
         if !audioCodecName.isEmpty, self.audioCodecName != audioCodecName { self.audioCodecName = audioCodecName }
@@ -217,6 +246,7 @@ final class PlayerController {
     }
 
     func togglePlayPause() {
+        cancelFade()
         triggerCenterSplash(icon: isPaused ? "play.fill" : "pause.fill")
         engine?.togglePause()
     }
@@ -237,6 +267,7 @@ final class PlayerController {
     func skipForward() { seek(relative: Double(skipForwardSeconds)) }
 
     func seek(relative seconds: Double) {
+        cancelFade()
         let icon = AppSettings.skipIcon(forward: seconds > 0, seconds: UInt32(abs(seconds)))
         triggerCenterSplash(icon: icon)
         engine?.seek(relative: seconds)
@@ -247,6 +278,7 @@ final class PlayerController {
     private(set) var pendingSeekTarget: Double?
 
     func seek(absolute seconds: Double) {
+        cancelFade()
         let target = duration > 0 ? min(max(seconds, 0), duration) : max(seconds, 0)
         pendingSeekTarget = target
         pendingSeekDeadline = Date().addingTimeInterval(4)
@@ -290,6 +322,7 @@ final class PlayerController {
         else { return }
         appliedTrackMemory = true
         guard let preference = TrackMemory.load(seriesId: seriesId) else { return }
+        if initialTrackChoice == nil, preference.secondSubtitleLanguage != nil { wantedSecondSubtitle = preference }
         if serverAudioTracks == nil, let audio = TrackMemory.audioChoice(audioTracks, preference: preference), audio != selectedAudioId {
             applyAudio(id: audio)
         }
@@ -327,6 +360,16 @@ final class PlayerController {
         if applied { rememberTracks() }
     }
 
+    /// Second subtitles to show as soon as they exist: separate files arrive after the video has started.
+    @ObservationIgnored private var wantedSecondSubtitle: TrackPreference?
+
+    private func applySecondSubtitleIfNeeded() {
+        guard let wanted = wantedSecondSubtitle, selectedSubtitleId != nil,
+              let id = TrackMemory.secondSubtitleChoice(subtitleTracks, preference: wanted, first: selectedSubtitleId) else { return }
+        wantedSecondSubtitle = nil
+        applySecondSubtitle(id: id)
+    }
+
     private func rememberTracks() {
         guard let seriesId = trackMemorySeriesId else { return }
         TrackMemory.save(currentTracks, seriesId: seriesId)
@@ -336,7 +379,8 @@ final class PlayerController {
     var currentTracks: TrackPreference {
         TrackMemory.preference(
             audio: offeredAudioTracks.map { $0.first(where: \.isSelected) } ?? audioTracks.first { $0.id == selectedAudioId },
-            subtitle: subtitleTracks.first { $0.id == selectedSubtitleId }
+            subtitle: subtitleTracks.first { $0.id == selectedSubtitleId },
+            second: subtitleTracks.first { $0.id == selectedSecondSubtitleId }
         )
     }
 
@@ -347,13 +391,16 @@ final class PlayerController {
         subtitleTracks = []
         selectedAudioId = nil
         selectedSubtitleId = nil
+        selectedSecondSubtitleId = nil
         lastSubtitleId = nil
+        lastSecondSubtitleId = nil
         pendingSeekTarget = nil
         // Those read in the file before the conversion are kept, otherwise the server's.
         if let conversion = playback.conversion, chapters.isEmpty { chapters = conversion.chapters }
         // Already in `initialTracks`.
         appliedTrackMemory = playback.conversion != nil
         initialTrackChoice = playback.initialTracks
+        wantedSecondSubtitle = playback.initialTracks?.secondSubtitleLanguage == nil ? nil : playback.initialTracks
         videoCodec = ""
         hwdecCurrent = ""
         videoResolution = ""
@@ -384,6 +431,13 @@ final class PlayerController {
         rememberTracks()
     }
 
+    /// Nil: only one. They go away with the first ones.
+    func selectSecondSubtitle(id: Int?) {
+        wantedSecondSubtitle = nil
+        applySecondSubtitle(id: id)
+        rememberTracks()
+    }
+
     private func applyAudio(id: Int) {
         selectedAudioId = id
         audioTracks = audioTracks.map { track in
@@ -394,7 +448,20 @@ final class PlayerController {
         engine?.selectAudio(id: id)
     }
 
+    private func applySecondSubtitle(id: Int?) {
+        guard id != selectedSecondSubtitleId, id == nil || id != selectedSubtitleId else { return }
+        selectedSecondSubtitleId = id
+        subtitleTracks = subtitleTracks.map { track in
+            var updated = track
+            updated.isSecond = track.id == id
+            return updated
+        }
+        engine?.setProperty("secondary-sid", to: id.map(String.init) ?? "no")
+    }
+
     private func applySubtitle(id: Int?) {
+        // mpv does not show the same ones twice: they leave the top first.
+        if id == nil || id == selectedSecondSubtitleId { applySecondSubtitle(id: nil) }
         selectedSubtitleId = id
         subtitleTracks = subtitleTracks.map { track in
             var updated = track
@@ -420,14 +487,17 @@ final class PlayerController {
 
     /// Subtitle track turned off by the C key: turned on again by the next press.
     @ObservationIgnored private(set) var lastSubtitleId: Int?
+    @ObservationIgnored private var lastSecondSubtitleId: Int?
 
     /// C key: turns the subtitles off, or back on (the last track used, otherwise the preferred language).
     func toggleSubtitles() {
         if let current = selectedSubtitleId {
             lastSubtitleId = current
+            lastSecondSubtitleId = selectedSecondSubtitleId
             selectSubtitle(id: nil)
         } else if let id = SubtitleToggle.trackToTurnOn(lastUsed: lastSubtitleId, groups: subtitleGroups) {
             selectSubtitle(id: id)
+            if let second = lastSecondSubtitleId, subtitleTracks.contains(where: { $0.id == second }) { selectSecondSubtitle(id: second) }
         }
     }
 
@@ -495,6 +565,72 @@ final class PlayerController {
         engine?.setSubtitlePosition(percent)
     }
 
+    /// 0: right at the top.
+    func setSecondSubtitlePosition(_ percent: Double) {
+        engine?.setProperty("secondary-sub-pos", to: String(Int(percent.rounded())))
+    }
+
+    // MARK: Message, picture of the video, sleep timer
+
+    /// Short message at the top of the player.
+    private(set) var notice: PlayerNotice?
+    @ObservationIgnored private var noticeTask: Task<Void, Never>?
+
+    func show(_ notice: PlayerNotice) {
+        noticeTask?.cancel()
+        withAnimation(Theme.Motion.standard) { self.notice = notice }
+        noticeTask = Task {
+            try? await Task.sleep(for: .seconds(4))
+            guard !Task.isCancelled else { return }
+            withAnimation(Theme.Motion.standard) { self.notice = nil }
+        }
+    }
+
+    /// Saves the picture on screen in Pictures ▸ Playfin.
+    func capture(title: String, withSubtitles: Bool) {
+        let seconds = currentTime
+        Task {
+            let frame = await engine?.captureFrame(withSubtitles: withSubtitles)
+            let file = await Task.detached { () -> URL? in
+                guard let image = frame?.image() else { return nil }
+                return try? CaptureFile.save(image, name: CaptureFile.name(title: title, seconds: seconds))
+            }.value
+            show(file == nil
+                ? PlayerNotice(text: "The picture could not be saved.", systemImage: "exclamationmark.triangle")
+                : PlayerNotice(text: "Picture saved in Pictures ▸ Playfin", systemImage: "camera", file: file))
+        }
+    }
+
+    @ObservationIgnored private var fadeTask: Task<Void, Never>?
+
+    /// End of the sleep timer: the sound goes down slowly, then the playback is paused. The volume chosen by the user does
+    /// not change.
+    func fadeOutAndPause(over duration: Double = 10) {
+        guard !isPaused, fadeTask == nil else { return }
+        fadeTask = Task {
+            let steps = 40
+            for step in 1...steps {
+                try? await Task.sleep(for: .seconds(duration / Double(steps)))
+                guard !Task.isCancelled else { return }
+                engine?.setVolume(volume * (1 - Double(step) / Double(steps)))
+            }
+            fadeTask = nil
+            if !isPaused { engine?.togglePause() }
+            // Once paused: the sound would come back for an instant.
+            try? await Task.sleep(for: .milliseconds(300))
+            engine?.setVolume(volume)
+            show(PlayerNotice(text: "Paused by the sleep timer", systemImage: "moon.zzz.fill"))
+        }
+    }
+
+    /// Someone is there after all.
+    func cancelFade() {
+        guard let fade = fadeTask else { return }
+        fade.cancel()
+        fadeTask = nil
+        engine?.setVolume(volume)
+    }
+
     /// Subtitle delay in seconds (positive: later), for a file whose subtitles are out of sync. This video only.
     private(set) var subtitleDelay: Double = 0
 
@@ -527,7 +663,9 @@ final class PlayerController {
         chapters = []
         selectedAudioId = nil
         selectedSubtitleId = nil
+        selectedSecondSubtitleId = nil
         lastSubtitleId = nil
+        lastSecondSubtitleId = nil
         pendingSeekTarget = nil
         appliedTrackMemory = false
         initialTrackChoice = nil
@@ -544,6 +682,7 @@ final class PlayerController {
         videoResolution = ""
         dynamicRange = ""
         showInfoSheet = false
+        wantedSecondSubtitle = nil
         // mpv keeps the delay from one file to the next: the next episode starts in sync.
         if subtitleDelay != 0 { setSubtitleDelay(0) }
     }

@@ -43,6 +43,8 @@ struct NativePlayerView: View {
     @State private var menuClickGuard = MenuClickGuard()
     @State private var volumeSaveTask: Task<Void, Never>?
     @State private var nowPlaying = NowPlayingCenter()
+    /// Last place of the mouse: a picture that changes under it is not someone who moves it.
+    @State private var mouse: CGPoint?
 
     var body: some View {
         ZStack {
@@ -68,6 +70,7 @@ struct NativePlayerView: View {
             // 2. Click area on the video: pause reacts on the first click (without waiting for a possible double click);
             // a double click silently cancels that pause and goes full screen.
             VideoClickArea(dragsWindow: controller.isMiniPlayer) { click in
+                model.userIsWatching()
                 // A click beside an open window only closes it: no pause.
                 switch menuClickGuard.filter(click, menuOpen: isPopoverOpen, menuClosedAt: popoverClosedAt) {
                 case .togglePause:
@@ -139,6 +142,18 @@ struct NativePlayerView: View {
             }
 
             NowPlayingSync(controller: controller, center: nowPlaying)
+            SleepTimerSync(controller: controller, timer: model.sleepTimer)
+
+            if let notice = controller.notice, !controller.isMiniPlayer {
+                PlayerNoticeView(notice: notice)
+                    .padding(.top, 76)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .transition(.opacity)
+            }
+            if model.isAskingStillWatching, let next = nextEpisode {
+                StillWatchingCard(next: next, onContinue: { model.continueWatching() }, onStop: onClose)
+                    .transition(.opacity)
+            }
 
             // 5. Modal window of the playback information
             if controller.showInfoSheet {
@@ -154,6 +169,7 @@ struct NativePlayerView: View {
         // The panels open and close from many places (menu, ✕, Esc, gear): animated here once for all.
         .animation(Theme.Motion.panel, value: controller.showInfoSheet)
         .animation(Theme.Motion.panel, value: controller.showSubtitleSettings)
+        .animation(Theme.Motion.controls, value: model.isAskingStillWatching)
         .background(GeometryReader { geo in
             Color.clear
                 .onAppear { playerHeight = geo.size.height }
@@ -198,13 +214,16 @@ struct NativePlayerView: View {
         .onChange(of: playerHeight) { _, _ in if isControlsVisible { updateSubtitlePosition() } }
         .onContinuousHover { phase in
             switch phase {
-            case .active:
+            case .active(let point):
+                if StillWatching.hasMoved(from: mouse, to: point) { model.userIsWatching() }
+                mouse = point
                 revealControls()
             case .ended:
                 scheduleAutoHide()
             }
         }
         .onAppear {
+            model.videoController = controller
             controller.volume = Double(initialVolume)
             controller.skipBackSeconds = skipBackSeconds
             controller.skipForwardSeconds = skipForwardSeconds
@@ -249,6 +268,9 @@ struct NativePlayerView: View {
         // The compact controls leave the bottom of the picture free.
         controller.setSubtitlePosition(SubtitleLayout.position(
             barHeight: barHeight, playerHeight: playerHeight, controlsVisible: isControlsVisible && !controller.isMiniPlayer
+        ))
+        controller.setSecondSubtitlePosition(SubtitleLayout.secondPosition(
+            playerHeight: playerHeight, controlsVisible: isControlsVisible && !controller.isMiniPlayer
         ))
     }
 
@@ -311,7 +333,13 @@ struct NativePlayerView: View {
             guard PlayerKeyAction.shouldHandle(
                     eventWindowIsPlayerWindow: inPlayerWindow, isTypingText: typing,
                     hasCommandModifier: event.modifierFlags.contains(.command)),
-                  let action = PlayerKeyAction.from(keyCode: event.keyCode) else { return event }
+                  let action = PlayerKeyAction.from(keyCode: event.keyCode, withShift: event.modifierFlags.contains(.shift))
+            else { return event }
+            model.userIsWatching()
+            if model.isAskingStillWatching, action == .togglePause || action == .nextEpisode {
+                model.continueWatching()
+                return nil
+            }
             switch action {
             case .escape:
                 let window = controller.engine?.hostWindow
@@ -339,6 +367,9 @@ struct NativePlayerView: View {
                 guard let play = controller.playPreviousEpisode else { return event }
                 play()
             case .toggleSubtitles: controller.toggleSubtitles()
+            case .capture(let withSubtitles):
+                guard let movie = model.playback?.movie else { return event }
+                controller.capture(title: movie.captureTitle, withSubtitles: withSubtitles)
             case .slower: controller.stepSpeed(faster: false)
             case .faster: controller.stepSpeed(faster: true)
             }

@@ -1,5 +1,4 @@
 import AppKit
-import AVFoundation
 import os
 import SwiftUI
 import XCTest
@@ -226,7 +225,7 @@ final class ConversionTests: AppTestCase {
     @MainActor
     func testThePositionIsKeptWhileAnotherStreamOpens() async throws {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("jn-position-\(UUID().uuidString).mp4")
-        try await Self.video(seconds: 8).write(to: file)
+        try await TestVideo.make(seconds: 8).write(to: file)
         defer { try? FileManager.default.removeItem(at: file) }
         let latch = AsyncLatch()
         let server = try await MockHttpServer.start(handler: { _ in latch.requestReceived(); return (200, "") })
@@ -439,56 +438,6 @@ final class ConversionTests: AppTestCase {
 
     // MARK: With the real player
 
-    /// `sound`: with a silent AAC track.
-    private static func video(seconds: Int, sound: Bool = false) async throws -> Data {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("jn-conv-\(UUID().uuidString).mp4")
-        defer { try? FileManager.default.removeItem(at: url) }
-        let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
-        writer.shouldOptimizeForNetworkUse = true
-        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
-            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 320, AVVideoHeightKey: 180
-        ])
-        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: nil)
-        writer.add(input)
-        let audio = AVAssetWriterInput(mediaType: .audio, outputSettings: [
-            AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 44_100, AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 64_000
-        ])
-        if sound { writer.add(audio) }
-        writer.startWriting()
-        writer.startSession(atSourceTime: .zero)
-        if sound {
-            XCTAssertTrue(audio.append(try silence(seconds: seconds)))
-            audio.markAsFinished()
-        }
-        var buffer: CVPixelBuffer?
-        CVPixelBufferCreate(nil, 320, 180, kCVPixelFormatType_32ARGB, nil, &buffer)
-        let pixels = try XCTUnwrap(buffer)
-        for frame in 0..<(seconds * 10) {
-            while !input.isReadyForMoreMediaData { try await Task.sleep(nanoseconds: 1_000_000) }
-            adaptor.append(pixels, withPresentationTime: CMTime(value: CMTimeValue(frame), timescale: 10))
-        }
-        input.markAsFinished()
-        await writer.finishWriting()
-        return try Data(contentsOf: url)
-    }
-
-    private static func silence(seconds: Int) throws -> CMSampleBuffer {
-        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1))
-        let pcm = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(seconds * 44_100)))
-        pcm.frameLength = pcm.frameCapacity
-        var sample: CMSampleBuffer?
-        CMAudioSampleBufferCreateWithPacketDescriptions(
-            allocator: nil, dataBuffer: nil, dataReady: false, makeDataReadyCallback: nil, refcon: nil,
-            formatDescription: format.formatDescription, sampleCount: CMItemCount(pcm.frameLength),
-            presentationTimeStamp: .zero, packetDescriptions: nil, sampleBufferOut: &sample
-        )
-        let buffer = try XCTUnwrap(sample)
-        CMSampleBufferSetDataBufferFromAudioBufferList(
-            buffer, blockBufferAllocator: nil, blockBufferMemoryAllocator: nil, flags: 0, bufferList: pcm.audioBufferList
-        )
-        return buffer
-    }
-
     /// The same file with its sound announced as AC-4, which mpv cannot decode.
     private static func withUnknownSound(_ file: Data) -> Data {
         var data = file
@@ -496,31 +445,6 @@ final class ConversionTests: AppTestCase {
             while let range = data.range(of: Data(name.utf8)) { data.replaceSubrange(range, with: Data(other.utf8)) }
         }
         return data
-    }
-
-    /// What the view tells the app.
-    @MainActor
-    private final class Told {
-        var starts = 0, stops = 0, closes = 0
-        var problems: [PlaybackProblem] = []
-    }
-
-    /// The real player in a window. `converts`: the app has another stream to offer.
-    @MainActor
-    private func makePlayer(converts: Bool) -> (MPVNSView, PlayerController, Told, () -> Void) {
-        let (controller, told) = (PlayerController(), Told())
-        let view = MPVNSView(frame: NSRect(x: 0, y: 0, width: 320, height: 180))
-        view.controller = controller
-        controller.engine = view
-        view.onStart = { _ in told.starts += 1 }
-        view.onStop = { _ in told.stops += 1 }
-        view.onClose = { told.closes += 1 }
-        view.onUnplayable = { problem, _ in told.problems.append(problem); return converts }
-        let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = view
-        window.orderFront(nil)
-        return (view, controller, told, { view.destroy(); window.close() })
     }
 
     @MainActor
@@ -534,9 +458,10 @@ final class ConversionTests: AppTestCase {
     /// The format of the sound decides, not the list of the server: mpv is asked what it can decode.
     @MainActor
     func testAnUnreadableSoundIsConvertedAndReportsNothing() async throws {
-        let file = try await Self.video(seconds: 4, sound: true)
-        let (view, _, told, close) = makePlayer(converts: true)
-        defer { close() }
+        let file = try await TestVideo.make(seconds: 4, sound: true)
+        let player = RealPlayer(converts: true, movie: makeItem(id: "film", type: "Movie"))
+        let (view, told) = (player.view, player.told)
+        defer { player.close() }
         view.play(try save(Self.withUnknownSound(file)))
         await waitUntil(8) { !told.problems.isEmpty }
         XCTAssertEqual(told.problems, [.noSound])
@@ -547,9 +472,10 @@ final class ConversionTests: AppTestCase {
     /// No sound output on the Mac: the file is fine, converting it would change nothing.
     @MainActor
     func testWithoutASoundOutputAReadableFileIsNotConverted() async throws {
-        let file = try await Self.video(seconds: 4, sound: true)
-        let (view, controller, told, close) = makePlayer(converts: true)
-        defer { close() }
+        let file = try await TestVideo.make(seconds: 4, sound: true)
+        let player = RealPlayer(converts: true, movie: makeItem(id: "film", type: "Movie"))
+        let (view, controller, told) = (player.view, player.controller, player.told)
+        defer { player.close() }
         view.setProperty("audio-device", to: "coreaudio/none")
         view.play(try save(file))
         await waitUntil(8) { controller.isVideoShown && !controller.audioTracks.isEmpty }
@@ -562,10 +488,11 @@ final class ConversionTests: AppTestCase {
     /// The failure of a file is still on its way when another one is started: it is not the failure of this one.
     @MainActor
     func testTheFailureOfTheFormerFileDoesNotCount() async throws {
-        let good = try save(try await Self.video(seconds: 4))
+        let good = try save(try await TestVideo.make(seconds: 4))
         let broken = try save(Data(repeating: 0x5A, count: 60_000))
-        let (view, controller, told, close) = makePlayer(converts: true)
-        defer { close() }
+        let player = RealPlayer(converts: true, movie: makeItem(id: "film", type: "Movie"))
+        let (view, controller, told) = (player.view, player.controller, player.told)
+        defer { player.close() }
         view.play(broken)
         Self.block(seconds: 1) // mpv works on its side; what it says waits for the main thread
         view.play(good)
@@ -580,7 +507,7 @@ final class ConversionTests: AppTestCase {
     /// The player closes after the change of profile: the position goes to the one who was watching.
     @MainActor
     func testAChangeOfProfileKeepsThePosition() async throws {
-        let good = try await Self.video(seconds: 8)
+        let good = try await TestVideo.make(seconds: 8)
         let (model, requests, stop) = try await makeModel(answers: [], file: { $0.contains("/Videos/film/stream") ? good : nil })
         defer { stop() }
         model.play(makeItem(id: "film", type: "Movie"), startSeconds: 4)
@@ -604,7 +531,7 @@ final class ConversionTests: AppTestCase {
     /// The whole path, with mpv: a file it cannot open, then the converted stream, from the same position.
     @MainActor
     func testThePlayerGoesFromAnUnreadableFileToTheConvertedStream() async throws {
-        let good = try await Self.video(seconds: 8)
+        let good = try await TestVideo.make(seconds: 8)
         let broken = Data(repeating: 0x5A, count: 60_000)
         let (model, requests, stop) = try await makeModel(answers: [Self.converted("s1")], file: { request in
             let line = request.components(separatedBy: "\r\n").first ?? ""

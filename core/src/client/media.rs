@@ -176,7 +176,11 @@ impl JellyfinClient {
             .as_ref()
             .ok_or(JellyfinError::NotLoggedIn)?
             .access_token;
-        Ok(format!(r#"Authorization: MediaBrowser Token="{token}""#))
+        // Then those of a server behind a gate.
+        let extra = crate::server_headers::as_player_fields(&self.server_url());
+        Ok(format!(
+            r#"Authorization: MediaBrowser Token="{token}"{extra}"#
+        ))
     }
 
     /// Subtitles as separate files, which the player must load itself. `source_id`: the version played.

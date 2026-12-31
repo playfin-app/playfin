@@ -183,6 +183,7 @@ pub async fn probe_server_address(
     let probe_url = format!("{clean_url}/System/Info/Public");
     let response = http
         .get(&probe_url)
+        .headers(crate::server_headers::for_url(&probe_url))
         .timeout(timeout_duration)
         .send()
         .await

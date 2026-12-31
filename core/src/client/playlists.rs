@@ -73,6 +73,7 @@ impl JellyfinClient {
         let response = self
             .http()?
             .get(self.url(&format!("/Playlists/{playlist_id}/Users/{user_id}")))
+            .headers(crate::server_headers::for_url(&self.server_url()))
             .header("Authorization", self.auth_header())
             .send()
             .await?;

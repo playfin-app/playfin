@@ -45,6 +45,10 @@ pub struct AppSettings {
     pub dialogue_boost: String,
     /// Loud scenes quieter, bass lowered: to watch at night.
     pub night_mode: bool,
+    /// Songs brought to the same volume, measured by the server.
+    pub same_volume: bool,
+    /// Queue of songs: "off", "all" (starts again at its end) or "one" (the same song).
+    pub music_repeat: String,
     /// Asks whether someone is still watching after this many videos started by themselves (0: never).
     pub ask_still_watching_after: u32,
     /// Smoother motion (24 fps films on a 60 Hz display): frames timed on the display, blended when needed.
@@ -72,8 +76,14 @@ pub struct AppSettings {
     pub download_retries: u32,
     /// External subtitles to download: "all", "preferred" or "none".
     pub download_subtitles: String,
+    /// Episodes downloaded ahead of the one being watched (0: none).
+    pub download_next_episodes: u32,
     /// Delete a download once watched to the end.
     pub delete_after_watched: bool,
+    /// Titles of the library found by Spotlight.
+    pub spotlight: bool,
+    /// Small player in the menu bar while music or an audiobook plays.
+    pub menu_bar_player: bool,
     /// "error", "warning", "info" or "debug".
     pub log_level: String,
 }
@@ -96,6 +106,8 @@ impl Default for AppSettings {
             audio_passthrough: false,
             dialogue_boost: "off".into(),
             night_mode: false,
+            same_volume: false,
+            music_repeat: "off".into(),
             ask_still_watching_after: 4,
             smooth_motion: false,
             cache_preset: "normal".into(),
@@ -111,7 +123,10 @@ impl Default for AppSettings {
             download_folder: String::new(),
             download_retries: 5,
             download_subtitles: "preferred".into(),
+            download_next_episodes: 0,
             delete_after_watched: false,
+            spotlight: true,
+            menu_bar_player: true,
             log_level: "info".into(),
         }
     }
@@ -171,6 +186,8 @@ impl AppSettings {
         self.audio_channels = one_of(&self.audio_channels, &["auto", "stereo"], "auto");
         self.dialogue_boost = one_of(&self.dialogue_boost, &["off", "light", "strong"], "off");
         self.ask_still_watching_after = self.ask_still_watching_after.min(20);
+        self.music_repeat = one_of(&self.music_repeat, &["off", "all", "one"], "off");
+        self.download_next_episodes = self.download_next_episodes.min(10);
         self.subtitle_size = one_of(
             &self.subtitle_size,
             &["xsmall", "small", "medium", "large"],
@@ -867,9 +884,15 @@ mod tests {
         let odd = AppSettings {
             dialogue_boost: "loud".into(),
             ask_still_watching_after: 500,
+            music_repeat: "twice".into(),
+            download_next_episodes: 99,
             ..Default::default()
         }
         .sanitized();
+        assert_eq!(
+            (odd.music_repeat.as_str(), odd.download_next_episodes),
+            ("off", 10)
+        );
         assert_eq!(
             (odd.dialogue_boost.as_str(), odd.ask_still_watching_after),
             ("off", 20)

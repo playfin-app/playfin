@@ -114,6 +114,17 @@ pub struct Movie {
     #[serde(default)]
     #[uniffi(default = [])]
     pub parent_backdrop_image_tags: Vec<String>,
+    /// Volume change (dB) that brings a song, or its album, to the level of the others. Measured by the server.
+    #[serde(default)]
+    #[uniffi(default = None)]
+    pub normalization_gain: Option<f32>,
+    #[serde(default)]
+    #[uniffi(default = None)]
+    pub album_normalization_gain: Option<f32>,
+    /// The server has the lyrics of this song.
+    #[serde(default)]
+    #[uniffi(default = None)]
+    pub has_lyrics: Option<bool>,
 }
 
 /// Bonus of a movie or a series: trailer kept on the server, deleted scene, interview…

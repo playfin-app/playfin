@@ -1691,3 +1691,212 @@ async fn hdr_films_are_found_page_after_page() {
     assert_eq!(found, ["f7", "f200"]);
     let _ = std::fs::remove_dir_all(dir);
 }
+
+// ── Music ──
+
+#[tokio::test]
+async fn lyrics_follow_the_song_or_not() {
+    let server = wiremock::MockServer::start().await;
+    mount_get(
+        &server,
+        "/Audio/timed/Lyrics",
+        200,
+        r#"{"Metadata":{"Offset":-5000000},"Lyrics":[{"Text":" One ","Start":25000000},{"Text":"","Start":0},{"Text":"Two","Start":60000000}]}"#,
+    )
+    .await;
+    mount_get(
+        &server,
+        "/Audio/plain/Lyrics",
+        200,
+        r#"{"Metadata":{},"Lyrics":[{"Text":"One"},{"Text":"Two"}]}"#,
+    )
+    .await;
+    mount_get(&server, "/Audio/none/Lyrics", 404, "").await;
+    mount_get(&server, "/Audio/broken/Lyrics", 500, "").await;
+    let (client, dir) = client_of(&server);
+    let timed = client.lyrics("timed".into()).await.unwrap();
+    assert_eq!(timed[0].text, "One");
+    assert_eq!(
+        timed.iter().map(|l| l.start_seconds).collect::<Vec<_>>(),
+        [Some(2.0), Some(0.0), Some(5.5)],
+        "the offset of the file, never before the start"
+    );
+    let plain = client.lyrics("plain".into()).await.unwrap();
+    assert!(plain.iter().all(|l| l.start_seconds.is_none()));
+    assert!(client.lyrics("none".into()).await.unwrap().is_empty());
+    assert!(
+        client.lyrics("broken".into()).await.is_err(),
+        "not \"no lyrics\""
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn a_mix_comes_with_the_level_of_its_songs() {
+    let server = wiremock::MockServer::start().await;
+    let query = [("userId", "user-http"), ("limit", "300")];
+    let body = r#"{"Items":[{"Id":"s","Name":"S","Type":"Audio","NormalizationGain":-7.5,"AlbumNormalizationGain":-6.25,"HasLyrics":true}]}"#;
+    expect_request(&server, "GET", "/Items/album/InstantMix", &query, 200, body).await;
+    let (client, dir) = client_of(&server);
+    let mix = client.instant_mix("album".into(), 5000).await.unwrap();
+    assert_eq!(
+        (
+            mix[0].normalization_gain,
+            mix[0].album_normalization_gain,
+            mix[0].has_lyrics
+        ),
+        (Some(-7.5), Some(-6.25), Some(true))
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+// ── Watching together ──
+
+#[tokio::test]
+async fn a_group_is_told_what_each_player_does() {
+    use wiremock::matchers::{body_json, method, path};
+    let server = wiremock::MockServer::start().await;
+    let groups = r#"[{"GroupId":"g","GroupName":"Movie night","State":"Idle","Participants":["Ana","Ben"]}]"#;
+    mount_get(&server, "/SyncPlay/List", 200, groups).await;
+    let (client, dir) = client_of(&server);
+    let state = SyncPlayerState {
+        entry_id: "e1".into(),
+        position_ticks: 50,
+        is_playing: true,
+        when_ms: 1500,
+    };
+    let report = serde_json::json!({
+        "When": "1970-01-01T00:00:01.500Z", "PositionTicks": 50, "IsPlaying": true, "PlaylistItemId": "e1"
+    });
+    for (action, body) in [
+        ("New", serde_json::json!({"GroupName": "Movie night"})),
+        ("Join", serde_json::json!({"GroupId": "g"})),
+        (
+            "SetNewQueue",
+            serde_json::json!({"PlayingQueue": ["a", "b"], "PlayingItemPosition": 1, "StartPositionTicks": 0}),
+        ),
+        ("Seek", serde_json::json!({"PositionTicks": 70})),
+        ("PreviousItem", serde_json::json!({"PlaylistItemId": "e1"})),
+        ("Ready", report.clone()),
+        ("Buffering", report),
+        ("Ping", serde_json::json!({"Ping": 12})),
+    ] {
+        wiremock::Mock::given(method("POST"))
+            .and(path(format!("/SyncPlay/{action}")))
+            .and(body_json(body))
+            .respond_with(wiremock::ResponseTemplate::new(204))
+            .expect(1)
+            .mount(&server)
+            .await;
+    }
+    assert_eq!(
+        client.sync_groups().await.unwrap()[0].participants,
+        ["Ana", "Ben"]
+    );
+    client
+        .sync_create_group(" Movie night ".into())
+        .await
+        .unwrap();
+    client.sync_join_group("g".into()).await.unwrap();
+    client
+        .sync_set_queue(ids(&["a", "b"]), 1, -5)
+        .await
+        .unwrap();
+    client.sync_seek(70).await.unwrap();
+    client.sync_change_item("e1".into(), false).await.unwrap();
+    client.sync_report(state.clone(), true).await.unwrap();
+    client.sync_report(state, false).await.unwrap();
+    client.sync_ping(12).await.unwrap();
+    server.verify().await;
+
+    let socket = client.socket_request().unwrap();
+    assert!(socket.url.starts_with("ws://") && socket.url.ends_with("/socket"));
+    assert!(!socket.url.contains("token"), "only in the header");
+    assert!(socket.authorization.contains("Token=\"token\""));
+    client.set_server_url("https://example.com/jellyfin");
+    assert_eq!(
+        client.socket_request().unwrap().url,
+        "wss://example.com/jellyfin/socket"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+// ── Servers behind a gate ──
+
+/// The gate only opens with its header, and the header does not go to another server.
+#[tokio::test]
+async fn the_headers_of_a_server_go_with_every_request_but_not_elsewhere() {
+    use wiremock::matchers::{header, method, path};
+    use wiremock::{Mock, ResponseTemplate};
+    let _table = crate::server_headers::TABLE_IN_USE.lock().await;
+    let gate = wiremock::MockServer::start().await;
+    let other = wiremock::MockServer::start().await;
+    mount_get(&other, "/stolen", 200, r#"{"Items":[]}"#).await;
+    Mock::given(method("GET"))
+        .and(path("/Playlists/moved/Items"))
+        .respond_with(
+            ResponseTemplate::new(302)
+                .insert_header("Location", format!("{}/stolen", other.uri()).as_str()),
+        )
+        .mount(&gate)
+        .await;
+    Mock::given(header("CF-Access-Client-Secret", "s3cret"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(
+            r#"{"Id":"srv","ServerName":"N","Version":"10.11.0","Items":[],"CanEdit":true}"#,
+        ))
+        .with_priority(9)
+        .mount(&gate)
+        .await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(403))
+        .with_priority(10)
+        .mount(&gate)
+        .await;
+    let (client, dir) = client_of(&gate);
+    assert!(client.playlists().await.is_err(), "the gate is closed");
+    crate::set_server_headers(vec![crate::ServerHeaders {
+        address: gate.uri(),
+        headers: vec![crate::ServerHeader {
+            name: "CF-Access-Client-Secret".into(),
+            value: "s3cret".into(),
+        }],
+    }]);
+    client.playlists().await.unwrap();
+    assert!(client.can_edit_playlist("p".into()).await.unwrap());
+    crate::validate_server(&gate.uri()).await.unwrap();
+    let fields = client.playback_header().unwrap();
+    assert!(
+        fields.ends_with(",cf-access-client-secret: s3cret"),
+        "{fields}"
+    );
+
+    assert!(client.playlist_entries("moved".into(), None).await.is_err());
+    assert!(
+        other.received_requests().await.unwrap().is_empty(),
+        "the secret was not taken elsewhere"
+    );
+    crate::set_server_headers(Vec::new());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn a_code_is_approved_by_the_account() {
+    use wiremock::matchers::{method, path, query_param};
+    use wiremock::{Mock, ResponseTemplate};
+    let server = wiremock::MockServer::start().await;
+    let (client, dir) = client_of(&server);
+    for (code, answer) in [("123456", "true"), ("000000", "false")] {
+        Mock::given(method("POST"))
+            .and(path("/QuickConnect/Authorize"))
+            .and(query_param("code", code))
+            .respond_with(ResponseTemplate::new(200).set_body_raw(answer, "application/json"))
+            .mount(&server)
+            .await;
+    }
+    assert!(client.quick_connect_approve("123456").await.is_ok());
+    assert!(matches!(
+        client.quick_connect_approve("000000").await,
+        Err(JellyfinError::Forbidden(_))
+    ));
+    let _ = std::fs::remove_dir_all(dir);
+}

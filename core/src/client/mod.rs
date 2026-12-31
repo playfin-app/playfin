@@ -2,15 +2,19 @@
 
 mod library;
 mod media;
+mod music;
 mod playback;
 mod playlists;
 mod subtitles;
+mod sync_play;
 #[cfg(test)]
 mod tests;
 
+pub use music::*;
 pub use playback::{ConversionRequest, ServerStream};
 pub use playlists::{ListRights, PlaylistEntry};
 pub use subtitles::OnlineSubtitle;
+pub use sync_play::*;
 
 use crate::*;
 use serde::de::DeserializeOwned;
@@ -129,6 +133,7 @@ impl JellyfinClient {
             http: reqwest::Client::builder()
                 .connect_timeout(Duration::from_secs(3))
                 .timeout(Duration::from_secs(20))
+                .redirect(crate::server_headers::redirect_policy())
                 .build()
                 .map_err(|e| e.to_string()),
             server_url: Mutex::new(server_url.trim_end_matches('/').to_string()),
@@ -247,6 +252,7 @@ impl JellyfinClient {
         let Ok(http) = self.http() else { return };
         let _ = http
             .post(format!("{url}/Sessions/Logout"))
+            .headers(crate::server_headers::for_url(url))
             .header("Authorization", header)
             .timeout(Duration::from_secs(3))
             .send()
@@ -315,6 +321,24 @@ impl JellyfinClient {
             .json()
             .await?;
         Ok(response.authenticated)
+    }
+
+    /// Approves the code shown by another app or service: it will have access to this account.
+    pub async fn quick_connect_approve(&self, code: &str) -> Result<(), JellyfinError> {
+        let approved: bool = self
+            .send(
+                self.http()?
+                    .post(self.url("/QuickConnect/Authorize"))
+                    .query(&[("code", code)]),
+            )
+            .await?
+            .json()
+            .await?;
+        if approved {
+            Ok(())
+        } else {
+            Err(JellyfinError::Forbidden("Quick Connect code".into()))
+        }
     }
 
     /// Completes the Quick Connect authentication once the code is approved.
@@ -507,6 +531,7 @@ impl JellyfinClient {
         request: reqwest::RequestBuilder,
     ) -> Result<reqwest::Response, JellyfinError> {
         let response = request
+            .headers(crate::server_headers::for_url(&self.server_url()))
             .header("Authorization", self.auth_header())
             .send()
             .await?;

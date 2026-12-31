@@ -96,11 +96,16 @@ extension AppModel {
 
     /// Natural end of a video: the next episode, or the next video of the list, starts when auto-play is on.
     func playbackFinished() {
+        if stopsHere(videoController) {
+            // The others go on without someone who falls asleep.
+            together.leave()
+            return
+        }
         if together.isActive {
             if settings.values.autoPlayNext { together.changeItem(forward: true) }
             return
         }
-        guard !stopsHere(videoController), goesOnAutomatically, upNext != nil else { return }
+        guard goesOnAutomatically, upNext != nil else { return }
         if StillWatching.mustAsk(startedAlone: startedAlone, limit: settings.values.askStillWatchingAfter) {
             isAskingStillWatching = true
             return
@@ -250,6 +255,12 @@ extension AppModel {
         }
     }
 
+    /// The video stays open: what follows it is no longer the queue of the group.
+    func groupEnded() {
+        guard let playback else { return }
+        prepareUpNext(after: playback.movie)
+    }
+
     /// The group plays this video: opened, and paused until everyone has it.
     func openForGroup(_ movie: Movie, at seconds: Double) {
         remember([movie])
@@ -285,6 +296,8 @@ extension AppModel {
     ) {
         forgetPlayRequest()
         // In a group, a video chosen by someone is played for everyone.
+        // Without the server, there is no group any more: a downloaded one plays here.
+        if together.group != nil, isServerUnreachable { together.leave() }
         if together.group != nil, !movie.isAudio, !isForGroup {
             together.play(movie, at: startSeconds ?? (fromStart ? 0 : downloads.withPendingPosition(movie).resumeSeconds))
             return

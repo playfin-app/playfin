@@ -270,14 +270,18 @@ final class WatchTogetherTests: AppTestCase {
         var place = PlayerPlace(seconds: 0, date: Date(), isPaused: true, isBusy: false)
         weak var model: AppModel?
         func togglePause() { calls.append("toggle") }
-        func pause() { calls.append("pause"); set(paused: true) }
-        func play() { calls.append("play"); set(paused: false) }
+        func pause() { calls.append("pause"); later { $0.set(paused: true) } }
+        func play() { calls.append("play"); later { $0.set(paused: false) } }
         func seek(relative seconds: Double) { calls.append("relative") }
         func seek(absolute seconds: Double) {
             calls.append("seek \(seconds)")
-            place = PlayerPlace(seconds: seconds, date: Date(), isPaused: place.isPaused, isBusy: false)
+            later { $0.place = PlayerPlace(seconds: seconds, date: Date(), isPaused: $0.place.isPaused, isBusy: $0.place.isBusy) }
         }
         private func set(paused: Bool) { place = PlayerPlace(seconds: place.seconds, date: Date(), isPaused: paused, isBusy: place.isBusy) }
+        /// Like mpv, which does what it is told a moment later.
+        private func later(_ change: @escaping (FakeEngine) -> Void) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { change(self) }
+        }
         func setVolume(_ volume: Double) {}
         func toggleMute() {}
         func setSpeed(_ speed: Double) { calls.append("speed \(speed)") }
@@ -402,10 +406,112 @@ final class WatchTogetherTests: AppTestCase {
         await waitUntil { self.posts("Buffering").count == 1 }
         XCTAssertEqual(posts("Buffering").count, 1)
         XCTAssertTrue(posts("Buffering").first?.contains(#""PositionTicks":30000000"#) == true)
+        // Meanwhile, someone asks for a pause: everyone still waits for this player.
+        together.receive(command(.pause, at: 3))
+        try await Task.sleep(nanoseconds: 400_000_000)
+        XCTAssertEqual(posts("Ready").count, 1, "not ready yet")
         engine.place = PlayerPlace(seconds: 3, date: Date(), isPaused: true, isBusy: false)
         await waitUntil { self.posts("Ready").count == 2 }
         XCTAssertEqual(posts("Ready").count, 2)
         XCTAssertTrue(posts("Ready").last?.contains(#""IsPlaying":false"#) == true, "the server then says to everyone when to start")
+    }
+
+    /// The video being watched is shared: it was playing, and mpv pauses a moment later. The server only tells a player
+    /// that is ready *paused* when to start.
+    func testReadyMeansPausedAtTheRightPlace() async throws {
+        let person = try await start()[0]
+        let (controller, engine) = openFake(person)
+        defer { withExtendedLifetime(controller) {} }
+        let together = person.model.together
+        person.model.playback = Playback(
+            movie: makeItem(id: "film", type: "Movie"), url: "http://localhost/v", httpHeader: "", startSeconds: 0, subtitles: []
+        )
+        await join(person)
+        engine.place = PlayerPlace(seconds: 100.2, date: Date(), isPaused: false, isBusy: false)
+        together.receive(queue(["film"], seconds: 100))
+        await waitUntil { self.posts("Ready").count == 1 }
+        XCTAssertTrue(posts("Ready").first?.contains(#""IsPlaying":false"#) == true, posts("Ready").first ?? "")
+
+        // The next one opens while the group jumps: ready there, and only there.
+        engine.place = PlayerPlace(seconds: 0, date: Date(), isPaused: true, isBusy: false)
+        together.receive(queue(["second"]))
+        together.receive(command(.seek, "second", at: 1200))
+        await waitUntil { self.posts("Ready").count == 2 }
+        XCTAssertTrue(posts("Ready").last?.contains(#""PositionTicks":12000000000"#) == true, posts("Ready").last ?? "")
+        XCTAssertFalse(engine.calls.contains("play"))
+
+        // At the end of the file, then back: mpv would pause again at once if it were told to play too early.
+        engine.place = PlayerPlace(seconds: 1300, date: Date(), isPaused: true, isBusy: false, isAtEnd: true)
+        engine.calls = []
+        together.receive(command(.play, "second", at: 10, in: -1))
+        await waitUntil { engine.calls.contains("play") }
+        XCTAssertFalse(engine.place.isAtEnd)
+        XCTAssertEqual(engine.calls.filter { $0 == "play" }.count, 1)
+    }
+
+    func testTheTimerAtTheEndOfTheVideoLeavesTheGroup() async throws {
+        let person = try await start()[0]
+        let (controller, _) = openFake(person)
+        defer { withExtendedLifetime(controller) {} }
+        await join(person)
+        person.model.together.receive(queue(["film", "next"]))
+        await waitUntil { person.model.playback != nil }
+        XCTAssertTrue(person.model.isPlayingVideoQueue, "buttons and card of the next video")
+        person.model.sleepTimer.start(.end)
+        person.model.playbackFinished()
+        XCTAssertNil(person.model.together.group)
+        XCTAssertFalse(person.model.isPlayingVideoQueue)
+        await waitUntil { self.posts("Leave").count == 1 }
+        XCTAssertEqual(posts("NextItem").count, 0, "the others are not taken along")
+    }
+
+    /// The connection drops for a moment after the player was closed: the server says everything again.
+    func testANewConnectionDoesNotOpenAClosedPlayer() async throws {
+        let person = try await start()[0]
+        let (controller, _) = openFake(person)
+        defer { withExtendedLifetime(controller) {} }
+        let (model, together) = (person.model, person.model.together)
+        await join(person)
+        together.receive(queue(["film"]))
+        await waitUntil { model.playback != nil }
+        model.playback = nil
+        person.connections[0].drop()
+        await waitUntil { self.posts("Join").count == 2 }
+        together.receive(queue(["film"]))
+        await waitUntil { self.posts("SetIgnoreWait").count == 2 }
+        XCTAssertNil(model.playback)
+        XCTAssertFalse(together.isFollowing)
+        XCTAssertEqual(posts("SetIgnoreWait").last, #"{"IgnoreWait":true}"#)
+
+        await together.followAgain()
+        XCTAssertTrue(together.isFollowing)
+        together.receive(queue(["film"]))
+        await waitUntil { model.playback != nil }
+        XCTAssertEqual(model.playback?.movie.id, "film")
+    }
+
+    /// A proxy that lets the requests through, but not the web socket.
+    func testAGroupIsNotJoinedWithoutItsConnection() async throws {
+        let person = try await start()[0]
+        let together = person.model.together
+        together.makeConnection = { _ in
+            let connection = FakeConnection()
+            connection.drop()
+            return connection
+        }
+        await together.join(SyncGroup(id: "g", name: "Friday", participants: []))
+        XCTAssertNil(together.group)
+        XCTAssertFalse(together.isBusy)
+        XCTAssertNotNil(together.problem)
+        XCTAssertEqual(posts("Join").count, 0)
+        await together.refreshGroups()
+        XCTAssertNotNil(together.problem, "still there to be read once the list is")
+    }
+
+    func testAnExpiredSessionIsNotIgnored() async throws {
+        let (model, _) = try await connectedModel { $0.contains("/SyncPlay/") ? (401, "") : nil }
+        await model.together.refreshGroups()
+        XCTAssertNil(model.client, "back to the sign-in screen")
     }
 
     // MARK: Web socket

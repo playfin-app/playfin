@@ -220,18 +220,21 @@ impl JellyfinClient {
             request_reception_time: String,
             response_transmission_time: String,
         }
-        let sent = now_ms();
+        // Measured with a clock that is never set again: the one of the Mac can be corrected meanwhile.
+        let start = std::time::Instant::now();
         let time: ServerTime = self.get_json("/GetUtcTime", &[]).await?;
         let received = now_ms();
+        let sent = received - start.elapsed().as_secs_f64() * 1000.0;
         let read = |text: &str| {
             parse_ms(text).ok_or_else(|| JellyfinError::Decode("time of the server".into()))
         };
-        Ok(clock_from(
+        clock_from(
             sent,
             read(&time.request_reception_time)? as f64,
             read(&time.response_transmission_time)? as f64,
             received,
-        ))
+        )
+        .ok_or_else(|| JellyfinError::Decode("time of the server".into()))
     }
 
     pub fn socket_request(&self) -> Result<SocketRequest, JellyfinError> {
@@ -261,12 +264,23 @@ fn now_ms() -> f64 {
         .map_or(0.0, |d| d.as_secs_f64() * 1000.0)
 }
 
-/// The server got the request halfway through the exchange (the usual rule of network clocks).
-fn clock_from(sent: f64, server_received: f64, server_sent: f64, received: f64) -> ClockSample {
-    ClockSample {
-        offset_ms: ((server_received - sent) + (server_sent - received)) / 2.0,
-        round_trip_ms: ((received - sent) - (server_sent - server_received)).max(0.0),
+/// The server got the request halfway through the exchange (the usual rule of network clocks). None if its clock was
+/// set again meanwhile: it cannot have worked on the request for longer than the exchange, nor for less than nothing.
+fn clock_from(
+    sent: f64,
+    server_received: f64,
+    server_sent: f64,
+    received: f64,
+) -> Option<ClockSample> {
+    let (exchange, work) = (received - sent, server_sent - server_received);
+    // Its times are whole milliseconds.
+    if !(-1.0..=exchange + 1.0).contains(&work) {
+        return None;
     }
+    Some(ClockSample {
+        offset_ms: ((server_received - sent) + (server_sent - received)) / 2.0,
+        round_trip_ms: (exchange - work).max(0.0),
+    })
 }
 
 /// The most reliable of several samples: the fastest exchange, where the doubt is the smallest.
@@ -399,6 +413,8 @@ pub enum SyncCorrection {
 /// `expected`: where the group is. `usual_rate`: speed chosen by the user (always 1 in a group).
 #[uniffi::export]
 pub fn sync_correction(position: f64, expected: f64, is_correcting: bool) -> SyncCorrection {
+    // Before the start: a negative time would be counted from the end by the player.
+    let expected = expected.max(0.0);
     let late = expected - position;
     if !late.is_finite() {
         return SyncCorrection::None;
@@ -435,7 +451,7 @@ mod tests {
     #[test]
     fn the_clock_is_read_in_the_middle_of_the_exchange() {
         // The server is 1000 ms ahead; 40 ms to go, 40 ms to come back, 5 ms of work.
-        let sample = clock_from(0.0, 1040.0, 1045.0, 85.0);
+        let sample = clock_from(0.0, 1040.0, 1045.0, 85.0).unwrap();
         assert_eq!((sample.offset_ms, sample.round_trip_ms), (1000.0, 80.0));
         let slow = ClockSample {
             offset_ms: 1300.0,
@@ -443,6 +459,9 @@ mod tests {
         };
         assert_eq!(best_clock(vec![slow, sample]), Some(sample));
         assert_eq!(best_clock(vec![]), None);
+        // The clock of the server was set again during the exchange: this would have looked like the best sample.
+        assert_eq!(clock_from(0.0, 1040.0, 1245.0, 85.0), None);
+        assert_eq!(clock_from(0.0, 1040.0, 940.0, 85.0), None);
     }
 
     fn read(kind: &str, data: &str) -> Option<SyncMessage> {
@@ -544,5 +563,11 @@ mod tests {
             SyncCorrection::Jump { seconds: 60.0 }
         );
         assert_eq!(sync_correction(f64::NAN, 9.0, false), SyncCorrection::None);
+        // Before the start: the player would count a negative time from the end.
+        assert_eq!(sync_correction(0.0, -9.0, false), SyncCorrection::None);
+        assert_eq!(
+            sync_correction(8.0, -9.0, false),
+            SyncCorrection::Jump { seconds: 0.0 }
+        );
     }
 }

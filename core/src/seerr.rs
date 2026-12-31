@@ -2,6 +2,7 @@
 //! Jellyseerr and Overseerr). Nothing else is contacted: the posters come through it too.
 
 use crate::JellyfinError;
+use reqwest::header::{COOKIE, HeaderValue};
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -102,7 +103,14 @@ fn clean_address(address: &str) -> Result<String, JellyfinError> {
     if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none_or(str::is_empty) {
         return Err(invalid());
     }
-    Ok(full.trim_end_matches('/').to_string())
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err(invalid());
+    }
+    // Copied from a browser: "https://ask.example.com/?tab=movies#top".
+    let mut url = url;
+    url.set_query(None);
+    url.set_fragment(None);
+    Ok(url.as_str().trim_end_matches('/').to_string())
 }
 
 #[uniffi::export(async_runtime = "tokio")]
@@ -323,12 +331,21 @@ impl RequestClient {
         &self,
         request: reqwest::RequestBuilder,
     ) -> Result<reqwest::Response, JellyfinError> {
-        let request = match self.session() {
-            Some(cookie) => request.header(reqwest::header::COOKIE, cookie),
-            None => request,
-        };
-        let request = request.headers(crate::server_headers::for_url(&self.base));
-        let response = request.send().await?;
+        let mut headers = crate::server_headers::for_url(&self.base);
+        // The gate in front of the server can have its own cookie: one header for both.
+        let cookies: Vec<String> = headers
+            .get(COOKIE)
+            .and_then(|value| value.to_str().ok().map(str::to_string))
+            .into_iter()
+            .chain(self.session())
+            .collect();
+        if !cookies.is_empty() {
+            let mut value = HeaderValue::from_str(&cookies.join("; "))
+                .map_err(|_| JellyfinError::InvalidInput("session".into()))?;
+            value.set_sensitive(true);
+            headers.insert(COOKIE, value);
+        }
+        let response = request.headers(headers).send().await?;
         let status = response.status();
         if status.is_redirection() {
             return Err(JellyfinError::InvalidInput(
@@ -358,7 +375,17 @@ mod tests {
             ok("https://example.com/seerr/"),
             "https://example.com/seerr"
         );
-        for bad in ["", "ftp://example.com", "http://", "javascript://x"] {
+        assert_eq!(
+            ok("HTTPS://Ask.example.com/seerr/?tab=movies#top"),
+            "https://ask.example.com/seerr"
+        );
+        for bad in [
+            "",
+            "ftp://example.com",
+            "http://",
+            "javascript://x",
+            "https://me:pw@example.com",
+        ] {
             assert!(clean_address(bad).is_err(), "{bad}");
         }
     }
@@ -414,6 +441,29 @@ mod tests {
             client.session().is_none(),
             "forgotten even if the server refuses"
         );
+    }
+
+    /// The gate in front of the server can want a cookie as well: neither replaces the other.
+    #[tokio::test]
+    async fn the_cookie_of_a_gate_goes_with_the_session() {
+        let _table = crate::server_headers::TABLE_IN_USE.lock().await;
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api/v1/auth/me"))
+            .and(header("Cookie", "gate=1; connect.sid=abc"))
+            .respond_with(ResponseTemplate::new(200).set_body_string("{}"))
+            .mount(&server)
+            .await;
+        crate::set_server_headers(vec![crate::ServerHeaders {
+            address: server.uri(),
+            headers: vec![crate::ServerHeader {
+                name: "Cookie".into(),
+                value: "gate=1".into(),
+            }],
+        }]);
+        let client = RequestClient::new(server.uri(), Some("connect.sid=abc".into())).unwrap();
+        assert!(client.is_signed_in().await.unwrap());
+        crate::set_server_headers(Vec::new());
     }
 
     #[tokio::test]

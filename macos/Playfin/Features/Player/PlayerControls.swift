@@ -305,7 +305,8 @@ struct PlayerControlsOverlay: View {
                     }
                 }
             }
-            if let model, !movie.isAudio, model.client != nil, !model.isServerUnreachable {
+            // In a group, always: it must be possible to leave it, even without the network.
+            if let model, !movie.isAudio, model.client != nil, !model.isServerUnreachable || model.together.group != nil {
                 PlayerDockPopoverButton(
                     systemImage: model.together.group != nil ? "person.2.fill" : "person.2", help: tr("Watch together"), kind: .together,
                     openPopover: $openPopover

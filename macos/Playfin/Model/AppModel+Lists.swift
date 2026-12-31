@@ -35,6 +35,7 @@ extension AppModel {
     /// The video being played comes from a list: the next one of the list follows it.
     var isPlayingVideoQueue: Bool {
         guard let id = playback?.movie.id else { return false }
+        if together.isActive { return together.hasNext || together.hasPrevious }
         return videoQueue.contains { $0.id == id }
     }
 

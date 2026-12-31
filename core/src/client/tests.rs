@@ -1832,8 +1832,7 @@ async fn the_headers_of_a_server_go_with_every_request_but_not_elsewhere() {
     let gate = wiremock::MockServer::start().await;
     let other = wiremock::MockServer::start().await;
     mount_get(&other, "/stolen", 200, r#"{"Items":[]}"#).await;
-    Mock::given(method("GET"))
-        .and(path("/Playlists/moved/Items"))
+    Mock::given(path("/Playlists/moved/Items"))
         .respond_with(
             ResponseTemplate::new(302)
                 .insert_header("Location", format!("{}/stolen", other.uri()).as_str()),
@@ -1870,11 +1869,30 @@ async fn the_headers_of_a_server_go_with_every_request_but_not_elsewhere() {
         "{fields}"
     );
 
-    assert!(client.playlist_entries("moved".into(), None).await.is_err());
+    // Neither an answer nor a success: the server was never reached.
+    let read = client.playlist_entries("moved".into(), None).await;
+    let written = client
+        .post("/Playlists/moved/Items", serde_json::json!({}))
+        .await;
+    for answer in [read.map(|_| ()), written] {
+        assert!(
+            matches!(answer, Err(JellyfinError::ServerError { code: 302, .. })),
+            "{answer:?}"
+        );
+    }
     assert!(
         other.received_requests().await.unwrap().is_empty(),
         "the secret was not taken elsewhere"
     );
+
+    // The address changes between the making of a request and its sending.
+    client.set_server_url(&other.uri());
+    let request = client.http().unwrap().get(client.url("/stolen"));
+    client.set_server_url(&gate.uri());
+    client.send(request).await.unwrap();
+    let received = other.received_requests().await.unwrap();
+    assert_eq!(received.len(), 1);
+    assert!(!received[0].headers.contains_key("cf-access-client-secret"));
     crate::set_server_headers(Vec::new());
     let _ = std::fs::remove_dir_all(dir);
 }

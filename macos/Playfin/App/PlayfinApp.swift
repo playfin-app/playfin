@@ -36,7 +36,7 @@ struct PlayfinApp: App {
             CommandGroup(after: .newItem) {
                 Button("Watch together…") { model.showsTogether = true }
                     .keyboardShortcut("g", modifiers: [.command, .shift])
-                    .disabled(model.screen != .library || model.isServerUnreachable || model.playback != nil)
+                    .disabled(model.screen != .library || model.playback != nil || (model.isServerUnreachable && model.together.group == nil))
             }
             CommandGroup(replacing: .help) {
                 Button("Keyboard shortcuts") { model.showShortcutsHelp = true }

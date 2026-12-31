@@ -233,7 +233,7 @@ struct FloatingNavBar: View {
                 model.showSection(.downloads)
             }
 
-            if !model.isServerUnreachable {
+            if !model.isServerUnreachable || model.together.group != nil {
                 popoverRow(
                     title: tr("Watch together…"), systemImage: model.together.group != nil ? "person.2.fill" : "person.2",
                     isSelected: model.together.group != nil, shortcut: "⇧⌘G"

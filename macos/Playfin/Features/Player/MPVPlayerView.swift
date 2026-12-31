@@ -189,11 +189,12 @@ final class MPVNSView: NSView {
         // Properties (not options): they replace the previous value instead of adding to it.
         mpv_set_property_string(mpv, "http-header-fields", playback.httpHeader)
         mpv_set_property_string(mpv, "start", playback.startSeconds > 0 ? String(playback.startSeconds) : "none")
+        // With a group, everyone starts together: not a single picture before.
+        if playback.startsPaused { command(["set", "pause", "yes"]) }
         command(["loadfile", playback.url, "replace"])
         // mpv pauses at the end of a file, and the next one would open paused. After `loadfile`: at its end, the former
         // file would pause again at once. Another quality of the same item stays paused.
-        // With a group, everyone starts together.
-        if playback.startsPaused { command(["set", "pause", "yes"]) } else if isAnotherItem { command(["set", "pause", "no"]) }
+        if isAnotherItem, !playback.startsPaused { command(["set", "pause", "no"]) }
         isReplaying = false
         setVolumeGain(playback.volumeGain)
     }

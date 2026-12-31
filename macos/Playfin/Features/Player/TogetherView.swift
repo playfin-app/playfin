@@ -26,7 +26,7 @@ struct TogetherPanel: View {
                 }
                 .disabled(together.isBusy)
             }
-            if let problem = together.problem {
+            if let problem = together.problem ?? together.listProblem {
                 Text(problem).font(.caption).foregroundStyle(Theme.Colors.warning).fixedSize(horizontal: false, vertical: true)
             }
         }

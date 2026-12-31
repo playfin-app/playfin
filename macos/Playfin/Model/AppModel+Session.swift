@@ -378,6 +378,7 @@ extension AppModel {
         bookmarks.close()
         requests.close()
         together.reset()
+        showsTogether = false
         latestByLibrary = []
         activeAvatarURL = nil
         isServerUnreachable = false

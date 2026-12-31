@@ -530,13 +530,18 @@ impl JellyfinClient {
         &self,
         request: reqwest::RequestBuilder,
     ) -> Result<reqwest::Response, JellyfinError> {
-        let response = request
-            .headers(crate::server_headers::for_url(&self.server_url()))
+        // The headers of the address really asked for: the server may have changed since the request was made.
+        let (http, request) = request.build_split();
+        let request = request?;
+        let extra = crate::server_headers::for_url(request.url().as_str());
+        let response = reqwest::RequestBuilder::from_parts(http, request)
+            .headers(extra)
             .header("Authorization", self.auth_header())
             .send()
             .await?;
         let status = response.status();
-        if status.is_client_error() || status.is_server_error() {
+        // A redirection that was not followed is not a success either: nothing was done.
+        if !status.is_success() {
             let path = response.url().path().to_string();
             return Err(JellyfinError::from_status(status, path));
         }

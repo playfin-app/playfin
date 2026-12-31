@@ -435,7 +435,8 @@ enum LibraryFilterProfile: Equatable {
     }
 }
 
-/// Minimal Cinema Pure library header: bold title + count on the left, clean monochrome glass filter/sort pills on the right.
+/// Header of a library: title and count on the left. On the right, what is shown (filters), in which order (sort and size),
+/// then a title at random and the search. Each one says what it is for under the pointer.
 struct FilterToolbar: View {
     var title: String = tr("Library")
     var filterProfile: LibraryFilterProfile = .video
@@ -459,18 +460,16 @@ struct FilterToolbar: View {
     @State private var lastSurprise: String?
     @Environment(AppModel.self) private var model: AppModel?
 
-    private var cardSize: CardSize { CardSize(rawValue: cardSizeRaw) ?? .medium }
-
-    private var genreOrStatusMenuTitle: String {
-        if let selectedGenre { return selectedGenre }
-        if filterProfile.showsStatusFilter && (watchFilter == .inProgress || watchFilter == .watched) {
-            return filterProfile.label(for: watchFilter)
-        }
-        return genres.isEmpty ? tr("Status") : tr("Genre")
+    /// Filters in use, by name.
+    private var activeNames: [String] {
+        FilterNames.active(
+            status: filterProfile.showsStatusFilter && watchFilter != .all ? filterProfile.label(for: watchFilter) : nil,
+            genre: selectedGenre, media: filterProfile == .video ? media?.wrappedValue ?? MediaFilters() : MediaFilters()
+        )
     }
 
-    private var isGenreOrStatusHighlighted: Bool {
-        selectedGenre != nil || (filterProfile.showsStatusFilter && (watchFilter == .inProgress || watchFilter == .watched))
+    private var hasFilters: Bool {
+        filterProfile.showsStatusFilter || !genres.isEmpty || (filterProfile == .video && media != nil && !mediaChoices.isEmpty)
     }
 
     var body: some View {
@@ -495,121 +494,18 @@ struct FilterToolbar: View {
             Spacer(minLength: 12)
 
             HStack(spacing: 8) {
-                if filterProfile.showsStatusFilter {
-                    quickPill(
-                        filterProfile.label(for: .all),
-                        isSelected: watchFilter == .all && selectedGenre == nil && media?.wrappedValue.isActive != true
-                    ) {
-                        watchFilter = .all
-                        selectedGenre = nil
-                        media?.wrappedValue = MediaFilters()
-                    }
-
-                    quickPill(filterProfile.label(for: .unwatched), isSelected: watchFilter == .unwatched) {
-                        watchFilter = watchFilter == .unwatched ? .all : .unwatched
-                    }
+                if hasActiveFilters {
+                    circleButton("xmark", size: 11, hint: tr("Reset filters"), action: onResetFilters)
                 }
-
-                if filterProfile.showsStatusFilter || !genres.isEmpty {
-                    Menu {
-                        if filterProfile.showsStatusFilter {
-                            Section(filterProfile.statusSectionTitle) {
-                                ForEach(WatchFilter.allCases) { filter in
-                                    Button {
-                                        watchFilter = filter
-                                    } label: {
-                                        HStack {
-                                            Text(filterProfile.label(for: filter))
-                                            if watchFilter == filter { Image(systemName: "checkmark") }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        if !genres.isEmpty {
-                            Section("Genre") {
-                                Button {
-                                    selectedGenre = nil
-                                } label: {
-                                    HStack {
-                                        Text("All genres")
-                                        if selectedGenre == nil { Image(systemName: "checkmark") }
-                                    }
-                                }
-                                ForEach(genres, id: \.genre) { g in
-                                    Button {
-                                        selectedGenre = g.genre
-                                    } label: {
-                                        HStack {
-                                            Text("\(g.genre) (\(g.count))")
-                                            if selectedGenre == g.genre { Image(systemName: "checkmark") }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    } label: {
-                        glassMenuLabel(genreOrStatusMenuTitle, isHighlighted: isGenreOrStatusHighlighted)
-                    }
-                    .menuStyle(.button)
-                    .buttonStyle(.plain)
-                    .menuIndicator(.hidden)
-                    .fixedSize()
-                }
-
-                if let media, filterProfile == .video, !mediaChoices.isEmpty {
-                    MediaFilterMenu(filters: media, choices: mediaChoices)
-                }
-
-                Menu {
-                    ForEach(filterProfile.sortOptions) { option in
-                        Button {
-                            sortOption = option
-                        } label: {
-                            HStack {
-                                Text(filterProfile.label(for: option))
-                                if sortOption == option { Image(systemName: "checkmark") }
-                            }
-                        }
-                    }
-                    Divider()
-                    Section(filterProfile.sizeSectionTitle) {
-                        ForEach(CardSize.allCases) { size in
-                            Button {
-                                cardSizeRaw = size.rawValue
-                            } label: {
-                                HStack {
-                                    Text(size.label)
-                                    if cardSize == size { Image(systemName: "checkmark") }
-                                }
-                            }
-                        }
-                    }
-                } label: {
-                    glassMenuLabel(shortSortLabel(sortOption), isHighlighted: sortOption != .titleAsc)
-                }
-                .menuStyle(.button)
-                .buttonStyle(.plain)
-                .menuIndicator(.hidden)
-                .fixedSize()
-
+                if hasFilters { filterMenu }
+                sortMenu
                 if filterProfile == .video, !shown.isEmpty, !isSearchExpanded, search.isEmpty {
-                    Button {
+                    circleButton("dice", size: 13, hint: tr("Surprise me: a title at random among these")) {
                         guard let movie = Surprise.pick(from: shown, except: lastSurprise) else { return }
                         lastSurprise = movie.id
                         model?.openPage(.movie(movie.id))
-                    } label: {
-                        Image(systemName: "dice")
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(Theme.Colors.textSecondary)
-                            .frame(width: 30, height: 30)
-                            .background(CinemaGlassCircle(borderOpacity: 0.2, shadowRadius: 0))
                     }
-                    .buttonStyle(PressableButtonStyle())
-                    .help("Surprise me: a title at random among these")
-                    .accessibilityLabel("Surprise me")
                 }
-
                 if isSearchExpanded || !search.isEmpty {
                     GridSearchField(text: $search, prompt: searchPrompt, onCollapse: {
                         withAnimation(Theme.Motion.standard) {
@@ -619,31 +515,9 @@ struct FilterToolbar: View {
                     })
                     .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .trailing)))
                 } else {
-                    Button {
+                    circleButton("magnifyingglass", size: 12, hint: tr("Search in this library")) {
                         withAnimation(Theme.Motion.standard) { isSearchExpanded = true }
-                    } label: {
-                        Image(systemName: "magnifyingglass")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(Theme.Colors.textSecondary)
-                            .frame(width: 30, height: 30)
-                            .background(CinemaGlassCircle(borderOpacity: 0.2, shadowRadius: 0))
                     }
-                    .buttonStyle(PressableButtonStyle())
-                    .help("Filter this library")
-                    .accessibilityLabel("Filter this library")
-                }
-
-                if hasActiveFilters {
-                    Button(action: onResetFilters) {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(Theme.Colors.textSecondary)
-                            .frame(width: 28, height: 28)
-                            .background(CinemaGlassCircle(borderOpacity: 0.2, shadowRadius: 0))
-                    }
-                    .buttonStyle(PressableButtonStyle())
-                    .help("Reset filters")
-                    .accessibilityLabel("Reset filters")
                 }
             }
             .layoutPriority(1)
@@ -655,37 +529,88 @@ struct FilterToolbar: View {
         .zIndex(1)
     }
 
-    private func quickPill(_ title: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: 12.5, weight: isSelected ? .semibold : .medium))
-                .foregroundStyle(isSelected ? Theme.Colors.textPrimary : Theme.Colors.textSecondary)
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 6.5)
-                .background(
-                    Capsule()
-                        .fill(isSelected ? Theme.Colors.surfaceSelected : Theme.Colors.surface)
-                        .overlay(
-                            Capsule().strokeBorder(
-                                isSelected ? Theme.Colors.glassBorder : Theme.Colors.hairline,
-                                lineWidth: 0.8
-                            )
-                        )
-                )
+    // MARK: Menus
+
+    /// Everything that chooses the titles, in one place: status, genre, then what the videos are.
+    private var filterMenu: some View {
+        Menu {
+            if filterProfile.showsStatusFilter {
+                Picker(filterProfile.statusSectionTitle, selection: $watchFilter) {
+                    ForEach(WatchFilter.allCases) { Text(filterProfile.label(for: $0)).tag($0) }
+                }
+                .pickerStyle(.inline)
+            }
+            if !genres.isEmpty {
+                Picker("Genre", selection: $selectedGenre) {
+                    Text("All genres").tag(String?.none)
+                    Divider()
+                    ForEach(genres, id: \.genre) { Text("\($0.genre) (\($0.count))").tag(String?.some($0.genre)) }
+                }
+                .pickerStyle(.menu)
+            }
+            if filterProfile == .video, let media { MediaFilterPickers(filters: media, choices: mediaChoices) }
+            if !activeNames.isEmpty {
+                Divider()
+                Button("Reset filters", action: onResetFilters)
+            }
+        } label: {
+            let names = activeNames
+            glassMenuLabel(
+                names.count > 1 ? tr("Filters (\(names.count))") : names.first ?? tr("Filters"),
+                systemImage: "line.3.horizontal.decrease", isHighlighted: !names.isEmpty
+            )
         }
-        .buttonStyle(PressableButtonStyle())
-        .fixedSize()
+        .glassMenu()
+        .hoverHint(activeNames.count > 1 ? activeNames.joined(separator: " · ") : filterHint)
     }
 
-    private func glassMenuLabel(_ title: String, isHighlighted: Bool) -> some View {
-        HStack(spacing: 5) {
+    private var filterHint: String {
+        switch filterProfile {
+        case .video: tr("Choose what is shown: unwatched, genre, years, rating, 4K…")
+        case .audiobooks, .books: tr("Choose what is shown: status, genre")
+        case .music: tr("Choose what is shown: genre")
+        }
+    }
+
+    private var sortMenu: some View {
+        Menu {
+            Picker("Sort by", selection: $sortOption) {
+                ForEach(filterProfile.sortOptions) { Text(filterProfile.label(for: $0)).tag($0) }
+            }
+            .pickerStyle(.inline)
+            Picker(filterProfile.sizeSectionTitle, selection: $cardSizeRaw) {
+                ForEach(CardSize.allCases) { Text($0.label).tag($0.rawValue) }
+            }
+            .pickerStyle(.menu)
+        } label: {
+            glassMenuLabel(shortSortLabel(sortOption), systemImage: "arrow.up.arrow.down", isHighlighted: sortOption != .titleAsc)
+        }
+        .glassMenu()
+        .hoverHint(filterProfile == .video ? tr("Order of the titles, and size of the posters") : tr("Order of the titles, and size of the covers"))
+    }
+
+    // MARK: Parts
+
+    private func circleButton(_ systemImage: String, size: CGFloat, hint: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: size, weight: .medium))
+                .foregroundStyle(Theme.Colors.textSecondary)
+                .frame(width: 30, height: 30)
+                .background(CinemaGlassCircle(borderOpacity: 0.2, shadowRadius: 0))
+        }
+        .buttonStyle(PressableButtonStyle())
+        .accessibilityLabel(hint)
+        .hoverHint(hint)
+    }
+
+    private func glassMenuLabel(_ title: String, systemImage: String, isHighlighted: Bool) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: systemImage)
+                .font(.system(size: 11, weight: .semibold))
             Text(title)
                 .font(.system(size: 12.5, weight: isHighlighted ? .semibold : .medium))
                 .lineLimit(1)
-            Image(systemName: "chevron.down")
-                .font(.system(size: 9.5, weight: .semibold))
         }
         .fixedSize(horizontal: true, vertical: false)
         .foregroundStyle(isHighlighted ? Theme.Colors.textPrimary : Theme.Colors.textSecondary)
@@ -713,6 +638,13 @@ struct FilterToolbar: View {
         case .ratingDesc: return tr("Top rated")
         case .durationDesc: return tr("Longest")
         }
+    }
+}
+
+private extension View {
+    /// A menu that looks like its label.
+    func glassMenu() -> some View {
+        menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
     }
 }
 

@@ -31,6 +31,11 @@ final class MediaFilterTests: AppTestCase {
         XCTAssertEqual(ids(MediaFilters(picture: .uhd)), ["uhd", "wide"], "wide films have fewer lines")
         XCTAssertEqual(ids(MediaFilters(picture: .hdr), hdr: ["old", "elsewhere"]), ["old"])
         XCTAssertEqual(ids(MediaFilters(decade: 2010, minimumRating: 8, picture: .uhd)), ["wide"])
+        XCTAssertEqual(
+            FilterNames.active(status: "Unwatched", genre: "Drama", media: MediaFilters(decade: 1990, minimumRating: 7, picture: .uhd)),
+            ["Unwatched", "Drama", "1990s", "★ 7 and more", "4K"], "the button names what it hides"
+        )
+        XCTAssertEqual(FilterNames.active(status: nil, genre: nil, media: MediaFilters()), [])
 
         let choices = MediaFilters.Choices(items: items)
         XCTAssertEqual(choices.decades, [2010, 1990])

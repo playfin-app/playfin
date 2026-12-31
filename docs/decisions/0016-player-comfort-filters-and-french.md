@@ -5,7 +5,8 @@ Date: 2026-12-31. Checked with the embedded mpv (0.41) and FFmpeg, small video f
 ## Second subtitles
 
 - mpv shows them at the top of the picture (`secondary-sid`). They are "selected" too in its list of tracks: only `main-selection` tells them from the first ones.
-- Subtitles made of pictures (Blu-ray, DVD) keep their own place: not offered as second ones.
+- Subtitles made of pictures (Blu-ray, DVD) keep their own place: not offered as second ones, and the menu says so.
+- A menu by language, then the exact track with its title and format: several of a language often have the same kind.
 - They go away with the first ones (Off, C key), and come back with them. The two languages are remembered for the series.
 
 ## Picture of the video
@@ -25,8 +26,9 @@ Date: 2026-12-31. Checked with the embedded mpv (0.41) and FFmpeg, small video f
 ## Clearer voices and night mode
 
 - The FFmpeg of the app has no compressor (`dynaudnorm`, `loudnorm`, `acompressor`, `dialoguenhance`) and mpv is not to be changed. What it has: volumes per channel (`pan`) and an equaliser.
-- 5.1 and more: the centre channel, where films put the voices, is kept as it is and the others are lowered. Nothing is raised: a loud voice would crackle. The volume of the player makes up for it.
-- Stereo: what both sides have in common is kept, their difference is lowered, and the frequencies of the words are brought out.
+- 5.1 and more: films put the voices in the centre channel. It is also sent to the front speakers, and the others are lowered. The first version only lowered the others: in a quiet dialogue, nothing changed. Measured with speech over music, heard in stereo: 6 dB more between them ("Clearer"), 10 dB ("Much clearer"), and the voice itself 3 to 5 dB louder. The centre alone is not raised: a shout would be distorted on real 5.1 speakers.
+- Stereo and mono: the voices are mixed with the rest. What the app has brings 1 dB at best, and the first version made the voices quieter. Nothing is changed, and the menu says why.
+- For the current video only, never saved: the next one is heard as it was mixed.
 - Films only: music is played as it was made.
 - Night mode lowers everything but the voices, the bass most of all, and asks the Dolby decoders to apply the reduction written in the sound by the studio (`ad-lavc-ac3drc`, `heavy_compr`). Other formats have nothing like it: it is less effective there.
 - The filter is made for the channels of one file: it is removed before the next one, or that one could be silent.
@@ -39,6 +41,7 @@ Date: 2026-12-31. Checked with the embedded mpv (0.41) and FFmpeg, small video f
 
 ## Filters
 
+- One button for all of them (status, genre, years, rating, picture), another for the order and the size. It names the filter in use, or counts them. Under the pointer, each button says what it is for at once (`hoverHint`): the help tags of the system take over a second, and nobody saw them.
 - Years, rating and 4K are applied on the Mac, on lists that are already complete. The server has no filter for HDR: the films are described once per session, when it is asked for.
 - If the server does not answer, the HDR filter is removed with a message: an empty grid would say that there are no such films.
 

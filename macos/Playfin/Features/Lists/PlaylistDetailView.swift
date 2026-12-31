@@ -219,7 +219,7 @@ struct PlaylistDetailView: View {
 
     private func deletePlaylist() {
         Task {
-            if let failure = await model.changeList(.playlist, { try await $0.deletePlaylist(playlistId: playlist.id) }) {
+            if let failure = await model.changeList(.playlist, deletes: true, { try await $0.deletePlaylist(playlistId: playlist.id) }) {
                 model.offlineAlertMessage = failure
                 return
             }

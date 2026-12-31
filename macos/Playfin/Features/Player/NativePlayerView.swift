@@ -209,9 +209,9 @@ struct NativePlayerView: View {
             nowPlaying.setItem(playback.movie, artworkURL: model.imageURL(playback.movie, .primary, height: 600))
             revealControls()
         }
-        // Changed here or in the settings window: heard at once, and for the next episodes.
-        .onChange(of: [model.settings.values.dialogueBoost, String(model.settings.values.nightMode)]) { _, _ in
-            controller.engine?.setSound(model.settings.values)
+        // Heard at once. The night mode stays for the next videos, not the voices.
+        .onChange(of: [controller.voices, String(model.settings.values.nightMode)]) { _, _ in
+            controller.engine?.setSound(model.settings.values, voices: controller.voices)
         }
         // Same video, another stream (quality, conversion).
         .onChange(of: playback.url) { _, _ in prepareStream() }

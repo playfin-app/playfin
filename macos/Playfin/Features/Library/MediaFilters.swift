@@ -15,9 +15,6 @@ struct MediaFilters: Hashable, Sendable {
     var picture: Picture?
 
     var isActive: Bool { self != MediaFilters() }
-    /// Number of filters in use.
-    var number: Int { [decade != nil, minimumRating != nil, picture != nil].filter { $0 }.count }
-
     static let ratings = [9, 8, 7, 6]
 
     /// `hdrIds`: films known to be in HDR (see `AppModel.hdrMovieIds`).
@@ -101,48 +98,46 @@ extension AppModel {
     }
 }
 
-/// Menu of these filters: decade, rating, picture.
-struct MediaFilterMenu: View {
+/// Submenus of these filters: decade, rating, picture.
+struct MediaFilterPickers: View {
     @Binding var filters: MediaFilters
     let choices: MediaFilters.Choices
 
     var body: some View {
-        Menu {
-            if choices.decades.count > 1 {
-                Picker("Years", selection: $filters.decade) {
-                    Text("Any year").tag(Int?.none)
-                    ForEach(choices.decades, id: \.self) { Text(Self.name(ofDecade: $0)).tag(Int?.some($0)) }
-                }
+        if choices.decades.count > 1 {
+            Picker("Years", selection: $filters.decade) {
+                Text("Any year").tag(Int?.none)
+                Divider()
+                ForEach(choices.decades, id: \.self) { Text(FilterNames.decade($0)).tag(Int?.some($0)) }
             }
-            if choices.hasRatings {
-                Picker("Rating", selection: $filters.minimumRating) {
-                    Text("Any rating").tag(Int?.none)
-                    ForEach(MediaFilters.ratings, id: \.self) { Text("★ \($0) and more").tag(Int?.some($0)) }
-                }
-            }
-            if choices.hasFilms {
-                Picker("Picture", selection: $filters.picture) {
-                    Text("Any picture").tag(MediaFilters.Picture?.none)
-                    ForEach(MediaFilters.Picture.allCases) { Text($0.label).tag(MediaFilters.Picture?.some($0)) }
-                }
-            }
-        } label: {
-            HStack(spacing: 5) {
-                Image(systemName: "slider.horizontal.3").font(.system(size: 12, weight: .medium))
-                if filters.isActive { Text("\(filters.number)").font(.system(size: 12, weight: .semibold)).monospacedDigit() }
-            }
-            .foregroundStyle(filters.isActive ? Theme.Colors.textPrimary : Theme.Colors.textSecondary)
-            .frame(minWidth: 30, minHeight: 30)
-            .padding(.horizontal, filters.isActive ? 8 : 0)
-            .background(CinemaGlassCapsule(borderOpacity: filters.isActive ? 0.4 : 0.2, shadowRadius: 0))
+            .pickerStyle(.menu)
         }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .help("More filters: years, rating, 4K and HDR")
-        .accessibilityLabel("More filters")
+        if choices.hasRatings {
+            Picker("Rating", selection: $filters.minimumRating) {
+                Text("Any rating").tag(Int?.none)
+                Divider()
+                ForEach(MediaFilters.ratings, id: \.self) { Text(FilterNames.rating($0)).tag(Int?.some($0)) }
+            }
+            .pickerStyle(.menu)
+        }
+        if choices.hasFilms {
+            Picker("Picture", selection: $filters.picture) {
+                Text("Any picture").tag(MediaFilters.Picture?.none)
+                Divider()
+                ForEach(MediaFilters.Picture.allCases) { Text($0.label).tag(MediaFilters.Picture?.some($0)) }
+            }
+            .pickerStyle(.menu)
+        }
     }
+}
 
-    static func name(ofDecade decade: Int) -> String { tr("\(String(decade))s") }
+/// Names of the filters (pure functions, tested).
+enum FilterNames {
+    static func decade(_ decade: Int) -> String { tr("\(String(decade))s") }
+    static func rating(_ rating: Int) -> String { tr("★ \(rating) and more") }
+
+    /// Those in use, in the order of the menu.
+    static func active(status: String?, genre: String?, media: MediaFilters) -> [String] {
+        [status, genre, media.decade.map(decade), media.minimumRating.map(rating), media.picture?.label].compactMap { $0 }
+    }
 }

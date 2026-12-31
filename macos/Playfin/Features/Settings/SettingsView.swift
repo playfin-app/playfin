@@ -205,11 +205,8 @@ struct PlaybackSettingsTab: View {
                 Picker("Channels", selection: $settings.values.audioChannels) {
                     Text("Automatic (5.1 / 7.1 when available)").tag("auto"); Text("Stereo").tag("stereo")
                 }
-                Picker("Voices", selection: $settings.values.dialogueBoost) {
-                    ForEach(SoundText.boosts, id: \.value) { Text($0.label).tag($0.value) }
-                }
                 Toggle("Night mode", isOn: $settings.values.nightMode)
-                Text("\(SoundText.nightMode) Both can also be changed in the player, in the audio menu.")
+                Text("\(SoundText.nightMode) Also in the audio menu of the player, which can bring out the voices of a video.")
                     .font(.caption).foregroundStyle(.secondary)
                 Toggle("Send Dolby and DTS to the amplifier (passthrough)", isOn: $settings.values.audioPassthrough)
                 Text("""

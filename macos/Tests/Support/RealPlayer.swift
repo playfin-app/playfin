@@ -16,10 +16,16 @@ enum TestVideo {
         ])
         let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: nil)
         writer.add(input)
-        let audios = (sound ? [channels] + [otherChannels].compactMap { $0 } : []).map { count in
-            (count, AVAssetWriterInput(mediaType: .audio, outputSettings: [
+        let audios = (sound ? [channels] + [otherChannels].compactMap { $0 } : []).map { count -> (Int, AVAssetWriterInput) in
+            var settings: [String: Any] = [
                 AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 44_100, AVNumberOfChannelsKey: count, AVEncoderBitRateKey: 64_000 * count
-            ]))
+            ]
+            if count == 6 {
+                var layout = AudioChannelLayout()
+                layout.mChannelLayoutTag = kAudioChannelLayoutTag_MPEG_5_1_D
+                settings[AVChannelLayoutKey] = Data(bytes: &layout, count: MemoryLayout<AudioChannelLayout>.size)
+            }
+            return (count, AVAssetWriterInput(mediaType: .audio, outputSettings: settings))
         }
         for (_, audio) in audios { writer.add(audio) }
         writer.startWriting()
@@ -41,7 +47,9 @@ enum TestVideo {
     }
 
     private static func silence(seconds: Int, channels: Int) throws -> CMSampleBuffer {
-        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: AVAudioChannelCount(channels)))
+        let format = try XCTUnwrap(channels == 6
+            ? AVAudioChannelLayout(layoutTag: kAudioChannelLayoutTag_MPEG_5_1_D).map { AVAudioFormat(standardFormatWithSampleRate: 44_100, channelLayout: $0) }
+            : AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: AVAudioChannelCount(channels)))
         let pcm = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(seconds * 44_100)))
         pcm.frameLength = pcm.frameCapacity
         var sample: CMSampleBuffer?

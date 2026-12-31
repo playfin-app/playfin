@@ -250,9 +250,12 @@ final class ScreenshotTests: XCTestCase {
         guard let dir = outputDirectory else { throw XCTSkip("RENDER_SCREENSHOTS not set") }
         let model = AppModel()
         let controller = PlayerController()
-        let subtitles = [("fre", true, false), ("eng", false, true), ("ger", false, false)].enumerated().map { index, track in
+        let subtitles = [("fre", true, false), ("eng", false, true), ("eng", false, false), ("ger", false, false)].enumerated().map { index, track in
             TrackItem(id: index + 1, type: "sub", title: "", language: track.0, isSelected: track.1, codec: "subrip", isSecond: track.2)
         }
+        let stereo = PlayerController()
+        stereo.audioChannelCount = 2
+        controller.voices = "strong"
         controller.update(
             position: 600, duration: 5400, isPaused: false, volume: 80, isMuted: false, speed: 1,
             audioTracks: [TrackItem(id: 1, type: "audio", title: "", language: "eng", isSelected: true, codec: "eac3", channels: 6)],
@@ -264,7 +267,8 @@ final class ScreenshotTests: XCTestCase {
             HStack(alignment: .top, spacing: 20) {
                 VStack(spacing: 0) {
                     TrackPopover(kind: .audio, groups: controller.audioGroups, isActive: true, onSelect: { _ in }, onDisable: nil)
-                    SoundOptions(settings: model.settings)
+                    SoundOptions(settings: model.settings, controller: controller)
+                    SoundOptions(settings: model.settings, controller: stereo)
                 }.background(Color(white: 0.16))
                 VStack(spacing: 0) {
                     TrackPopover(kind: .subtitles, groups: controller.subtitleGroups, isActive: true, onSelect: { _ in }, onDisable: {}, onSettings: {})
@@ -823,6 +827,22 @@ final class ScreenshotTests: XCTestCase {
         let filterStack = VStack(spacing: 12) {
             FilterToolbar(
                 title: "Films",
+                totalCount: 128,
+                filteredCount: 128,
+                sortOption: .constant(.titleAsc),
+                watchFilter: .constant(.all),
+                selectedGenre: .constant(nil),
+                genres: [("Drama", 12), ("Sci-Fi", 8)],
+                media: .constant(MediaFilters()),
+                mediaChoices: MediaFilters.Choices(items: movies),
+                shown: movies,
+                hasActiveFilters: false,
+                onResetFilters: {},
+                search: .constant(""),
+                searchPrompt: "Filter…"
+            )
+            FilterToolbar(
+                title: "Films",
                 filterProfile: .video,
                 totalCount: 128,
                 filteredCount: 42,
@@ -867,8 +887,9 @@ final class ScreenshotTests: XCTestCase {
                 searchPrompt: "Filter…"
             )
         }
+        .overlay(alignment: .bottomTrailing) { HoverHintLabel(text: "Surprise me: a title at random among these").padding(20) }
         .background(Theme.Colors.background)
-        try render(filterStack, size: CGSize(width: 820, height: 340), name: "check-filterbars-expanded", to: dir, scheme: .dark)
+        try render(filterStack, size: CGSize(width: 820, height: 440), name: "check-filterbars-expanded", to: dir, scheme: .dark)
 
         // Single-file audiobook embedded chapters list render.
         var m4bBook = movies[0]

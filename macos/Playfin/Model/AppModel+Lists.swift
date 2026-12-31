@@ -78,8 +78,8 @@ extension AppModel {
 
     // MARK: Changes
 
-    /// Applies a change on the server. Returns the message to show if it failed.
-    func changeList(_ kind: ListKind, _ change: @MainActor (JellyfinClient) async throws -> Void) async -> String? {
+    /// Applies a change on the server. Returns the message to show if it failed. `deletes`: the list itself goes away.
+    func changeList(_ kind: ListKind, deletes: Bool = false, _ change: @MainActor (JellyfinClient) async throws -> Void) async -> String? {
         guard let client, !isServerUnreachable else { return tr("Changing a list requires a connection to the Jellyfin server.") }
         do {
             try await change(client)
@@ -92,7 +92,7 @@ extension AppModel {
             return Self.listMessage(for: error, kind: kind)
         }
         guard self.client === client else { return nil }
-        await refreshLists(kind)
+        await refreshLists(kind, deleted: deletes)
         return nil
     }
 
@@ -123,14 +123,20 @@ extension AppModel {
         }
     }
 
-    /// The first playlist makes its library appear on the server, and the library shown may list what has just changed.
-    private func refreshLists(_ kind: ListKind) async {
+    /// The first playlist makes its library appear on the server, and the last one takes it away. The library shown may
+    /// also list what has just changed.
+    private func refreshLists(_ kind: ListKind, deleted: Bool) async {
         listsRevision &+= 1
         guard let client else { return }
-        if !libraries.contains(where: { $0.collectionType?.lowercased() == kind.libraryType }) {
+        let isOfKind = { (view: UserView) in view.collectionType?.lowercased() == kind.libraryType }
+        if deleted || !libraries.contains(where: isOfKind) {
             guard let fresh = try? await client.userViews(), self.client === client else { return }
             libraries = fresh
+            // The rows of the home page may still show it.
+            if deleted { Task { await loadLatestByLibrary(client) } }
         }
+        // Its library was open under the page of the list: it no longer exists.
+        if case .library(let id) = selectedSection, !libraries.contains(where: { $0.id == id }) { showSection(.home) }
         guard let shown = loadedLibraryId,
               libraries.first(where: { $0.id == shown })?.collectionType?.lowercased() == kind.libraryType else { return }
         await loadLibraryItems(libraryId: shown, reset: true, sortBy: librarySort.sortBy, sortOrder: librarySort.sortOrder, force: true)

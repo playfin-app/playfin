@@ -269,7 +269,7 @@ struct PlayerControlsOverlay: View {
                     VStack(spacing: 0) {
                         TrackPopover(kind: .audio, groups: controller.audioGroups, isActive: true,
                                      onSelect: { controller.selectAudio(id: $0) }, onDisable: nil)
-                        if let model { SoundOptions(settings: model.settings) }
+                        if let model { SoundOptions(settings: model.settings, controller: controller) }
                     }
                 }
                 PlayerDockPopoverButton(
@@ -1216,60 +1216,109 @@ struct OptionsPopover: View {
     }
 }
 
-/// Under the audio tracks: voices and night mode, applied at once and kept for the following videos.
+/// Under the audio tracks: the voices of this video, and the night mode, kept for the next ones.
 struct SoundOptions: View {
     @Bindable var settings: SettingsModel
+    @Bindable var controller: PlayerController
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Divider().overlay(Theme.Colors.hairline)
             Text("Voices").font(.headline).foregroundStyle(.white)
-            PopoverSegmentedBar(
-                options: SoundText.boosts, selection: settings.values.dialogueBoost, onSelect: { settings.values.dialogueBoost = $0 }
-            )
+            if controller.hasVoiceChannel {
+                PopoverSegmentedBar(options: SoundText.voices, selection: controller.voices, onSelect: { controller.voices = $0 })
+                note(tr("Louder voices, quieter music and effects. For this video only."))
+            } else {
+                note(tr("This track is in stereo: its voices are mixed with the rest and cannot be brought out. It takes a 5.1 or 7.1 track."))
+            }
             Toggle(isOn: $settings.values.nightMode) {
                 Text("Night mode").font(.headline).foregroundStyle(.white)
-                Text(SoundText.nightMode).font(.caption).foregroundStyle(.white.opacity(0.62)).fixedSize(horizontal: false, vertical: true)
+                note(SoundText.nightMode)
             }
             .toggleStyle(.switch)
             .controlSize(.small)
+            .padding(.top, 4)
         }
         .padding(.horizontal, 18)
         .padding(.bottom, 16)
         .frame(width: 300)
     }
+
+    private func note(_ text: String) -> some View {
+        Text(text).font(.caption).foregroundStyle(.white.opacity(0.62)).fixedSize(horizontal: false, vertical: true)
+    }
 }
 
-/// Texts of the sound settings, the same in the player and in the settings window.
+/// Texts of the sound settings.
 enum SoundText {
-    static let boosts: [(label: String, value: String)] = [(tr("As mixed"), "off"), (tr("Clearer"), "light"), (tr("Much clearer"), "strong")]
+    static let voices: [(label: String, value: String)] = [(tr("As mixed"), "off"), (tr("Clearer"), "light"), (tr("Much clearer"), "strong")]
     static let nightMode = tr("Loud scenes and bass quieter. Works best with Dolby Digital sound.")
 }
 
-/// Under the subtitles: other ones to show at the same time, at the top of the picture.
+/// Under the subtitles: other ones to show at the same time, at the top of the picture. By language, then the exact track.
 struct SecondSubtitlesPicker: View {
     let controller: PlayerController
 
     var body: some View {
-        let choices = controller.secondSubtitleChoices
-        if controller.selectedSubtitleId != nil, !choices.isEmpty {
+        let groups = controller.secondSubtitleGroups
+        if controller.selectedSubtitleId != nil, !groups.isEmpty || controller.hasPictureSubtitles {
             VStack(alignment: .leading, spacing: 8) {
                 Divider().overlay(Theme.Colors.hairline)
-                Picker(selection: Binding(
-                    get: { controller.selectedSecondSubtitleId }, set: { controller.selectSecondSubtitle(id: $0) }
-                )) {
-                    Text("None").tag(Int?.none)
-                    ForEach(choices, id: \.id) { Text($0.title).tag(Int?.some($0.id)) }
-                } label: {
-                    Text("Second subtitles").foregroundStyle(.white)
-                }
-                .pickerStyle(.menu)
-                Text("Shown at the top of the picture.").font(.caption).foregroundStyle(.white.opacity(0.62))
+                Text("Second subtitles").font(.headline).foregroundStyle(.white)
+                if !groups.isEmpty { menu(groups) }
+                Text(controller.hasPictureSubtitles
+                    ? "Shown at the top of the picture. Those made of pictures (PGS, DVD) cannot be second." : "Shown at the top of the picture.")
+                    .font(.caption).foregroundStyle(.white.opacity(0.62)).fixedSize(horizontal: false, vertical: true)
             }
             .padding(.horizontal, 18)
             .padding(.bottom, 14)
             .frame(width: 300)
         }
+    }
+
+    private func menu(_ groups: [LanguageGroup]) -> some View {
+        Menu {
+            choice(tr("None"), id: nil)
+            Divider()
+            ForEach(groups) { group in
+                if group.choices.count == 1, let only = group.choices.first {
+                    choice(group.name, id: only.id)
+                } else {
+                    Menu(group.name) {
+                        ForEach(SecondSubtitleText.titles(of: group), id: \.id) { choice($0.title, id: $0.id) }
+                    }
+                }
+            }
+        } label: {
+            Text(SecondSubtitleText.current(controller.selectedSecondSubtitleId, in: groups)).lineLimit(1)
+        }
+        .accessibilityLabel("Second subtitles")
+    }
+
+    /// In a menu, a toggle is a line with a tick.
+    private func choice(_ title: String, id: Int?) -> some View {
+        Toggle(title, isOn: Binding(
+            get: { controller.selectedSecondSubtitleId == id }, set: { _ in controller.selectSecondSubtitle(id: id) }
+        ))
+    }
+}
+
+/// Names of the second subtitles (pure functions, tested).
+enum SecondSubtitleText {
+    /// Kind, title and format: several tracks of a language often have the same kind. Still the same, they are numbered.
+    static func titles(of group: LanguageGroup) -> [(id: Int, title: String)] {
+        let names = group.choices.map { $0.detail.isEmpty ? $0.label : "\($0.label) · \($0.detail)" }
+        return group.choices.enumerated().map { index, choice in
+            let name = names[index]
+            guard names.filter({ $0 == name }).count > 1 else { return (choice.id, name) }
+            return (choice.id, "\(name) (\(names[...index].filter { $0 == name }.count))")
+        }
+    }
+
+    static func current(_ id: Int?, in groups: [LanguageGroup]) -> String {
+        guard let id, let group = groups.first(where: { $0.choices.contains { $0.id == id } }) else { return tr("None") }
+        guard group.choices.count > 1, let title = titles(of: group).first(where: { $0.id == id })?.title else { return group.name }
+        return "\(group.name) · \(title)"
     }
 }
 

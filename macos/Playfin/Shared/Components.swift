@@ -33,6 +33,58 @@ struct PressableButtonStyle: ButtonStyle {
     }
 }
 
+extension View {
+    /// Says what a button is for, just under it, as soon as the pointer rests on it.
+    func hoverHint(_ text: String) -> some View { modifier(HoverHint(text: text)) }
+}
+
+/// The help tags of the system take over a second to come, and icons alone were not understood.
+struct HoverHint: ViewModifier {
+    let text: String
+    @State var isShown = false
+    @State private var waiting: Task<Void, Never>?
+
+    func body(content: Content) -> some View {
+        content
+            .onHover { isInside in
+                waiting?.cancel()
+                guard isInside else {
+                    isShown = false
+                    return
+                }
+                waiting = Task {
+                    try? await Task.sleep(for: .milliseconds(250))
+                    if !Task.isCancelled { isShown = true }
+                }
+            }
+            .onDisappear { waiting?.cancel() }
+            // Towards the left: these buttons are at the right of the window.
+            .overlay(alignment: .bottomTrailing) {
+                if isShown { HoverHintLabel(text: text).offset(y: 34).transition(.opacity) }
+            }
+            .animation(Theme.Motion.hover, value: isShown)
+            .accessibilityHint(text)
+    }
+}
+
+struct HoverHintLabel: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(.white)
+            .fixedSize()
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(RoundedRectangle(cornerRadius: 7).fill(Color(white: 0.16)))
+            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(.white.opacity(0.16), lineWidth: 0.7))
+            .shadow(color: .black.opacity(0.35), radius: 8, y: 3)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
 /// Luminous top-lit Liquid Glass capsule surface used across navigation pills, filter pills and floating controls.
 struct CinemaGlassCapsule: View {
     @Environment(\.colorScheme) private var colorScheme

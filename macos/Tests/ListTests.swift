@@ -156,6 +156,33 @@ final class ListTests: AppTestCase {
     }
 
     @MainActor
+    func testTheLastPlaylistTakesItsLibraryAway() async throws {
+        let left = OSAllocatedUnfairLock(initialState: 2)
+        let films = #"{"Id":"lib-movies","Name":"Films","CollectionType":"movies"}"#
+        let (model, _, stop) = try await makeModel { line in
+            if line.hasPrefix("GET"), line.contains("ids=p") { return (200, #"{"Items":[{"Id":"p1","Name":"x","Type":"Playlist"}]}"#) }
+            if line.hasPrefix("DELETE /Items/") {
+                left.withLock { $0 -= 1 }
+                return (204, "")
+            }
+            guard line.contains("/UserViews") else { return nil }
+            let playlists = left.withLock { $0 } > 0 ? #",{"Id":"lp","Name":"Playlists","CollectionType":"playlists"}"# : ""
+            return (200, #"{"Items":[\#(films)\#(playlists)]}"#)
+        }
+        defer { stop() }
+        await model.loadLibraries()
+        model.showSection(.library("lp"))
+        let first = await model.changeList(.playlist, deletes: true) { try await $0.deletePlaylist(playlistId: "p1") }
+        XCTAssertNil(first)
+        XCTAssertTrue(model.libraries.contains { $0.id == "lp" }, "there is still one")
+        XCTAssertEqual(model.selectedSection, .library("lp"))
+        let last = await model.changeList(.playlist, deletes: true) { try await $0.deletePlaylist(playlistId: "p2") }
+        XCTAssertNil(last)
+        XCTAssertEqual(model.libraries.map(\.id), ["lib-movies"])
+        XCTAssertEqual(model.selectedSection, .home, "its page no longer exists")
+    }
+
+    @MainActor
     func testOfflineNothingIsChanged() async throws {
         let (model, requests, stop) = try await makeModel()
         defer { stop() }

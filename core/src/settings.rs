@@ -41,8 +41,6 @@ pub struct AppSettings {
     pub audio_channels: String,
     /// Dolby Digital, Dolby Digital Plus and DTS sent as they are to an amplifier (HDMI / optical), which decodes them.
     pub audio_passthrough: bool,
-    /// Voices louder than the rest: "off", "light" or "strong".
-    pub dialogue_boost: String,
     /// Loud scenes quieter, bass lowered: to watch at night.
     pub night_mode: bool,
     /// Songs brought to the same volume, measured by the server.
@@ -104,7 +102,6 @@ impl Default for AppSettings {
             hdr_mode: "auto".into(),
             audio_channels: "auto".into(),
             audio_passthrough: false,
-            dialogue_boost: "off".into(),
             night_mode: false,
             same_volume: false,
             music_repeat: "off".into(),
@@ -157,11 +154,6 @@ fn language_code(value: &str) -> String {
 }
 
 impl AppSettings {
-    /// The sound is changed on the way: it can no longer be sent as it is to an amplifier.
-    fn changes_the_sound(&self) -> bool {
-        self.dialogue_boost != "off" || self.night_mode
-    }
-
     /// Brings every value back into an acceptable range (a hand-edited file must not break anything).
     pub fn sanitized(mut self) -> Self {
         self.skip_back_seconds = self.skip_back_seconds.clamp(1, 120);
@@ -184,7 +176,6 @@ impl AppSettings {
         self.subtitle_language = language_code(&self.subtitle_language);
         self.hdr_mode = one_of(&self.hdr_mode, &["auto", "off"], "auto");
         self.audio_channels = one_of(&self.audio_channels, &["auto", "stereo"], "auto");
-        self.dialogue_boost = one_of(&self.dialogue_boost, &["off", "light", "strong"], "off");
         self.ask_still_watching_after = self.ask_still_watching_after.min(20);
         self.music_repeat = one_of(&self.music_repeat, &["off", "all", "one"], "off");
         self.download_next_episodes = self.download_next_episodes.min(10);
@@ -340,10 +331,12 @@ fn add_night_mode(s: &AppSettings, add: &mut impl FnMut(&str, String)) {
     );
 }
 
-/// mpv options to set again when the sound settings change during a playback.
+/// mpv options to set again when the sound changes during a playback. `voices`: see `audio_filter`.
 #[uniffi::export]
-pub fn sound_options(settings: AppSettings) -> Vec<MpvOption> {
+pub fn sound_options(mut settings: AppSettings, voices: String) -> Vec<MpvOption> {
     const NAMES: [&str; 3] = ["ad-lavc-ac3drc", "ad-lavc-o", "audio-spdif"];
+    // The sound is changed on the way: it can no longer be sent as it is to an amplifier.
+    settings.audio_passthrough &= Voices::named(&voices).is_none();
     let options = mpv_options(settings, Vec::new());
     NAMES
         .iter()
@@ -376,59 +369,76 @@ const LAYOUTS_WITH_A_CENTRE: &[(&str, usize)] = &[
     ("7.1(wide-side)", 8),
 ];
 
-/// Filter for clearer voices and for the night, as mpv's `af` option (empty: none). `channels`: layout of the sound as
-/// mpv names it ("stereo", "5.1(side)").
-///
-/// The FFmpeg of the app has no compressor: only volumes per channel and an equaliser.
-#[uniffi::export]
-pub fn audio_filter(settings: AppSettings, channels: String) -> String {
-    let s = settings.sanitized();
-    if !s.changes_the_sound() || channels.is_empty() {
-        return String::new();
-    }
-    // Volume of what is not the voices, and boost of the frequencies that make words clear (dB). The voices are never
-    // raised: a loud film would be distorted.
-    let (rest, clarity) = match s.dialogue_boost.as_str() {
-        "strong" => (0.4, 5.0),
-        "light" => (0.65, 2.5),
-        _ => (1.0, 0.0),
-    };
-    let mut filters: Vec<String> = Vec::new();
-    if let Some((layout, count)) = LAYOUTS_WITH_A_CENTRE.iter().find(|(l, _)| *l == channels) {
-        let has_bass = layout.contains(".1");
-        // At night, everything but the voices is lowered, the bass most of all: it goes through the walls.
-        let (night, night_bass) = if s.night_mode {
-            (0.75, 0.3)
-        } else {
-            (1.0, 1.0)
+/// How the voices are brought out. Measured on speech over music, heard in stereo: 6 dB more between them for "light",
+/// 10 dB for "strong", without going over the loudest scenes of the film as it was mixed.
+struct Voices {
+    /// Volume of the other channels, and of the bass.
+    rest: f64,
+    bass: f64,
+    /// Voices also played by the front speakers. Louder in the centre alone, a shout would be distorted.
+    sides: f64,
+    /// Boost of the frequencies that make words clear (dB).
+    clarity: f64,
+}
+
+impl Voices {
+    fn named(name: &str) -> Option<Self> {
+        let (rest, bass, sides, clarity) = match name {
+            "light" => (0.6, 0.5, 0.25, 2.0),
+            "strong" => (0.35, 0.25, 0.45, 3.0),
+            _ => return None,
         };
-        let parts: Vec<String> = (0..*count)
-            .map(|c| {
-                let volume = match c {
-                    2 => 1.0,
-                    3 if has_bass => rest * night_bass,
-                    _ => rest * night,
-                };
-                format!("c{c}={volume:.2}*c{c}")
-            })
-            .collect();
-        filters.push(format!("pan={layout}|{}", parts.join("|")));
-    } else {
-        // Stereo: the voices are what both sides have in common. The difference between them is lowered.
-        if channels == "stereo" && rest < 1.0 {
-            let (same, other) = ((1.0 + rest) / 2.0, (1.0 - rest) / 2.0);
-            filters.push(format!(
-                "pan=stereo|c0={same:.3}*c0+{other:.3}*c1|c1={same:.3}*c1+{other:.3}*c0"
-            ));
+        Some(Self {
+            rest,
+            bass,
+            sides,
+            clarity,
+        })
+    }
+}
+
+/// Filter for clearer voices and for the night, as mpv's `af` option (empty: none). `voices`: "off", "light" or "strong",
+/// for the current video only. `channels`: layout of the sound as mpv names it ("stereo", "5.1(side)").
+///
+/// The FFmpeg of the app has no compressor: only volumes per channel and an equaliser. Without a centre channel, the
+/// voices are mixed with the rest: nothing there can bring them out (1 dB at best), and nothing is changed.
+#[uniffi::export]
+pub fn audio_filter(settings: AppSettings, voices: String, channels: String) -> String {
+    let mut filters: Vec<String> = Vec::new();
+    let night = settings.night_mode;
+    if let Some((layout, count)) = LAYOUTS_WITH_A_CENTRE.iter().find(|(l, _)| *l == channels) {
+        let voices = Voices::named(&voices);
+        if voices.is_some() || night {
+            let has_bass = layout.contains(".1");
+            let v = voices.unwrap_or(Voices {
+                rest: 1.0,
+                bass: 1.0,
+                sides: 0.0,
+                clarity: 0.0,
+            });
+            // At night, everything but the voices is lowered, the bass most of all: it goes through the walls.
+            let (rest, bass) = if night {
+                (v.rest * 0.75, v.bass * 0.3)
+            } else {
+                (v.rest, v.bass)
+            };
+            let parts: Vec<String> = (0..*count)
+                .map(|c| match c {
+                    0 | 1 if v.sides > 0.0 => {
+                        format!("c{c}={rest:.2}*c{c}+{:.2}*c2", v.sides)
+                    }
+                    2 => "c2=1.00*c2".into(),
+                    3 if has_bass => format!("c3={bass:.2}*c3"),
+                    _ => format!("c{c}={rest:.2}*c{c}"),
+                })
+                .collect();
+            filters.push(format!("pan={layout}|{}", parts.join("|")));
+            if v.clarity > 0.0 {
+                filters.push(format!("equalizer=f=2600:t=o:w=2:g={:.1}", v.clarity));
+            }
         }
-        if clarity > 0.0 {
-            // Lowered as much as the boost can raise it: no distortion.
-            filters.push(format!("volume=-{clarity:.1}dB"));
-            filters.push(format!("equalizer=f=2600:t=o:w=1.6:g={clarity:.1}"));
-        }
-        if s.night_mode {
-            filters.push("equalizer=f=60:t=o:w=2:g=-9".into());
-        }
+    } else if night && !channels.is_empty() {
+        filters.push("equalizer=f=60:t=o:w=2:g=-9".into());
     }
     if filters.is_empty() {
         return String::new();
@@ -527,7 +537,7 @@ pub fn mpv_options(settings: AppSettings, system_languages: Vec<String>) -> Vec<
         .into(),
     );
     add_night_mode(&s, &mut add);
-    if s.audio_passthrough && !s.changes_the_sound() {
+    if s.audio_passthrough && !s.night_mode {
         // Only the formats an amplifier receives over HDMI / optical: TrueHD (and its Atmos) cannot be passed
         // through on macOS, it is decoded (its 7.1 base) like the others.
         add("audio-spdif", "ac3,eac3,dts".into());
@@ -819,9 +829,8 @@ mod tests {
         assert_eq!(settings_cache_memory_mib(AppSettings::default()), 200);
     }
 
-    fn sound(boost: &str, night: bool) -> AppSettings {
+    fn sound(night: bool) -> AppSettings {
         AppSettings {
-            dialogue_boost: boost.into(),
             night_mode: night,
             audio_passthrough: true,
             ..Default::default()
@@ -829,60 +838,64 @@ mod tests {
     }
 
     #[test]
-    fn voices_stand_out_without_being_raised() {
-        let filter =
-            |boost, night, channels: &str| audio_filter(sound(boost, night), channels.into());
+    fn voices_stand_out_where_there_is_a_centre_channel() {
+        let filter = |voices: &str, night, channels: &str| {
+            audio_filter(sound(night), voices.into(), channels.into())
+        };
         assert_eq!(filter("off", false, "5.1"), "", "nothing asked");
+        assert_eq!(filter("loud", false, "5.1"), "", "not a choice");
         assert_eq!(filter("strong", false, ""), "", "not known yet");
         assert_eq!(
             filter("strong", false, "5.1(side)"),
-            "lavfi=[pan=5.1(side)|c0=0.40*c0|c1=0.40*c1|c2=1.00*c2|c3=0.40*c3|c4=0.40*c4|c5=0.40*c5]"
+            "lavfi=[pan=5.1(side)|c0=0.35*c0+0.45*c2|c1=0.35*c1+0.45*c2|c2=1.00*c2|c3=0.25*c3|c4=0.35*c4|c5=0.35*c5,\
+             equalizer=f=2600:t=o:w=2:g=3.0]"
         );
+        assert!(filter("light", false, "7.1").contains("c7=0.60*c7"));
         let night = filter("off", true, "5.1");
-        assert!(night.contains("c2=1.00*c2|c3=0.30*c3"), "{night}");
+        assert!(
+            night.contains("c0=0.75*c0|") && night.contains("c2=1.00*c2|c3=0.30*c3"),
+            "{night}"
+        );
         assert!(
             filter("off", true, "5.0").contains("c3=0.75*c3"),
             "no bass channel in 5.0"
         );
-        // "quad" has no centre: its third channel is behind.
-        assert!(!filter("strong", false, "quad").contains("pan"));
-        let stereo = filter("light", false, "stereo");
-        assert!(stereo.contains("c0=0.825*c0+0.175*c1"), "{stereo}");
-        assert!(
-            stereo.contains("volume=-2.5dB") && stereo.contains("g=2.5"),
-            "{stereo}"
-        );
-        assert!(filter("strong", false, "mono").contains("equalizer"));
+        // Without a centre channel ("quad" has none: its third one is behind), nothing pretends to work.
+        for channels in ["mono", "stereo", "quad"] {
+            assert_eq!(filter("strong", false, channels), "");
+        }
         assert!(filter("off", true, "stereo").contains("g=-9"));
+    }
+
+    /// Chosen for one video and saved by a former version, it would come back with every video.
+    #[test]
+    fn voices_saved_by_a_former_version_are_forgotten() {
+        let old: AppSettings =
+            serde_json::from_str(r#"{"dialogue_boost":"strong","player_volume":70}"#).unwrap();
+        assert_eq!(old.player_volume, 70);
+        assert!(!serde_json::to_string(&old).unwrap().contains("dialogue"));
     }
 
     #[test]
     fn a_changed_sound_is_not_sent_as_it_is_to_the_amplifier() {
-        let value = |s: AppSettings, name: &str| {
-            sound_options(s)
+        let value = |night, voices: &str, name: &str| {
+            sound_options(sound(night), voices.into())
                 .into_iter()
                 .find(|o| o.name == name)
                 .map(|o| o.value)
         };
         assert_eq!(
-            value(sound("off", false), "audio-spdif").as_deref(),
+            value(false, "off", "audio-spdif").as_deref(),
             Some("ac3,eac3,dts")
         );
+        assert_eq!(value(false, "light", "audio-spdif").as_deref(), Some(""));
+        assert_eq!(value(true, "off", "ad-lavc-ac3drc").as_deref(), Some("1"));
         assert_eq!(
-            value(sound("light", false), "audio-spdif").as_deref(),
-            Some("")
-        );
-        assert_eq!(
-            value(sound("off", true), "ad-lavc-ac3drc").as_deref(),
-            Some("1")
-        );
-        assert_eq!(
-            value(sound("off", false), "ad-lavc-o").as_deref(),
+            value(false, "off", "ad-lavc-o").as_deref(),
             Some(""),
             "back to normal during the playback"
         );
         let odd = AppSettings {
-            dialogue_boost: "loud".into(),
             ask_still_watching_after: 500,
             music_repeat: "twice".into(),
             download_next_episodes: 99,
@@ -893,10 +906,7 @@ mod tests {
             (odd.music_repeat.as_str(), odd.download_next_episodes),
             ("off", 10)
         );
-        assert_eq!(
-            (odd.dialogue_boost.as_str(), odd.ask_still_watching_after),
-            ("off", 20)
-        );
+        assert_eq!(odd.ask_still_watching_after, 20);
     }
 
     #[test]

@@ -43,12 +43,12 @@
     "%@ / %@" : {
       "shouldTranslate" : false
     },
-    "%@ Both can also be changed in the player, in the audio menu." : {
+    "%@ Also in the audio menu of the player, which can bring out the voices of a video." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ Les deux se règlent aussi dans le lecteur, dans le menu audio."
+            "value" : "%@ Aussi dans le menu audio du lecteur, qui peut faire ressortir les voix d’une vidéo."
           }
         }
       }
@@ -1457,6 +1457,36 @@
         }
       }
     },
+    "Choose what is shown: genre" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisir ce qui est affiché : genre"
+          }
+        }
+      }
+    },
+    "Choose what is shown: status, genre" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisir ce qui est affiché : statut, genre"
+          }
+        }
+      }
+    },
+    "Choose what is shown: unwatched, genre, years, rating, 4K…" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisir ce qui est affiché : non vus, genre, années, note, 4K…"
+          }
+        }
+      }
+    },
     "Choose…" : {
       "localizations" : {
         "fr" : {
@@ -2423,12 +2453,22 @@
         }
       }
     },
-    "Filter this library" : {
+    "Filters" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Filtrer cette bibliothèque"
+            "value" : "Filtres"
+          }
+        }
+      }
+    },
+    "Filters (%lld)" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Filtres (%lld)"
           }
         }
       }
@@ -3141,6 +3181,16 @@
         }
       }
     },
+    "Louder voices, quieter music and effects. For this video only." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voix plus fortes, musique et effets plus faibles. Pour cette vidéo seulement."
+          }
+        }
+      }
+    },
     "Low" : {
       "localizations" : {
         "fr" : {
@@ -3367,26 +3417,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Plus de cache = moins de coupures avec une connexion lente, mais plus de mémoire utilisée. S’applique à la prochaine lecture."
-          }
-        }
-      }
-    },
-    "More filters" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Plus de filtres"
-          }
-        }
-      }
-    },
-    "More filters: years, rating, 4K and HDR" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Plus de filtres : années, note, 4K et HDR"
           }
         }
       }
@@ -4355,6 +4385,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ou écris l’adresse de ton serveur"
+          }
+        }
+      }
+    },
+    "Order of the titles, and size of the covers" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ordre des titres et taille des pochettes"
+          }
+        }
+      }
+    },
+    "Order of the titles, and size of the posters" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ordre des titres et taille des affiches"
           }
         }
       }
@@ -5552,6 +5602,16 @@
         }
       }
     },
+    "Search in this library" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chercher dans cette bibliothèque"
+          }
+        }
+      }
+    },
     "Search your library…" : {
       "localizations" : {
         "fr" : {
@@ -5794,6 +5854,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Affichés en haut de l’image."
+          }
+        }
+      }
+    },
+    "Shown at the top of the picture. Those made of pictures (PGS, DVD) cannot be second." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Affichés en haut de l’image. Ceux faits d’images (PGS, DVD) ne peuvent pas être en deuxième."
           }
         }
       }
@@ -6138,6 +6208,16 @@
         }
       }
     },
+    "Sort by" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trier par"
+          }
+        }
+      }
+    },
     "Sound" : {
       "localizations" : {
         "fr" : {
@@ -6244,16 +6324,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Commence après deux minutes d’un épisode. Pas avec le partage de connexion d’un téléphone, ni avec moins de 10 Go libres sur le disque."
-          }
-        }
-      }
-    },
-    "Status" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Statut"
           }
         }
       }
@@ -6394,16 +6464,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sous-titres à télécharger"
-          }
-        }
-      }
-    },
-    "Surprise me" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Surprends-moi"
           }
         }
       }
@@ -7164,6 +7224,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ce titre n’a pas pu être ouvert."
+          }
+        }
+      }
+    },
+    "This track is in stereo: its voices are mixed with the rest and cannot be brought out. It takes a 5.1 or 7.1 track." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette piste est en stéréo : ses voix sont mélangées au reste et ne peuvent pas ressortir. Il faut une piste 5.1 ou 7.1."
           }
         }
       }

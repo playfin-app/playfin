@@ -64,7 +64,7 @@ protocol PlayerEngine: AnyObject {
     /// Plays the item from there, even once it is over. Nil: from where it is, or from the beginning once it is over.
     func replay(from seconds: Double?)
     /// Clearer voices and night mode, applied at once.
-    func setSound(_ settings: AppSettings)
+    func setSound(_ settings: AppSettings, voices: String)
     /// Picture on screen, at the size of the video.
     func captureFrame(withSubtitles: Bool) async -> CapturedFrame?
     /// Window that shows the player (the player keys must only act in this one).
@@ -82,7 +82,7 @@ extension PlayerEngine {
         if let seconds { seek(absolute: seconds) }
         play()
     }
-    func setSound(_ settings: AppSettings) {}
+    func setSound(_ settings: AppSettings, voices: String) {}
     func captureFrame(withSubtitles: Bool) async -> CapturedFrame? { nil }
 }
 
@@ -140,6 +140,15 @@ final class PlayerController {
     var audioSampleRate: Int = 0
     var audioChannelCount: Int = 0
     var audioChannels: String = ""
+    /// Voices brought out: "off", "light" or "strong". For this video only.
+    var voices = "off"
+
+    /// Films put the voices in the centre channel. In stereo they are mixed with the rest, and nothing brings them out.
+    /// True as long as the channels are not known.
+    var hasVoiceChannel: Bool {
+        let channels = audioTracks.first(where: \.isSelected)?.channels ?? audioChannelCount
+        return channels == 0 || channels > 2
+    }
     var audioFormat: String = ""
     var audioBitrate: Double = 0
     var audioOutput: String = ""
@@ -176,13 +185,13 @@ final class PlayerController {
         TrackGrouping.groups(subtitleTracks, preferred: preferredSubtitleLanguages)
     }
 
-    /// Subtitles that can be shown with the current ones.
-    var secondSubtitleChoices: [(id: Int, title: String)] {
-        let tracks = subtitleTracks.filter { $0.canBeSecond && $0.id != selectedSubtitleId }
-        return TrackGrouping.groups(tracks, preferred: preferredSubtitleLanguages).flatMap { group in
-            group.choices.map { ($0.id, group.choices.count > 1 ? "\(group.name) · \($0.label)" : group.name) }
-        }
+    /// Subtitles that can be shown with the current ones, by language.
+    var secondSubtitleGroups: [LanguageGroup] {
+        TrackGrouping.groups(subtitleTracks.filter { $0.canBeSecond && $0.id != selectedSubtitleId }, preferred: preferredSubtitleLanguages)
     }
+
+    /// Others are only pictures, with a fixed place: the menu says why they are missing.
+    var hasPictureSubtitles: Bool { subtitleTracks.contains { !$0.canBeSecond && $0.id != selectedSubtitleId } }
 
     var currentAudioTitle: String {
         TrackGrouping.activeSummary(audioGroups) ?? tr("Default track")
@@ -742,6 +751,7 @@ final class PlayerController {
         audioSampleRate = 0
         audioChannelCount = 0
         audioChannels = ""
+        voices = "off"
         audioFormat = ""
         audioBitrate = 0
         audioOutput = ""

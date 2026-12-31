@@ -36,6 +36,7 @@ Date: 2026-12-30. Checked against the source of Jellyfin 12.4 and its API descri
 - Changes leave one at a time, then the list is read again from the server. An answer asked for before a change is ignored, and nothing is sent after a refused change: the order on screen was no longer the server's.
 - A title can be twice in a playlist: the place clicked decides where it starts, not the title.
 - A deleted playlist closes its own page, not the one in front.
+- The server hides the "Playlists" library when it is empty: the libraries are read again after a deletion, as after the first playlist.
 - Picture of a playlist: the server puts the covers together only once, with the first title added (four times the same), and never again. The app makes it itself from the first four different covers.
 - Photo chosen by the user: the server only lets administrators change a picture. For the other accounts it is kept on this Mac (`PlaylistPhotos`). The server's own picture is exactly square, so a photo is never sent square (one pixel taller): every Mac tells them apart, with nothing to remember. Only an administrator is offered to remove one that is on the server.
 - In a playlist, a click on a video opens its page; the button on its picture plays the list from there. A click on a song plays it, as in an album.

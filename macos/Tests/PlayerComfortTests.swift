@@ -63,7 +63,7 @@ final class PlayerComfortTests: AppTestCase {
         }
 
         controller.selectSubtitle(id: try id("fr"))
-        XCTAssertEqual(controller.secondSubtitleChoices.map(\.title).sorted(), ["English", "German"], "not the one already shown")
+        XCTAssertEqual(controller.secondSubtitleGroups.map(\.name).sorted(), ["English", "German"], "not the one already shown")
         let (french, english, german) = (try id("fr"), try id("en"), try id("de"))
         await expect(french, english, "both") { controller.selectSecondSubtitle(id: english) }
         XCTAssertEqual(controller.currentTracks.secondSubtitleLanguage, "en")
@@ -206,42 +206,83 @@ final class PlayerComfortTests: AppTestCase {
 
     /// The filter follows the channels of the file, and the sound does not stop.
     func testClearerVoicesAreAppliedDuringThePlayback() async throws {
-        let file = try save(try await TestVideo.make(seconds: 8, sound: true))
+        let surround = try save(TestSound.wav(seconds: 8), "surround.wav")
         let player = RealPlayer(movie: makeItem(id: "film", type: "Movie"))
         defer { player.close() }
-        player.play(file)
-        await waitUntil { player.controller.isVideoShown && player.controller.audioChannelCount > 0 }
+        player.play(surround)
+        await waitUntil { player.controller.audioChannels == "5.1(side)" }
+        XCTAssertTrue(player.controller.hasVoiceChannel)
         var settings = defaultSettings()
-        settings.dialogueBoost = "strong"
         settings.nightMode = true
-        player.view.setSound(settings)
-        await waitUntil(3) { player.view.mpvProperty("af").contains("equalizer") }
-        XCTAssertTrue(player.view.mpvProperty("af").contains("equalizer"), player.view.mpvProperty("af"))
+        player.view.setSound(settings, voices: "strong")
+        await waitUntil(3) { player.view.mpvProperty("af").contains("pan=5.1(side)") }
+        XCTAssertTrue(player.view.mpvProperty("af").contains("+0.45*c2"), player.view.mpvProperty("af"))
         try await Task.sleep(nanoseconds: 500_000_000)
         XCTAssertNotEqual(player.view.mpvProperty("aid"), "no", "the sound is still there")
         XCTAssertEqual(player.view.mpvProperty("ad-lavc-ac3drc").prefix(1), "1")
-        settings.dialogueBoost = "off"
         settings.nightMode = false
-        player.view.setSound(settings)
+        player.view.setSound(settings, voices: "off")
         await waitUntil(3) { player.view.mpvProperty("af").isEmpty }
         XCTAssertEqual(player.view.mpvProperty("af"), "")
 
-        // Stereo: another filter, and it is accepted by the player.
-        settings.dialogueBoost = "strong"
-        player.view.setSound(settings)
+        // In stereo, nothing brings the voices out: the sound is left alone, and the menu says it.
         player.play(try save(try await TestVideo.make(seconds: 8, sound: true, channels: 2), "stereo.mp4"))
-        await waitUntil { player.view.mpvProperty("af").contains("pan=stereo") }
-        XCTAssertTrue(player.view.mpvProperty("af").contains("pan=stereo"), player.view.mpvProperty("af"))
-        try await Task.sleep(nanoseconds: 400_000_000)
-        XCTAssertNotEqual(player.view.mpvProperty("aid"), "no", "the sound is still there")
+        await waitUntil { player.controller.audioChannels == "stereo" }
+        XCTAssertFalse(player.controller.hasVoiceChannel)
+        player.view.setSound(settings, voices: "strong")
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertEqual(player.view.mpvProperty("af"), "")
+        settings.nightMode = true
+        player.view.setSound(settings, voices: "off")
+        await waitUntil(3) { player.view.mpvProperty("af").contains("equalizer") }
+        XCTAssertTrue(player.view.mpvProperty("af").contains("equalizer"), "the night mode has something to lower")
 
         // The next file does not start with a filter made for other channels.
-        settings.dialogueBoost = "light"
-        player.view.setSound(settings)
-        await waitUntil(3) { !player.view.mpvProperty("af").isEmpty }
         player.play(try save(try await TestVideo.make(seconds: 4), "silent.mp4"))
         await waitUntil { player.view.mpvProperty("af").isEmpty }
         XCTAssertEqual(player.view.mpvProperty("af"), "")
+    }
+
+    /// Voices are chosen for one video: the next one is heard as it was mixed, without waiting for the interface.
+    func testTheVoicesDoNotGoToTheNextVideo() async throws {
+        let player = RealPlayer(movie: makeItem(id: "one", type: "Movie"))
+        defer { player.close() }
+        var settings = defaultSettings()
+        settings.audioPassthrough = true
+        player.play(try save(TestSound.wav(seconds: 8), "one.wav"))
+        await waitUntil { player.controller.audioChannels == "5.1(side)" }
+        player.controller.voices = "strong"
+        player.view.setSound(settings, voices: "strong")
+        await waitUntil(3) { player.view.mpvProperty("af").contains("pan") }
+        XCTAssertTrue(player.view.mpvProperty("af").contains("pan"))
+        XCTAssertEqual(player.view.mpvProperty("audio-spdif"), "", "decoded here, to be changed")
+
+        player.play(try save(TestSound.wav(seconds: 8), "two.wav"), movie: makeItem(id: "two", type: "Movie"))
+        XCTAssertEqual(player.view.mpvProperty("audio-spdif"), "ac3,eac3,dts")
+        await waitUntil { player.view.mpvProperty("path").hasSuffix("two.wav") && player.controller.audioChannels == "5.1(side)" }
+        try await Task.sleep(nanoseconds: 500_000_000)
+        XCTAssertEqual(player.view.mpvProperty("af"), "")
+        player.controller.resetForNewItem()
+        XCTAssertEqual(player.controller.voices, "off")
+    }
+
+    /// What comes out of the player: a tone where the voices are, another where the music is, a third in the bass.
+    func testTheVoicesReallyStandOut() throws {
+        let file = try save(TestSound.wav(seconds: 2), "tones.wav")
+        func levels(_ voices: String, output: String) throws -> (voice: Double, music: Double, bass: Double) {
+            let filter = audioFilter(settings: defaultSettings(), voices: voices, channels: "5.1(side)")
+            return try TestSound.levels(of: file, filter: filter, output: output, in: folder)
+        }
+        for (output, light, strong, louder) in [("stereo", 5.0, 10.0, 3.5), ("5.1(side)", 3.5, 8.0, 0.0)] {
+            let plain = try levels("off", output: output)
+            for (voices, expected) in [("light", light), ("strong", strong)] {
+                let changed = try levels(voices, output: output)
+                let gain = (changed.voice - changed.music) - (plain.voice - plain.music)
+                XCTAssertGreaterThan(gain, expected, "\(voices), \(output): voices over music, in dB")
+                XCTAssertGreaterThan(changed.voice, plain.voice - 0.1, "never quieter")
+                if voices == "strong" { XCTAssertGreaterThan(changed.voice - plain.voice, louder, "heard at once, even without music") }
+            }
+        }
     }
 
     // MARK: Sleep timer
@@ -287,19 +328,43 @@ final class PlayerComfortTests: AppTestCase {
         XCTAssertEqual(player.view.mpvProperty("pause"), "yes")
     }
 
+    /// Several subtitles of the same language: each one can be told from the others, and chosen.
+    func testEachSecondSubtitleHasItsOwnName() {
+        let controller = PlayerController()
+        func track(_ id: Int, _ language: String, _ title: String = "", codec: String = "subrip", sdh: Bool = false) -> TrackItem {
+            TrackItem(id: id, type: "sub", title: title, language: language, isSelected: id == 1, codec: codec, isHearingImpaired: sdh)
+        }
+        controller.subtitleTracks = [
+            track(1, "eng"), track(2, "fre", "Canada"), track(3, "fre", "France"), track(4, "fre", sdh: true), track(5, "fre", "France"),
+            track(6, "ger"), track(7, "fre", codec: "hdmv_pgs_subtitle")
+        ]
+        controller.selectedSubtitleId = 1
+        controller.preferredSubtitleLanguages = ["fr"]
+        let groups = controller.secondSubtitleGroups
+        XCTAssertEqual(groups.map(\.name), ["French", "German"], "neither the one already shown nor the pictures")
+        XCTAssertTrue(controller.hasPictureSubtitles)
+        XCTAssertEqual(SecondSubtitleText.titles(of: groups[0]).map(\.title), [
+            "Full · Canada · SUBRIP", "Full · France · SUBRIP (1)", "Full · France · SUBRIP (2)", "Deaf and hard of hearing · SUBRIP"
+        ])
+        XCTAssertEqual(SecondSubtitleText.titles(of: groups[0]).map(\.id), [2, 3, 5, 4])
+        XCTAssertEqual(SecondSubtitleText.current(5, in: groups), "French · Full · France · SUBRIP (2)")
+        XCTAssertEqual(SecondSubtitleText.current(6, in: groups), "German")
+        XCTAssertEqual(SecondSubtitleText.current(nil, in: groups), "None")
+    }
+
     /// The sound of another track is not filtered as the one of the former track: with other channels, it would be silent.
     func testTheFilterFollowsTheTrack() async throws {
         let player = RealPlayer(movie: makeItem(id: "film", type: "Movie"))
         defer { player.close() }
         var sound = SettingsStore(dir: AppPaths.supportDirectory.path).load()
-        sound.dialogueBoost = "strong"
-        player.play(try save(try await TestVideo.make(seconds: 90, sound: true, channels: 2, otherChannels: 1)))
-        await waitUntil { player.controller.audioTracks.count == 2 && player.controller.audioChannels == "stereo" }
-        player.view.setSound(sound)
+        sound.nightMode = true
+        player.play(try save(try await TestVideo.make(seconds: 90, sound: true, channels: 6, otherChannels: 1)))
+        await waitUntil { player.controller.audioTracks.count == 2 && player.controller.audioChannels == "5.1" }
+        player.view.setSound(sound, voices: "strong")
         await waitUntil { player.view.mpvProperty("af").contains("pan") }
-        XCTAssertTrue(player.view.mpvProperty("af").contains("pan=stereo"))
+        XCTAssertTrue(player.view.mpvProperty("af").contains("pan=5.1"), player.view.mpvProperty("af"))
         for round in 0..<12 {
-            let channels = round.isMultiple(of: 2) ? "mono" : "stereo"
+            let channels = round.isMultiple(of: 2) ? "mono" : "5.1"
             let other = try XCTUnwrap(player.controller.audioTracks.first { !$0.isSelected })
             player.controller.selectAudio(id: other.id)
             // Read again at once: mpv may still give the channels of the former track.
@@ -309,7 +374,7 @@ final class PlayerComfortTests: AppTestCase {
                     && player.controller.audioTracks.first { $0.isSelected }?.id == other.id
             }
             XCTAssertEqual(player.view.mpvProperty("audio-params/hr-channels"), channels)
-            XCTAssertEqual(player.view.mpvProperty("af").contains("pan"), channels == "stereo", player.view.mpvProperty("af"))
+            XCTAssertEqual(player.view.mpvProperty("af").contains("pan"), channels == "5.1", player.view.mpvProperty("af"))
             XCTAssertTrue(player.view.mpvProperty("af").contains("equalizer"))
         }
     }

@@ -174,7 +174,7 @@ final class MPVNSView: NSView {
         currentFileKey = playback.fileKey
         currentURL = playback.url
         isVideoItem = !playback.movie.isAudio
-        if !isVideoItem { playSoundAsItIs() }
+        playSoundAsItIs(isAnotherItem: isAnotherItem)
         isFileLoaded = false
         placeToReach = nil
         isBeingReported = false
@@ -423,6 +423,8 @@ final class MPVNSView: NSView {
     /// Settings of the sound of a video; music is played as it was made.
     private var sound: AppSettings?
     private var isVideoItem = false
+    /// "off", "light" or "strong": for this video only.
+    private var voices = "off"
     private var audioFilterInUse = ""
     /// Channels of the sound being decoded ("stereo", "5.1(side)"). mpv has none for an instant after each setting.
     private var audioChannels = ""
@@ -433,19 +435,21 @@ final class MPVNSView: NSView {
     /// would put the filter of the former track back.
     private var soundChanges = 0
 
-    func setSound(_ settings: AppSettings) {
+    func setSound(_ settings: AppSettings, voices: String) {
         sound = settings
+        self.voices = voices
         guard isVideoItem else { return }
-        for option in soundOptions(settings: settings) { command(["set", option.name, option.value]) }
+        for option in soundOptions(settings: settings, voices: voices) { command(["set", option.name, option.value]) }
         updateAudioFilter()
     }
 
-    /// Music is heard as it was made, whatever was chosen for the films.
-    private func playSoundAsItIs() {
-        guard var plain = sound, plain.nightMode || plain.dialogueBoost != "off" else { return }
-        plain.nightMode = false
-        plain.dialogueBoost = "off"
-        for option in soundOptions(settings: plain) { mpv_set_property_string(mpv, option.name, option.value) }
+    /// The voices chosen for a video do not go to the next one. Music is heard as it was made, whatever was chosen.
+    private func playSoundAsItIs(isAnotherItem: Bool) {
+        guard var plain = sound else { return }
+        let hadVoices = isAnotherItem && voices != "off"
+        if hadVoices { voices = "off" }
+        if !isVideoItem, plain.nightMode { plain.nightMode = false } else if !hadVoices { return }
+        for option in soundOptions(settings: plain, voices: "off") { mpv_set_property_string(mpv, option.name, option.value) }
     }
 
     private func audioIsKnown(track: Int, channels: String) {
@@ -458,7 +462,7 @@ final class MPVNSView: NSView {
     private func updateAudioFilter(channels: String = "") {
         guard !isDestroyed, let sound, isVideoItem else { return }
         if !channels.isEmpty { audioChannels = channels }
-        let filter = audioFilter(settings: sound, channels: audioChannels)
+        let filter = audioFilter(settings: sound, voices: voices, channels: audioChannels)
         guard filter != audioFilterInUse else { return }
         audioFilterInUse = filter
         command(["set", "af", filter])

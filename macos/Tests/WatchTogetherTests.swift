@@ -68,12 +68,14 @@ final class WatchTogetherTests: AppTestCase {
     private var log = OSAllocatedUnfairLock<[(line: String, body: String)]>(initialState: [])
     /// Actions that the server refuses.
     private let refused = OSAllocatedUnfairLock<Set<String>>(initialState: [])
+    /// The first request to join a group waits there.
+    private let joinGate = OSAllocatedUnfairLock<AsyncLatch?>(initialState: nil)
 
     /// `video`: file given for every item.
     private func start(people: Int = 1, video: Data? = nil) async throws -> [Person] {
         let log = OSAllocatedUnfairLock<[(line: String, body: String)]>(initialState: [])
         self.log = log
-        let refused = refused
+        let (refused, joinGate) = (refused, joinGate)
         let server = try await MockHttpServer.start(handler: { request in
             let line = request.components(separatedBy: " HTTP/").first ?? ""
             log.withLock { $0.append((line, request.components(separatedBy: "\r\n\r\n").dropFirst().joined())) }
@@ -90,6 +92,7 @@ final class WatchTogetherTests: AppTestCase {
             if line.contains("ids="), let id = line.components(separatedBy: "ids=").last?.components(separatedBy: "&").first {
                 return (200, #"{"Items":[{"Id":"\#(id)","Name":"\#(id)","Type":"Movie"}],"TotalRecordCount":1}"#)
             }
+            if line == "POST /SyncPlay/Join", let gate = joinGate.withLock({ gate in defer { gate = nil }; return gate }) { gate.requestReceived() }
             if refused.withLock({ $0.contains(line) }) { return (500, "") }
             return line.hasPrefix("POST") ? (204, "") : (200, #"{"Items":[],"TotalRecordCount":0}"#)
         }, file: { request in request.hasPrefix("GET /Videos/") && !request.contains("Trickplay") ? video : nil })
@@ -585,6 +588,49 @@ final class WatchTogetherTests: AppTestCase {
         await join(person)
         await waitUntil { self.posts("Join").count == 4 }
         XCTAssertEqual(posts("Leave").count, 2, "only the group that was left for another one")
+    }
+
+    /// Given up while the server is still busy with it, then another group: everything in order, or the server would keep
+    /// this account in the wrong one.
+    func testEnteringAndLeavingAreDoneInOrder() async throws {
+        let person = try await start()[0]
+        let together = person.model.together
+        let gate = AsyncLatch()
+        joinGate.withLock { $0 = gate }
+        let first = Task { await together.join(SyncGroup(id: "g", name: "Friday", participants: [])) }
+        try await gate.waitForRequest()
+        person.connections[0].drop()
+        await waitUntil { !together.isBusy }
+        let second = Task { await together.create(name: "Saturday") }
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertEqual(posts("Leave").count, 0, "not before the server has answered")
+        gate.unblock()
+        await first.value
+        await second.value
+        let actions = log.withLock { $0.map(\.line).filter { $0.contains("/Join") || $0.contains("/Leave") || $0.contains("/New") } }
+        XCTAssertEqual(actions, ["POST /SyncPlay/Join", "POST /SyncPlay/Leave", "POST /SyncPlay/New"])
+        XCTAssertTrue(together.isBusy, "waiting for the second group")
+    }
+
+    /// The end of the session closes the connection, and is also the answer to the request.
+    func testAnExpiredSessionIsSeenEvenIfTheConnectionEndsFirst() async throws {
+        let gate = AsyncLatch()
+        let (model, _) = try await connectedModel { line in
+            guard line.contains("/SyncPlay/Join") else { return nil }
+            gate.requestReceived()
+            return (401, "")
+        }
+        let connection = FakeConnection()
+        connection.say("hello")
+        model.together.makeConnection = { _ in connection }
+        let joining = Task { await model.together.join(SyncGroup(id: "g", name: "Friday", participants: [])) }
+        try await gate.waitForRequest()
+        connection.drop()
+        await waitUntil { !model.together.isBusy }
+        XCTAssertNotNil(model.client)
+        gate.unblock()
+        await joining.value
+        XCTAssertNil(model.client, "back to the sign-in screen")
     }
 
     /// A new connection that stays silent is given up for another one.

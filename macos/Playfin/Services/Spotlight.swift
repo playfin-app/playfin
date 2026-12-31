@@ -172,7 +172,7 @@ extension AppModel {
 
     /// A title was chosen in Spotlight. Its page opens once the session of its profile is open.
     func openFromSpotlight(_ identifier: String) {
-        guard let item = SpotlightItem(identifier: identifier) else { return }
+        guard screen != .login, let item = SpotlightItem(identifier: identifier) else { return }
         pendingSpotlightItem = item
         openPendingItem()
     }
@@ -182,8 +182,6 @@ extension AppModel {
         guard item.profile == activeProfileKey else {
             if let profile = profiles.first(where: { $0.id == item.profile }) {
                 switchProfile(profile)
-                // It must sign in first: abandoned, it would come back each time the library shows.
-                if screen == .login { pendingSpotlightItem = nil }
             } else {
                 pendingSpotlightItem = nil
                 removeFromSpotlight(profile: item.profile)

@@ -375,7 +375,8 @@ impl DownloadManager {
         }
         // Nor the sign-in page of a gate or of a hotel Wi-Fi, which is one: the server was not reached.
         let kind = response.headers().get(reqwest::header::CONTENT_TYPE);
-        if kind.is_some_and(|kind| kind.as_bytes().starts_with(b"text/html")) {
+        let kind = kind.map(|kind| kind.as_bytes().to_ascii_lowercase());
+        if kind.is_some_and(|kind| kind.starts_with(b"text/html")) {
             return Err(JellyfinError::Network("a page instead of the file".into()));
         }
         Ok(response)

@@ -52,6 +52,8 @@ final class WatchTogether {
     @ObservationIgnored private var hasSpoken = false
     /// The server was asked to put this account in a group, and not to take it out yet.
     @ObservationIgnored private var mustLeave = false
+    /// The last request to enter or leave a group (see `inTurn`).
+    @ObservationIgnored private var lastMove: Task<Void, Error>?
     @ObservationIgnored private var clock = ClockSample(offsetMs: 0, roundTripMs: 0)
     @ObservationIgnored private var listenTask: Task<Void, Never>?
     @ObservationIgnored private var clockTask: Task<Void, Never>?
@@ -129,37 +131,34 @@ final class WatchTogether {
             readyEntry = nil
             forgetDates()
             problem = nil
-            try await client.syncJoinGroup(groupId: group.id)
+            try await inTurn { try await client.syncJoinGroup(groupId: group.id) }.value
         } catch {
+            signOutIfExpired(error, client)
             guard round == self.round else { return }
             isFollowing = false
             problem = Self.message(for: error)
-            signOutIfExpired(error, client)
             doNotWaitForMe()
         }
     }
 
-    private func enter(sharing: (movie: Movie, seconds: Double)?, _ request: (JellyfinClient) async throws -> Void) async {
+    private func enter(sharing: (movie: Movie, seconds: Double)?, _ request: @escaping (JellyfinClient) async throws -> Void) async {
         guard !isBusy, let client = model?.client else { return }
-        let former = clientToLeaveWith()
         end(because: nil)
         let round = round
         isBusy = true
         toShare = sharing
-        // First: arriving later, it would leave the new group.
-        if let former { try? await former.syncLeaveGroup() }
+        // The former group first (see `end`).
+        _ = await lastMove?.result
         guard round == self.round else { return }
         do {
             try await connect(client, round: round)
             guard round == self.round else { return }
             mustLeave = true
-            try await request(client)
-            // Given up meanwhile: what was sent to leave the group may have arrived before this.
-            if round != self.round, !mustLeave { try? await client.syncLeaveGroup() }
+            try await inTurn { try await request(client) }.value
         } catch {
+            signOutIfExpired(error, client)
             guard round == self.round else { return }
             end(because: Self.message(for: error))
-            signOutIfExpired(error, client)
             return
         }
         // The group itself comes through the connection. Never: this account must not stay in it on the server.
@@ -183,16 +182,23 @@ final class WatchTogether {
         (problem, listProblem) = (nil, nil)
     }
 
-    /// The client that must still tell the server that it leaves. Only given once.
-    private func clientToLeaveWith() -> JellyfinClient? {
-        defer { mustLeave = false }
-        return mustLeave ? client : nil
+    /// Entering and leaving, one after the other: sent together, the server could do them in the wrong order, and keep this
+    /// account in a group that was given up.
+    private func inTurn(_ body: @escaping () async throws -> Void) -> Task<Void, Error> {
+        let former = lastMove
+        let move = Task {
+            _ = await former?.result
+            try await body()
+        }
+        lastMove = move
+        return move
     }
 
     /// Everything goes back as it was before the group. This account must not stay in it on the server: the others would
     /// wait for it.
     private func end(because reason: String?) {
-        if let former = clientToLeaveWith() { Task { try? await former.syncLeaveGroup() } }
+        if mustLeave, let client { _ = inTurn { try await client.syncLeaveGroup() } }
+        mustLeave = false
         let wasIn = group != nil
         round += 1
         for task in [listenTask, clockTask, keepAliveTask, playTask, stallTask, openTask, commandTask] { task?.cancel() }
@@ -306,10 +312,10 @@ final class WatchTogether {
                 guard connection === self.connection else { return }
                 // Its end starts the next attempt.
                 guard hasSpoken else { connection.close(); return }
-                do { try await client.syncJoinGroup(groupId: group.id) } catch {
+                do { try await inTurn { try await client.syncJoinGroup(groupId: group.id) }.value } catch {
+                    signOutIfExpired(error, client)
                     guard round == self.round else { return }
                     if case JellyfinError.NotFound = error { end(because: Self.message(for: error)) }
-                    signOutIfExpired(error, client)
                 }
             }
             listen(on: connection) // ends the task that called this
@@ -480,9 +486,9 @@ final class WatchTogether {
             try await body(client)
             return true
         } catch {
+            signOutIfExpired(error, client)
             guard round == self.round, group != nil else { return false }
             complain(Self.message(for: error))
-            signOutIfExpired(error, client)
             return false
         }
     }

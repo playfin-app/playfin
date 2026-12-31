@@ -138,6 +138,15 @@ final class MacIntegrationTests: AppTestCase {
         model.fail(JellyfinError.Unauthorized(message: ""), for: try XCTUnwrap(model.client))
         XCTAssertEqual(model.screen, .login)
         XCTAssertNil(model.pendingSpotlightItem)
+        model.openFromSpotlight(SpotlightItem(profile: profile, itemId: "m9").identifier)
+        XCTAssertNil(model.pendingSpotlightItem, "nobody is signed in")
+
+        let (other, _, _, _) = try await signedIn()
+        other.isSessionReady = false
+        other.openFromSpotlight(SpotlightItem(profile: profile, itemId: "m9").identifier)
+        XCTAssertNotNil(other.pendingSpotlightItem)
+        other.logout()
+        XCTAssertNil(other.pendingSpotlightItem)
     }
 
     // MARK: Menu bar

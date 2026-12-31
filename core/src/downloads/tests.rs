@@ -970,7 +970,10 @@ async fn a_download_is_followed_to_a_file_but_not_to_a_page() {
         .mount(&elsewhere)
         .await;
     Mock::given(path_regex("^/sign-in$"))
-        .respond_with(ResponseTemplate::new(200).set_body_raw("<html>Sign in</html>", "text/html"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_raw("<html>Sign in</html>", "Text/HTML; charset=UTF-8"),
+        )
         .mount(&elsewhere)
         .await;
     for (to, state) in [

@@ -36,7 +36,10 @@ final class AppModel {
         case terminal
     }
 
-    var screen: Screen = .loading
+    var screen: Screen = .loading {
+        // A title of a profile that must sign in first is given up: kept, it would leave the one opened next.
+        didSet { if screen == .login { pendingSpotlightItem = nil } }
+    }
     var selectedSection: SidebarSection = .home
     /// Incremented each time a section is chosen, even the one already shown: the main view then closes
     /// the pages opened in it and shows its first page.

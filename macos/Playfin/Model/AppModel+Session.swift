@@ -24,7 +24,6 @@ extension AppModel {
         }
         profiles = allProfiles
         guard let saved = SessionStore.load() else {
-            pendingSpotlightItem = nil
             screen = .login
             return
         }
@@ -465,8 +464,6 @@ extension AppModel {
         }
         loginError = isSessionExpired(error) ? Self.sessionExpiredMessage : message(for: error)
         reset()
-        // Of a profile that must sign in first: kept, it would leave the one opened next.
-        pendingSpotlightItem = nil
         screen = .login
     }
 

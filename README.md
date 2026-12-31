@@ -37,8 +37,10 @@ You need a Mac with macOS 14 or later (Apple silicon or Intel) and a [Jellyfin](
 ## What it does
 
 - **Opens instantly.** Your home and libraries are kept in a local cache, and refresh quietly in the background.
-- **Plays almost anything.** Playback uses mpv with hardware decoding, so most files play without the server converting them. HDR10 and HLG show in real HDR on screens that support it, and 5.1 / 7.1 sound can go straight to your amplifier.
-- **Knows how you watch.** Audio and subtitles sorted by language, "Skip intro" and "Skip credits", automatic next episode, picture in picture.
+- **Plays almost anything.** Playback uses mpv with hardware decoding, so most files play without the server converting them. For the rest, or on a slow connection, the server converts the video, at the quality you choose for it. HDR10 and HLG show in real HDR on screens that support it, and 5.1 / 7.1 sound can go straight to your amplifier.
+- **Knows how you watch.** Audio and subtitles sorted by language, "Skip intro" and "Skip credits", automatic next episode, picture in picture, and a preview of the scene when you move over the seek bar.
+- **Goes further than the film.** Trailers, bonuses and similar titles on each page, and a choice between the files when you have several (4K and 1080p, extended cut…).
+- **Keeps your lists.** Create playlists, give them a photo, reorder them, and play them one title after the other. Collections too, if your account may change them.
 - **Plays music and audiobooks too.** A mini player stays at the bottom of the window while you browse. Audiobooks have their chapters and remember where you stopped.
 - **Works offline.** Download a movie or a whole season. What you watched offline is synced once you are back.
 - **Works at home and away.** Give a server several addresses: Playfin uses the one that answers, and switches when you change networks.
@@ -49,7 +51,7 @@ Playfin is an independent open-source project, not affiliated with the Jellyfin 
 
 ## More about installing
 
-With Homebrew, the `trust` line is only needed once, on recent versions. To update later, run `brew upgrade --cask playfin`. "Skip intro" needs Jellyfin 10.10 or later.
+With Homebrew, the `trust` line is only needed once, on recent versions. To update later, run `brew upgrade --cask playfin`. "Skip intro" needs Jellyfin 10.10 or later. The previews of the seek bar show if your server makes them ("Trickplay" in the settings of a library).
 
 ### Install by hand
 

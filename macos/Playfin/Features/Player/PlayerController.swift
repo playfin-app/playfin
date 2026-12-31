@@ -149,7 +149,9 @@ final class PlayerController {
     var hasVoiceChannel: Bool {
         let channels = audioTracks.first(where: \.isSelected)?.channels ?? audioChannelCount
         // 2.1 and quad have no centre channel, 3.0 has one. From five channels on, there is always one.
-        return (3...4).contains(channels) ? audioChannels.isEmpty || Playfin.hasVoiceChannel(channels: audioChannels) : channels != 1 && channels != 2
+        guard (3...4).contains(channels) else { return channels != 1 && channels != 2 }
+        let isKnown = !audioChannels.isEmpty && audioChannels != "stereo"
+        return !isKnown || Playfin.hasVoiceChannel(channels: audioChannels)
     }
     var audioFormat: String = ""
     var audioBitrate: Double = 0

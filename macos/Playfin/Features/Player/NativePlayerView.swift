@@ -243,7 +243,8 @@ struct NativePlayerView: View {
                 scheduleAutoHide()
             }
         }
-        .task { await model.loadListRights() } // may subtitles be looked for?
+        // May subtitles be looked for? Asked again once the server is back.
+        .task(id: model.isServerUnreachable) { await model.loadListRights() }
         .onAppear { controller.isAnswer = { [weak model] in model?.isAnswer(goesOn: $0) ?? false } }
         .onAppear {
             model.videoController = controller

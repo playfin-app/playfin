@@ -33,8 +33,10 @@ static OSStatus callCoreAudio(const char *name, AudioObjectID object, const Audi
 
 OSStatus AudioObjectAddPropertyListener(AudioObjectID object, const AudioObjectPropertyAddress *address,
                                         AudioObjectPropertyListenerProc listener, void *context) {
-    if (isAbout(kAudioHardwarePropertyDefaultOutputDevice, object, address) && atomic_exchange(&stopped, listener) != listener) {
-        // The first time only: its request about the list of devices came just before this one, and was passed on.
+    if (isAbout(kAudioHardwarePropertyDefaultOutputDevice, object, address)) {
+        // Its request about the list of devices came just before this one, and was passed on if it was not known yet. Two
+        // players may start together: taken back each time. When there is nothing to take back, CoreAudio does nothing.
+        atomic_store(&stopped, listener);
         AudioObjectPropertyAddress devices = *address;
         devices.mSelector = kAudioHardwarePropertyDevices;
         callCoreAudio("AudioObjectRemovePropertyListener", object, &devices, listener, context);

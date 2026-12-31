@@ -37,6 +37,43 @@ final class RelatedContentTests: AppTestCase {
         }
     }
 
+    /// The copy on this Mac is older than what the server says: the row goes to the right place all the same, unless it was moved.
+    @MainActor
+    func testTheRowFollowsTheSeasonReadAgain() async throws {
+        let model = AppModel()
+        func episodes(_ count: Int) -> [Movie] { (1...count).map { makeItem(id: "e\($0)", type: "Episode") } }
+        func row(_ current: String, _ count: Int) -> some View {
+            EpisodeSeasonSection(episode: makeItem(id: current, type: "Episode"), episodes: episodes(count))
+                .padding(.horizontal, Theme.Spacing.screenMargin).environment(model)
+        }
+        let stride = EpisodeRowCard.width + Shelf<EmptyView>.spacing
+        // Not in the copy; then in the copy, but the season has grown since.
+        for (current, before, after, place) in [("e11", 10, 20, 11), ("e8", 9, 20, 8)] {
+            let view = NSHostingView(rootView: AnyView(row(current, before)))
+            view.frame = NSRect(x: 0, y: 0, width: 1200, height: 320)
+            let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = view
+            window.orderFront(nil)
+            defer { window.close() }
+            func scrollView(in view: NSView) -> NSScrollView? {
+                view as? NSScrollView ?? view.subviews.lazy.compactMap { scrollView(in: $0) }.first
+            }
+            func x() -> CGFloat { scrollView(in: view)?.contentView.bounds.origin.x ?? 0 }
+            try await Task.sleep(nanoseconds: 300_000_000)
+            view.rootView = AnyView(row(current, after))
+            await waitUntil(0.7) { abs(x() - CGFloat(place) * stride) < 2 }
+            XCTAssertEqual(x(), CGFloat(place) * stride, accuracy: 2, current)
+        }
+        let scroller = ShelfScroller()
+        XCTAssertTrue(scroller.isStillOpening)
+        let moved = NSScrollView(frame: NSRect(x: 0, y: 0, width: 200, height: 50))
+        moved.documentView = NSView(frame: NSRect(x: 0, y: 0, width: 2000, height: 50))
+        scroller.attach(moved)
+        scroller.scroll(by: 1)
+        XCTAssertFalse(scroller.isStillOpening, "it stays where the user put it")
+    }
+
     /// The page of an episode really shows its season: the first version never asked for it.
     @MainActor
     func testThePageOfAnEpisodeAsksForItsSeason() async throws {

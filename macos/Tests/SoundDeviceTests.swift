@@ -72,6 +72,13 @@ final class SoundDeviceTests: AppTestCase {
 
         // Played again: in the new device, to its end, once more.
         player.view.replay(from: 0)
+        var wasClosed = false
+        let limit = Date().addingTimeInterval(0.9)
+        while Date() < limit, !wasClosed {
+            wasClosed = player.view.mpvProperty("current-ao").isEmpty
+            await Task.yield()
+        }
+        XCTAssertTrue(wasClosed, "the sound is opened again now")
         await waitUntil { ends == 2 }
         XCTAssertEqual(ends, 2)
         XCTAssertFalse(player.view.mpvProperty("current-ao").isEmpty)
@@ -101,9 +108,19 @@ final class SoundDeviceTests: AppTestCase {
         let faulty: AudioObjectPropertyListenerProc = { _, _, _, _ in faultyCalls.withLock { $0 += 1 }; return noErr }
         let other: AudioObjectPropertyListenerProc = { _, _, _, _ in otherCalls.withLock { $0 += 1 }; return noErr }
 
-        XCTAssertEqual(add(system, &devices, other, nil), noErr)
-        XCTAssertEqual(add(system, &devices, faulty, nil), noErr)
-        XCTAssertEqual(add(system, &output, faulty, nil), noErr)
+        faultyCalls.withLock { $0 = 0 }
+        otherCalls.withLock { $0 = 0 }
+        // Two players that start together: both asked before either is known. Then a third one, already known.
+        var players: [UInt8] = [1, 2, 3]
+        try players.withUnsafeMutableBytes { bytes in
+            let start = try XCTUnwrap(bytes.baseAddress)
+            XCTAssertEqual(add(system, &devices, other, nil), noErr)
+            XCTAssertEqual(add(system, &devices, faulty, start), noErr)
+            XCTAssertEqual(add(system, &devices, faulty, start + 1), noErr)
+            XCTAssertEqual(add(system, &output, faulty, start), noErr)
+            XCTAssertEqual(add(system, &output, faulty, start + 1), noErr)
+            XCTAssertEqual(add(system, &devices, faulty, start + 2), noErr)
+        }
         try await aDeviceComesAndGoes()
         XCTAssertEqual(faultyCalls.withLock { $0 }, 0)
         XCTAssertGreaterThanOrEqual(otherCalls.withLock { $0 }, 1)

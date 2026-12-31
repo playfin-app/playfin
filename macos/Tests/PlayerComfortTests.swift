@@ -333,7 +333,7 @@ final class PlayerComfortTests: AppTestCase {
         let controller = PlayerController()
         XCTAssertTrue(controller.hasVoiceChannel, "not known yet")
         for (channels, layout, expected) in [(1, "mono", false), (2, "stereo", false), (3, "2.1", false), (3, "3.0", true), (4, "quad", false),
-                                             (6, "5.1(side)", true), (6, "stereo", true), (8, "7.1", true)] {
+                                             (6, "5.1(side)", true), (6, "stereo", true), (3, "stereo", true), (8, "7.1", true)] {
             controller.audioTracks = [TrackItem(id: 1, type: "audio", title: "", language: nil, isSelected: true, codec: nil, channels: channels)]
             controller.audioChannels = layout
             XCTAssertEqual(controller.hasVoiceChannel, expected, "\(channels) \(layout)")

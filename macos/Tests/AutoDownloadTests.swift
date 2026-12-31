@@ -67,6 +67,8 @@ final class AutoDownloadTests: AppTestCase {
         XCTAssertEqual(model.downloads.completedSizes[id], 2_000)
         XCTAssertNil(model.movie(id: id), "never shown before")
 
+        XCTAssertGreaterThan(model.downloads.usedBytes, 0)
+
         model.isServerUnreachable = true
         server.stop()
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 600), styleMask: [.borderless], backing: .buffered, defer: false)
@@ -76,6 +78,14 @@ final class AutoDownloadTests: AppTestCase {
         defer { window.close() }
         await waitUntil(3) { model.movie(id: id) != nil }
         XCTAssertEqual(model.movie(id: id)?.seriesName, "Show")
+        // Closed for another profile: nothing of this one is left. Opened again: everything is there.
+        model.downloads.close()
+        XCTAssertEqual(model.downloads.usedBytes, 0)
+        XCTAssertEqual(model.downloads.downloadedItems().count, 0)
+        model.openDownloads(for: try XCTUnwrap(model.client))
+        XCTAssertEqual(model.downloads.downloadedItems().map(\.id), [id])
+        XCTAssertGreaterThan(model.downloads.usedBytes, 0)
+
         model.downloads.remove(id)
         await waitUntil { model.downloads.downloadedIds.isEmpty }
         XCTAssertEqual(model.downloads.downloadedItems().count, 0)

@@ -178,12 +178,19 @@ struct Shelf<Content: View>: View {
         })
         .onChange(of: fit, initial: true) { _, fit in scroller.page = fit.map { ($0.stride, $0.cardsPerRow) } }
         .onAppear {
-            if let startCard, startCard.index > 0 {
-                let width = CGFloat(startCard.count) * startCard.stride - Self.spacing + 2 * horizontalPadding
-                scroller.startAt(x: CGFloat(startCard.index) * startCard.stride, contentWidth: width)
-            }
+            openOnStartCard()
+        }
+        // The copy on this Mac may be older than what the server then says: the place changes with it.
+        .onChange(of: [startCard?.index, startCard?.count]) { _, _ in
+            if scroller.isStillOpening { openOnStartCard() }
         }
         .onChange(of: isPageVisible, initial: true) { _, visible in scroller.isActive = visible }
+    }
+
+    private func openOnStartCard() {
+        guard let startCard, startCard.index > 0 || scroller.canScrollBack else { return }
+        let width = CGFloat(startCard.count) * startCard.stride - Self.spacing + 2 * horizontalPadding
+        scroller.startAt(x: CGFloat(startCard.index) * startCard.stride, contentWidth: width)
     }
 
     private func arrowButton(systemName: String, enabled: Bool, help: String, action: @escaping () -> Void) -> some View {
@@ -219,6 +226,10 @@ final class ShelfScroller: ObservableObject {
     private var startX: CGFloat?
     /// Width of the row once all its cards are there.
     private var fullWidth: CGFloat = .infinity
+    private let openedAt = ContinuousClock.now
+    private var isMovedByUser = false
+    /// Just opened, and not moved yet. Later, the row stays where it is: marking an episode as watched must not move it.
+    var isStillOpening: Bool { !isMovedByUser && ContinuousClock.now - openedAt < .seconds(5) }
     /// Fitted rows (see `Shelf.cardWidth`): distance from one card to the next and cards per page. The arrows then
     /// move by whole pages and stop on a card edge.
     var page: (stride: CGFloat, cards: Int)?
@@ -253,8 +264,9 @@ final class ShelfScroller: ObservableObject {
         wheelMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
             MainActor.assumeIsolated {
                 guard let self, self.isActive, let scrollView = self.scrollView, event.window === scrollView.window,
-                      scrollView.bounds.contains(scrollView.convert(event.locationInWindow, from: nil)),
-                      let delta = ShelfWheel.horizontalDelta(
+                      scrollView.bounds.contains(scrollView.convert(event.locationInWindow, from: nil)) else { return event }
+                if abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) { self.isMovedByUser = true }
+                guard let delta = ShelfWheel.horizontalDelta(
                         deltaX: event.scrollingDeltaX, deltaY: event.scrollingDeltaY,
                         isPrecise: event.hasPreciseScrollingDeltas
                       )
@@ -265,6 +277,7 @@ final class ShelfScroller: ObservableObject {
                 guard abs(target - current) > 0.5 else { return event } // at the end: the page scrolls
                 self.pendingTargetX = nil
                 self.startX = nil
+                self.isMovedByUser = true
                 clip.setBoundsOrigin(NSPoint(x: target, y: clip.bounds.origin.y))
                 scrollView.reflectScrolledClipView(clip)
                 return nil
@@ -324,6 +337,7 @@ final class ShelfScroller: ObservableObject {
     func scroll(by direction: CGFloat) {
         guard let scrollView else { return }
         startX = nil
+        isMovedByUser = true
         let clip = scrollView.contentView
         let start = pendingTargetX ?? clip.bounds.origin.x
         let wanted = page.map { ShelfFit.pageTarget(from: start, direction: direction, stride: $0.stride, cards: $0.cards,

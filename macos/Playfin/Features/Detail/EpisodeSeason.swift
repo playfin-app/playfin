@@ -11,8 +11,6 @@ struct EpisodeSeasonSection: View {
               titleColor: Theme.Colors.textPrimary, isLazy: true, startCard: (start, EpisodeRowCard.width + Shelf<EmptyView>.spacing, episodes.count)) {
             ForEach(episodes, id: \.id) { EpisodeRowCard(episode: $0, isCurrent: $0.id == episode.id, isSuggestion: true) }
         }
-        // The copy on this Mac may be older than the episode: the row starts again once the place is known.
-        .id(start)
         .padding(.horizontal, -Theme.Spacing.screenMargin)
         .padding(.top, 10)
     }

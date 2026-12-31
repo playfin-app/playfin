@@ -110,6 +110,7 @@ final class DownloadsModel {
         localAssets = [:]
         completedSizes = [:]
         completedItems = []
+        usedBytes = 0
     }
 
     func apply(settings: AppSettings, serverName: String) {

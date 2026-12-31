@@ -94,7 +94,7 @@ struct DownloadedSeriesView: View {
                 Text(DownloadedSeries.count(series.episodes.count)).font(.system(size: 15)).foregroundStyle(Theme.Colors.textTertiary)
             }
             Spacer()
-            if series?.episodes.first?.seriesId == id, !model.isServerUnreachable {
+            if !id.isEmpty, series?.episodes.first?.seriesId == id, !model.isServerUnreachable {
                 RouteLink(tr("All the episodes"), value: Route.movie(id))
             }
         }

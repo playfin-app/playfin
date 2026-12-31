@@ -154,7 +154,12 @@ final class MPVNSView: NSView {
                 ctx?.view?.readEvents()
             }
         }, ctxPtr)
+        SoundDevice.watch()
+        NotificationCenter.default.addObserver(self, selector: #selector(openSoundAgain), name: SoundDevice.changed, object: nil)
     }
+
+    /// Headphones came or went: mpv opens the new device, with its own delay between picture and sound.
+    @objc private func openSoundAgain() { command(["ao-reload"]) }
 
     required init?(coder: NSCoder) { fatalError("not used") }
 

@@ -270,6 +270,22 @@ struct PlayerControlsOverlay: View {
                                          controller.showSubtitleSettings = true
                                      })
                         SecondSubtitlesPicker(controller: controller)
+                        if model?.canSearchSubtitles == true {
+                            Button {
+                                openPopover = nil
+                                controller.showSubtitleSearch = true
+                            } label: {
+                                Label("Find subtitles online…", systemImage: "magnifyingglass")
+                                    .font(.system(size: 13, weight: .medium))
+                                    .foregroundStyle(.white)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .padding(.horizontal, 18)
+                            .padding(.bottom, 16)
+                            .frame(width: 300)
+                        }
                     }
                 }
             }

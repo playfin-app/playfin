@@ -1,0 +1,217 @@
+import Observation
+import SwiftUI
+
+/// Search for subtitles on the web, made by the server for the video being played.
+@MainActor
+@Observable
+final class SubtitleSearch {
+    enum State: Equatable {
+        case idle, searching
+        case found([OnlineSubtitle])
+        case failed(String)
+    }
+
+    private(set) var state: State = .idle
+    /// Subtitles that the server is downloading.
+    private(set) var addingId: String?
+    /// The server could not add the last ones chosen.
+    private(set) var addingFailed = false
+    /// Changes with each search: a late answer is that of another language.
+    @ObservationIgnored private var round = 0
+    /// How long the server is given to list the new file, and how often it is asked. Shorter in the tests.
+    @ObservationIgnored var attempts = 20
+    @ObservationIgnored var pause: Duration = .seconds(1)
+
+    init(state: State = .idle) { self.state = state }
+
+    func search(language: String, for playback: Playback, _ model: AppModel) async {
+        guard let client = model.client else { return }
+        round += 1
+        let round = round
+        state = .searching
+        addingFailed = false
+        do {
+            let found = try await client.searchOnlineSubtitles(itemId: playback.versionId ?? playback.movie.id, language: language)
+            guard round == self.round else { return }
+            state = .found(found)
+        } catch {
+            if model.isSessionExpired(error) { model.fail(error, for: client) }
+            guard round == self.round else { return }
+            state = .failed(Self.message(for: error))
+        }
+    }
+
+    static func message(for error: Error) -> String {
+        switch error as? JellyfinError {
+        case .Forbidden: "The server does not allow this account to look for subtitles."
+        case .Network, .ServerUnreachable: "The server could not be reached, or the search took too long."
+        default: "The search failed on the server."
+        }
+    }
+
+    /// Has the server download them, then waits until it lists them with the video. Nil if they do not come.
+    func add(_ subtitle: OnlineSubtitle, to playback: Playback, _ model: AppModel) async -> ExternalSubtitle? {
+        guard addingId == nil, let client = model.client else { return nil }
+        addingId = subtitle.id
+        addingFailed = false
+        defer { addingId = nil }
+        let list = { try await client.externalSubtitles(itemId: playback.movie.id, sourceId: playback.versionId) }
+        do {
+            let before = try await list()
+            try await client.downloadOnlineSubtitle(itemId: playback.versionId ?? playback.movie.id, subtitleId: subtitle.id)
+            for _ in 0..<attempts {
+                try await Task.sleep(for: pause)
+                if let added = Self.added(in: try await list(), since: before) {
+                    model.mediaVersionsCache[playback.movie.id] = nil // described again with them
+                    return added
+                }
+            }
+        } catch {
+            if model.isSessionExpired(error) { model.fail(error, for: client) }
+        }
+        addingFailed = true
+        return nil
+    }
+
+    /// The new one. Not found by its address: the server numbers the others again.
+    static func added(in after: [ExternalSubtitle], since before: [ExternalSubtitle]) -> ExternalSubtitle? {
+        var known: [String: Int] = [:]
+        func key(_ subtitle: ExternalSubtitle) -> String { "\(subtitle.language ?? "")|\(subtitle.title)" }
+        for subtitle in before { known[key(subtitle), default: 0] += 1 }
+        return after.last { subtitle in
+            let count = known[key(subtitle)] ?? 0
+            return after.filter { key($0) == key(subtitle) }.count > count
+        }
+    }
+}
+
+/// Texts of a result (pure functions, tested).
+enum OnlineSubtitleText {
+    static func badges(_ subtitle: OnlineSubtitle) -> [String] {
+        [
+            subtitle.isExactMatch ? "Made for this file" : nil,
+            subtitle.isMachineTranslated ? "Machine translation" : nil,
+            subtitle.isForced ? "Forced" : nil,
+            subtitle.isHearingImpaired ? "SDH" : nil
+        ].compactMap { $0 }
+    }
+
+    static func details(_ subtitle: OnlineSubtitle) -> String {
+        [
+            subtitle.provider, subtitle.format?.uppercased(),
+            subtitle.downloads.map { "\($0.formatted()) downloads" }, subtitle.rating.map { "★ \(String(format: "%.1f", $0))" }
+        ].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+}
+
+/// Panel in the centre of the player.
+struct SubtitleSearchSheet: View {
+    let playback: Playback
+    let controller: PlayerController
+    @State var language: String
+    /// Not private: a rendering test shows results.
+    @State var search = SubtitleSearch()
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("Find subtitles").font(.headline).foregroundStyle(.white)
+                Spacer()
+                Button { controller.showSubtitleSearch = false } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary).font(.title3)
+                }
+                .buttonStyle(.plain)
+                .help("Close (Esc)")
+            }
+            Divider()
+            Picker("Language", selection: $language) {
+                ForEach(LanguageChoices.named(including: controller.preferredSubtitleLanguages), id: \.code) { Text($0.name).tag($0.code) }
+            }
+            .disabled(search.addingId != nil)
+            results.frame(height: 260)
+            Text(search.addingFailed
+                ? "The server could not add these subtitles. Its plugin may have reached its daily limit."
+                : "Your server searches with its own plugins, and keeps the file next to the video.")
+                .font(.caption)
+                .foregroundStyle(search.addingFailed ? AnyShapeStyle(Theme.Colors.warning) : AnyShapeStyle(.secondary))
+        }
+        .padding(22)
+        .frame(width: 520)
+        .background(RoundedRectangle(cornerRadius: 16).fill(.regularMaterial).shadow(radius: 30))
+        .environment(\.colorScheme, .dark)
+        .task(id: language) { await search.search(language: language, for: playback, model) }
+    }
+
+    @ViewBuilder
+    private var results: some View {
+        switch search.state {
+        case .idle, .searching:
+            VStack(spacing: 10) {
+                ProgressView()
+                Text("Searching…").font(.callout).foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        case .failed(let message):
+            notice(message, systemImage: "exclamationmark.triangle")
+        case .found(let list) where list.isEmpty:
+            notice("Nothing found in this language. The server needs a plugin for this, such as Open Subtitles.", systemImage: "captions.bubble")
+        case .found(let list):
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 2) {
+                    ForEach(list, id: \.id) { row($0) }
+                }
+            }
+        }
+    }
+
+    private func notice(_ text: String, systemImage: String) -> some View {
+        VStack(spacing: 10) {
+            Image(systemName: systemImage).font(.title2).foregroundStyle(.secondary)
+            Text(text).font(.callout).multilineTextAlignment(.center).foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 40)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func row(_ subtitle: OnlineSubtitle) -> some View {
+        Button { add(subtitle) } label: {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(subtitle.name.isEmpty ? "Subtitles" : subtitle.name).lineLimit(1).truncationMode(.middle)
+                    HStack(spacing: 6) {
+                        ForEach(OnlineSubtitleText.badges(subtitle), id: \.self) { badge in
+                            Text(badge)
+                                .font(.caption2.weight(.semibold))
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .background(RoundedRectangle(cornerRadius: 4).fill(Color.white.opacity(0.16)))
+                        }
+                        Text(OnlineSubtitleText.details(subtitle)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 8)
+                if search.addingId == subtitle.id {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: "arrow.down.circle").foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(search.addingId != nil)
+    }
+
+    private func add(_ subtitle: OnlineSubtitle) {
+        let url = playback.url
+        Task {
+            guard let added = await search.add(subtitle, to: playback, model), model.playback?.url == url else { return }
+            controller.engine?.show(added)
+            controller.showSubtitleSearch = false
+            controller.show(PlayerNotice(text: "Subtitles added", systemImage: "captions.bubble"))
+        }
+    }
+}

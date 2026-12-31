@@ -91,6 +91,21 @@ final class PlayerComfortTests: AppTestCase {
         XCTAssertNotEqual(controller.selectedSecondSubtitleId, controller.selectedSubtitleId)
     }
 
+    func testSubtitlesFoundOnlineAreShownAtOnce() async throws {
+        let file = try save(try await TestVideo.make(seconds: 8, sound: true))
+        let player = RealPlayer(movie: makeItem(id: "film", type: "Movie"))
+        defer { player.close() }
+        player.play(file, subtitles: [try subtitle("de", "Hallo")])
+        await waitUntil { player.controller.isVideoShown && player.controller.subtitleTracks.count == 1 }
+        let found = try subtitle("fr", "Bonjour")
+        player.view.show(found)
+        await waitUntil { player.controller.selectedSubtitleId != nil }
+        XCTAssertEqual(player.controller.subtitleTracks.first(where: \.isSelected)?.language, "fr")
+        player.view.addSubtitles([found])
+        try await Task.sleep(nanoseconds: 400_000_000)
+        XCTAssertEqual(player.controller.subtitleTracks.count, 2, "not added twice")
+    }
+
     func testSubtitlesMadeOfPicturesAreNotOfferedAsSecondOnes() {
         func track(_ id: Int, _ language: String, _ codec: String) -> TrackItem {
             TrackItem(id: id, type: "sub", title: "", language: language, isSelected: false, codec: codec)

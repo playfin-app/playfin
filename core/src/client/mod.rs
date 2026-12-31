@@ -4,11 +4,13 @@ mod library;
 mod media;
 mod playback;
 mod playlists;
+mod subtitles;
 #[cfg(test)]
 mod tests;
 
 pub use playback::{ConversionRequest, ServerStream};
 pub use playlists::{ListRights, PlaylistEntry};
+pub use subtitles::OnlineSubtitle;
 
 use crate::*;
 use serde::de::DeserializeOwned;

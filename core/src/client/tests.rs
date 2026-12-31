@@ -1603,3 +1603,58 @@ async fn only_an_administrator_changes_the_pictures() {
     client.remove_playlist_picture("p1".into()).await.unwrap();
     let _ = std::fs::remove_dir_all(dir);
 }
+
+// ── Subtitles from the web ──
+
+#[tokio::test]
+async fn subtitles_found_on_the_web_come_best_first() {
+    let server = wiremock::MockServer::start().await;
+    expect_request(
+        &server,
+        "GET",
+        "/Items/film/RemoteSearch/Subtitles/fre",
+        &[],
+        200,
+        r#"[{"Id":"p_1","Name":" Popular ","ProviderName":"Open Subtitles","DownloadCount":900,"CommunityRating":0},
+            {"Id":"p_2","Name":"Machine","DownloadCount":5000,"AiTranslated":true},
+            {"Id":"p_3","Name":"Exact","IsHashMatch":true,"HearingImpaired":true,"CommunityRating":8.5},
+            {"Id":"p_4"}]"#,
+    )
+    .await;
+    let (client, dir) = client_of(&server);
+    let found = client
+        .search_online_subtitles("film".into(), "fr".into())
+        .await
+        .unwrap();
+    let ids: Vec<_> = found.iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(ids, ["p_3", "p_1", "p_4", "p_2"]);
+    assert!(found[0].is_hearing_impaired && found[0].rating == Some(8.5));
+    assert_eq!(
+        (found[1].name.as_str(), found[1].rating),
+        ("Popular", None),
+        "0 means that nobody voted"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The identifier comes from another site: it stays one part of the address.
+#[tokio::test]
+async fn an_odd_subtitle_identifier_does_not_change_the_address() {
+    let server = wiremock::MockServer::start().await;
+    wiremock::Mock::given(wiremock::matchers::method("POST"))
+        .respond_with(wiremock::ResponseTemplate::new(204))
+        .mount(&server)
+        .await;
+    let (client, dir) = client_of(&server);
+    client
+        .download_online_subtitle("film".into(), "p_../../Users?x=1#y".into())
+        .await
+        .unwrap();
+    let sent = server.received_requests().await.unwrap().pop().unwrap();
+    assert_eq!(
+        sent.url.path(),
+        "/Items/film/RemoteSearch/Subtitles/p_..%2F..%2FUsers%3Fx=1%23y"
+    );
+    assert!(sent.url.query().is_none());
+    let _ = std::fs::remove_dir_all(dir);
+}

@@ -164,11 +164,16 @@ struct NativePlayerView: View {
                 SubtitleSettingsSheet(controller: controller, settings: model.settings)
                     .transition(Theme.Motion.panelTransition)
             }
+            if controller.showSubtitleSearch {
+                SubtitleSearchSheet(playback: playback, controller: controller, language: preferredSubtitleLanguages.first ?? "en")
+                    .transition(Theme.Motion.panelTransition)
+            }
         }
         .background(Color.black)
         // The panels open and close from many places (menu, ✕, Esc, gear): animated here once for all.
         .animation(Theme.Motion.panel, value: controller.showInfoSheet)
         .animation(Theme.Motion.panel, value: controller.showSubtitleSettings)
+        .animation(Theme.Motion.panel, value: controller.showSubtitleSearch)
         .animation(Theme.Motion.controls, value: model.isAskingStillWatching)
         .background(GeometryReader { geo in
             Color.clear
@@ -222,6 +227,7 @@ struct NativePlayerView: View {
                 scheduleAutoHide()
             }
         }
+        .task { await model.loadListRights() } // may subtitles be looked for?
         .onAppear {
             model.videoController = controller
             controller.volume = Double(initialVolume)
@@ -289,7 +295,7 @@ struct NativePlayerView: View {
             guard !Task.isCancelled else { return }
             // Do not hide the controls if the video is paused, the mouse is on the controls or a popup is open
             if ControlsVisibility.canHide(
-                isPaused: controller.isPaused, infoSheetOpen: controller.showInfoSheet || controller.showSubtitleSettings,
+                isPaused: controller.isPaused, infoSheetOpen: controller.isPanelOpen,
                 overlayHovered: isOverlayHovered, scrubbing: controller.isScrubbing, menuOpen: isPopoverOpen
             ) {
                 withAnimation(Theme.Motion.controls) {
@@ -318,6 +324,7 @@ struct NativePlayerView: View {
             // The panels are as wide as the small window: closed.
             controller.showInfoSheet = false
             controller.showSubtitleSettings = false
+            controller.showSubtitleSearch = false
             MiniPlayer.enter(window, video: controller.engine) { previous in
                 controller.frameBeforeMiniPlayer = previous
                 controller.isMiniPlayer = true
@@ -344,11 +351,13 @@ struct NativePlayerView: View {
             case .escape:
                 let window = controller.engine?.hostWindow
                 switch EscapeAction.resolve(
-                    infoSheetOpen: controller.showInfoSheet, subtitleSettingsOpen: controller.showSubtitleSettings,
+                    infoSheetOpen: controller.showInfoSheet, subtitleSettingsOpen: controller.showSubtitleSettings || controller.showSubtitleSearch,
                     isFullScreen: window?.styleMask.contains(.fullScreen) == true
                 ) {
                 case .closeInfoSheet: controller.showInfoSheet = false
-                case .closeSubtitleSettings: controller.showSubtitleSettings = false
+                case .closeSubtitleSettings:
+                    controller.showSubtitleSettings = false
+                    controller.showSubtitleSearch = false
                 case .leaveFullScreen: window?.toggleFullScreen(nil)
                 case .nothing: break
                 }

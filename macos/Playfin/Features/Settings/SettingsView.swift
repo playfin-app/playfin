@@ -119,11 +119,20 @@ struct GeneralSettingsTab: View {
     }
 }
 
-private let languageChoices: [(code: String, name: String)] = [
-    ("", "System language"), ("fr", "French"), ("en", "English"), ("es", "Spanish"), ("de", "German"),
-    ("it", "Italian"), ("pt", "Portuguese"), ("ja", "Japanese"), ("ko", "Korean"), ("zh", "Chinese"),
-    ("ar", "Arabic"), ("ru", "Russian"), ("tr", "Turkish")
-]
+/// Languages offered for the sound and the subtitles.
+enum LanguageChoices {
+    static let all: [(code: String, name: String)] = [
+        ("", "System language"), ("fr", "French"), ("en", "English"), ("es", "Spanish"), ("de", "German"),
+        ("it", "Italian"), ("pt", "Portuguese"), ("ja", "Japanese"), ("ko", "Korean"), ("zh", "Chinese"),
+        ("ar", "Arabic"), ("ru", "Russian"), ("tr", "Turkish")
+    ]
+
+    /// The languages of this list, after those the user prefers (which may not be in it).
+    static func named(including preferred: [String]) -> [(code: String, name: String)] {
+        let others = all.filter { !$0.code.isEmpty && !preferred.contains($0.code) }
+        return preferred.map { ($0, TrackGrouping.name(forLanguage: $0)) } + others
+    }
+}
 
 // MARK: - Playback
 
@@ -135,10 +144,10 @@ struct PlaybackSettingsTab: View {
         Form {
             Section("Preferred languages") {
                 Picker("Audio", selection: $settings.values.audioLanguage) {
-                    ForEach(languageChoices, id: \.code) { Text($0.name).tag($0.code) }
+                    ForEach(LanguageChoices.all, id: \.code) { Text($0.name).tag($0.code) }
                 }
                 Picker("Subtitles", selection: $settings.values.subtitleLanguage) {
-                    ForEach(languageChoices, id: \.code) { Text($0.name).tag($0.code) }
+                    ForEach(LanguageChoices.all, id: \.code) { Text($0.name).tag($0.code) }
                 }
             }
             Section("Navigation") {

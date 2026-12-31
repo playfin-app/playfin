@@ -287,6 +287,23 @@ final class ScreenshotTests: XCTestCase {
             size: CGSize(width: 900, height: 480), name: "check-comfort-cards", to: dir
         )
         model.sleepTimer.cancel()
+        controller.preferredSubtitleLanguages = ["fr", "nl"]
+        func found(_ name: String, exact: Bool = false, machine: Bool = false, sdh: Bool = false, downloads: Int64) -> OnlineSubtitle {
+            OnlineSubtitle(id: name, name: name, provider: "Open Subtitles", format: "srt", rating: 7.5, downloads: downloads,
+                           isExactMatch: exact, isMachineTranslated: machine, isForced: false, isHearingImpaired: sdh)
+        }
+        let playback = Playback(movie: film, url: "http://localhost/v", httpHeader: "", startSeconds: 0, subtitles: [])
+        try render(
+            ZStack {
+                Color.gray
+                SubtitleSearchSheet(playback: playback, controller: controller, language: "fr", search: SubtitleSearch(state: .found([
+                    found("Alone.S03E01.1080p.WEB.H264-GROUP", exact: true, downloads: 12_840),
+                    found("Alone 3x01 A New Land (a rather long name that does not fit on one line at all).srt", sdh: true, downloads: 420),
+                    found("Alone.S03E01.720p", machine: true, downloads: 9)
+                ])))
+            }.environment(model).environment(\.colorScheme, .dark),
+            size: CGSize(width: 700, height: 520), name: "check-subtitle-search", to: dir
+        )
     }
 
     /// A real HDR file, given by `HDR_FILE`: the picture taken must look like an ordinary one.

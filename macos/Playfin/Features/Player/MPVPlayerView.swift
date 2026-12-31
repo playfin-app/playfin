@@ -203,6 +203,12 @@ final class MPVNSView: NSView {
         }
     }
 
+    func show(_ subtitle: ExternalSubtitle) {
+        guard addedSubtitles.insert(subtitle.url).inserted, isFileLoaded else { return }
+        command(["sub-add", subtitle.url, "select", subtitle.title, subtitle.language ?? ""])
+        updatePlaybackState()
+    }
+
     func destroy() {
         guard !isDestroyed else { return }
         isDestroyed = true

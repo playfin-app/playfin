@@ -107,6 +107,12 @@ extension AppModel {
         videoController?.cancelFade()
     }
 
+    /// The server only looks for the subtitles of films and episodes, for the accounts allowed to.
+    var canSearchSubtitles: Bool {
+        guard let playback, playback.isStreamed, !isServerUnreachable, listRights?.subtitles == true else { return false }
+        return ["Movie", "Episode"].contains(playback.movie.itemType ?? "")
+    }
+
     /// Answer to "Are you still watching?".
     func continueWatching() {
         startedAlone = 0

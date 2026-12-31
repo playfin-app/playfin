@@ -38,6 +38,17 @@ pub(crate) fn same_language(a: &str, b: &str) -> bool {
     !a.is_empty() && a == normalized(b)
 }
 
+/// Code to give to the server: the three letters it uses itself ("fr" → "fre"). An unknown code stays as it is.
+pub(crate) fn for_server(code: &str) -> String {
+    let two = normalized(code);
+    [BIBLIOGRAPHIC, ISO_639]
+        .iter()
+        .flat_map(|table| table.split(','))
+        .filter_map(|pair| pair.split_once(' '))
+        .find(|(short, _)| *short == two)
+        .map_or(two.clone(), |(_, three)| three.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -61,6 +72,19 @@ mod tests {
         }
         assert!(same_language("pt-BR", "POR"));
         assert!(same_language("fil", "fil"), "code outside the table");
+    }
+
+    #[test]
+    fn the_server_gets_its_own_codes() {
+        for (code, expected) in [
+            ("fr", "fre"),
+            ("deu", "ger"),
+            ("tr", "tur"),
+            ("en-US", "eng"),
+            ("fil", "fil"),
+        ] {
+            assert_eq!(for_server(code), expected);
+        }
     }
 
     #[test]

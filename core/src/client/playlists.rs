@@ -19,6 +19,9 @@ pub struct ListRights {
     pub collections: bool,
     /// Pictures of the items, playlists included: the server only lets the administrators change them.
     pub pictures: bool,
+    /// Looking for subtitles on the web, and adding them to a video.
+    #[uniffi(default = false)]
+    pub subtitles: bool,
 }
 
 fn not_empty(name: &str) -> Result<&str, JellyfinError> {
@@ -184,6 +187,7 @@ impl JellyfinClient {
         struct Policy {
             is_administrator: bool,
             enable_collection_management: bool,
+            enable_subtitle_management: bool,
         }
         #[derive(Deserialize)]
         #[serde(rename_all = "PascalCase")]
@@ -195,6 +199,7 @@ impl JellyfinClient {
         Ok(ListRights {
             collections: policy.is_administrator || policy.enable_collection_management,
             pictures: policy.is_administrator,
+            subtitles: policy.is_administrator || policy.enable_subtitle_management,
         })
     }
 

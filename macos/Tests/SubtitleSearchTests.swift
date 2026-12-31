@@ -1,0 +1,124 @@
+import AppKit
+import os
+import SwiftUI
+import XCTest
+@testable import Playfin
+
+/// Subtitles looked for on the web by the server.
+@MainActor
+final class SubtitleSearchTests: AppTestCase {
+    private typealias Requests = OSAllocatedUnfairLock<[String]>
+
+    private func makeModel(_ answer: @escaping @Sendable (String) -> (Int, String)?) async throws -> (AppModel, Requests, () -> Void) {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("jn-subs-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let requests = Requests(initialState: [])
+        let server = try await MockHttpServer.start(handler: { request in
+            let line = request.components(separatedBy: "\r\n").first ?? ""
+            requests.withLock { $0.append(line) }
+            return answer(line) ?? (200, #"{"Items":[],"TotalRecordCount":0}"#)
+        })
+        return (makeLibraryModel(server: server, tempDir: dir), requests, {
+            server.stop()
+            try? FileManager.default.removeItem(at: dir)
+        })
+    }
+
+    private nonisolated static func item(_ titles: [String]) -> String {
+        let streams = titles.enumerated().map { index, title in
+            #"{"Type":"Subtitle","Index":\#(index),"IsExternal":true,"Codec":"subrip","Language":"fre","DisplayTitle":"\#(title)"}"#
+        }
+        return #"{"Id":"film","MediaSources":[{"Id":"hd","MediaStreams":[\#(streams.joined(separator: ","))]}]}"#
+    }
+
+    private func film() -> Playback {
+        Playback(movie: makeItem(id: "film", type: "Movie"), url: "http://localhost/v", httpHeader: "", startSeconds: 0, subtitles: [], versionId: "hd")
+    }
+
+    private let found = OnlineSubtitle(
+        id: "p_1", name: "x", provider: "Open Subtitles", format: "srt", rating: 8.25, downloads: 1200, isExactMatch: true,
+        isMachineTranslated: false, isForced: false, isHearingImpaired: true
+    )
+
+    /// The server answers at once, but the file only shows with the video a little later, and moves the others.
+    func testTheNewSubtitlesAreWaitedFor() async throws {
+        let reads = OSAllocatedUnfairLock(initialState: 0)
+        let (model, requests, stop) = try await makeModel { line in
+            if line.hasPrefix("POST") { return (204, "") }
+            guard line.hasPrefix("GET /Items/film?") else { return nil }
+            let count = reads.withLock { $0 += 1; return $0 }
+            return (200, Self.item(count < 4 ? ["French - External"] : ["French - New", "French - External"]))
+        }
+        defer { stop() }
+        let search = SubtitleSearch()
+        search.pause = .milliseconds(20)
+        let added = await search.add(found, to: film(), model)
+        XCTAssertEqual(added?.title, "French - New")
+        XCTAssertTrue(added?.url.contains("/hd/Subtitles/0/") == true, added?.url ?? "")
+        XCTAssertNil(search.addingId)
+        XCTAssertTrue(requests.withLock { $0.contains { $0.hasPrefix("POST /Items/hd/RemoteSearch/Subtitles/p_1") } }, "for the file being played")
+    }
+
+    func testSubtitlesThatNeverComeAreReported() async throws {
+        let (model, _, stop) = try await makeModel { line in
+            line.hasPrefix("POST") ? (204, "") : line.hasPrefix("GET /Items/film?") ? (200, Self.item(["French"])) : nil
+        }
+        defer { stop() }
+        let search = SubtitleSearch()
+        search.pause = .milliseconds(5)
+        search.attempts = 3
+        let added = await search.add(found, to: film(), model)
+        XCTAssertNil(added)
+        XCTAssertTrue(search.addingFailed)
+        XCTAssertNotNil(model.client)
+    }
+
+    func testALateAnswerOfAnotherLanguageIsIgnored() async throws {
+        let latch = AsyncLatch()
+        let (model, _, stop) = try await makeModel { line in
+            if line.contains("/Subtitles/fre") { latch.requestReceived(); return (200, #"[{"Id":"french"}]"#) }
+            return line.contains("/Subtitles/eng") ? (200, #"[{"Id":"english"}]"#) : nil
+        }
+        defer { stop() }
+        let search = SubtitleSearch()
+        let first = Task { await search.search(language: "fr", for: film(), model) }
+        try await latch.waitForRequest()
+        await search.search(language: "en", for: film(), model)
+        latch.unblock()
+        await first.value
+        guard case .found(let list) = search.state else { return XCTFail("results expected") }
+        XCTAssertEqual(list.map(\.id), ["english"])
+    }
+
+    func testAForbiddenOrExpiredSearch() async throws {
+        for (status, signsOut) in [(403, false), (401, true)] {
+            let (model, _, stop) = try await makeModel { $0.contains("/RemoteSearch/") ? (status, "") : nil }
+            defer { stop() }
+            let search = SubtitleSearch()
+            await search.search(language: "fr", for: film(), model)
+            guard case .failed(let message) = search.state else { return XCTFail("failure expected") }
+            XCTAssertEqual(message.contains("does not allow"), !signsOut)
+            XCTAssertEqual(model.client == nil, signsOut)
+        }
+    }
+
+    func testWhoCanSearchAndTexts() async throws {
+        let (model, _, stop) = try await makeModel { $0.contains("/Users/Me") ? (200, #"{"Policy":{"EnableSubtitleManagement":true}}"#) : nil }
+        defer { stop() }
+        model.play(makeItem(id: "film", type: "Movie"))
+        XCTAssertFalse(model.canSearchSubtitles, "not known yet")
+        await model.loadListRights()
+        XCTAssertTrue(model.canSearchSubtitles)
+        model.isServerUnreachable = true
+        XCTAssertFalse(model.canSearchSubtitles)
+        model.isServerUnreachable = false
+        model.play(makeItem(id: "clip", type: "Video"))
+        XCTAssertFalse(model.canSearchSubtitles, "the server only knows films and episodes")
+
+        XCTAssertEqual(OnlineSubtitleText.badges(found), ["Made for this file", "SDH"])
+        XCTAssertTrue(OnlineSubtitleText.details(found).hasPrefix("Open Subtitles · SRT · "), OnlineSubtitleText.details(found))
+        let same = ExternalSubtitle(url: "1", title: "French", language: "fre")
+        XCTAssertNil(SubtitleSearch.added(in: [same], since: [same]))
+        XCTAssertNotNil(SubtitleSearch.added(in: [same, same], since: [same]), "a second one with the same name")
+    }
+}

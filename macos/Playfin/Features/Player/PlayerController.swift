@@ -51,6 +51,8 @@ protocol PlayerEngine: AnyObject {
     func setRenderingSuspended(_ suspended: Bool)
     /// Any other mpv property (subtitle style, delay…), applied at once.
     func setProperty(_ name: String, to value: String)
+    /// Adds separate subtitles and shows them at once.
+    func show(_ subtitle: ExternalSubtitle)
     /// Clearer voices and night mode, applied at once.
     func setSound(_ settings: AppSettings)
     /// Picture on screen, at the size of the video.
@@ -60,6 +62,7 @@ protocol PlayerEngine: AnyObject {
 }
 
 extension PlayerEngine {
+    func show(_ subtitle: ExternalSubtitle) {}
     func setSound(_ settings: AppSettings) {}
     func captureFrame(withSubtitles: Bool) async -> CapturedFrame? { nil }
 }
@@ -99,6 +102,10 @@ final class PlayerController {
     var showInfoSheet: Bool = false
     /// Subtitle settings panel (gear of the subtitles window).
     var showSubtitleSettings: Bool = false
+    /// Search for subtitles on the web (same window).
+    var showSubtitleSearch = false
+    /// One of the panels in the centre of the player is open.
+    var isPanelOpen: Bool { showInfoSheet || showSubtitleSettings || showSubtitleSearch }
     /// Picture in picture (see `MiniPlayer`): small floating window with compact controls.
     var isMiniPlayer: Bool = false
     /// Frame of the window before the picture in picture, given back on exit.
@@ -682,6 +689,7 @@ final class PlayerController {
         videoResolution = ""
         dynamicRange = ""
         showInfoSheet = false
+        showSubtitleSearch = false
         wantedSecondSubtitle = nil
         // mpv keeps the delay from one file to the next: the next episode starts in sync.
         if subtitleDelay != 0 { setSubtitleDelay(0) }

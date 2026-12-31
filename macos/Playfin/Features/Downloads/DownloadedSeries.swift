@@ -125,7 +125,7 @@ struct DownloadedSeasons: View {
     }
 }
 
-/// An episode on this Mac: a click plays it.
+/// An episode on this Mac: a click opens its page, and the button on its picture plays it.
 private struct DownloadedEpisodeRow: View {
     @Environment(AppModel.self) private var model
     let episode: Movie
@@ -145,7 +145,7 @@ private struct DownloadedEpisodeRow: View {
             }
             .frame(width: 128, height: 72)
             .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-            .overlay { if isHovered { Image(systemName: "play.circle.fill").font(.system(size: 28)).foregroundStyle(.white).shadow(radius: 6) } }
+            .overlay { if isHovered { PlayOverlayButton(item: current, size: 30) } }
             .overlay(alignment: .bottom) {
                 if let fraction = current.playbackFraction { ProgressBar(fraction: fraction).padding(6) }
             }
@@ -168,11 +168,13 @@ private struct DownloadedEpisodeRow: View {
         .padding(.vertical, 10)
         .contentShape(Rectangle())
         .onHover { isHovered = $0 }
-        .onTapGesture { model.play(current) }
-        .accessibilityAction { model.play(current) }
+        .onTapGesture { model.openPage(.movie(episode.id)) }
+        .accessibilityAction { model.openPage(.movie(episode.id)) }
         .contextMenu {
             Button(current.resumeSeconds > 0 ? "Resume playback" : "Play", systemImage: "play.fill") { model.play(current) }
             WatchedMenuItems(movie: current)
+            Divider()
+            RouteLink(tr("Details"), value: Route.movie(episode.id))
         }
     }
 }

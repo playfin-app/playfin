@@ -6,6 +6,31 @@ import XCTest
 
 /// Trailers, bonuses and similar titles of the detail pages.
 final class RelatedContentTests: AppTestCase {
+    /// The page of an episode really shows its season: the first version never asked for it.
+    @MainActor
+    func testThePageOfAnEpisodeAsksForItsSeason() async throws {
+        let (model, requests) = try await connectedModel { line in
+            guard line.contains("/Shows/show/Episodes") else { return nil }
+            let items = (1...3).map { #"{"Id":"e\#($0)","Name":"\#($0)","Type":"Episode","SeriesId":"show","SeasonId":"s1","IndexNumber":\#($0)}"# }
+            return (200, #"{"Items":[\#(items.joined(separator: ","))],"TotalRecordCount":3}"#)
+        }
+        var episode = makeItem(id: "e1", type: "Episode")
+        (episode.seriesId, episode.seasonId) = ("show", "s1")
+        var shown: [[String]] = []
+        await model.loadSeason(of: episode) { shown.append($0.map(\.id)) }
+        XCTAssertEqual(shown.last, ["e1", "e2", "e3"])
+        await model.loadSeason(of: makeItem(id: "film", type: "Movie")) { _ in XCTFail("a film has no season") }
+
+        requests.withLock { $0 = [] }
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 700), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: MovieDetailView(movie: episode).environment(model))
+        window.orderFront(nil)
+        defer { window.close() }
+        await waitUntil { requests.withLock { $0.contains { $0.contains("/Shows/show/Episodes") } } }
+        XCTAssertTrue(requests.withLock { $0.contains { $0.contains("/Shows/show/Episodes") } })
+    }
+
     private func extra(_ id: String, _ kind: String) -> ItemExtra {
         ItemExtra(item: makeItem(id: id, type: kind == "Trailer" ? "Trailer" : "Video"), kind: kind)
     }

@@ -134,11 +134,7 @@ extension AppModel {
     }
 
     /// The server only looks for the subtitles of films and episodes, for the accounts allowed to.
-    func canSearchSubtitles(of item: Movie?) -> Bool {
-        !isServerUnreachable && listRights?.subtitles == true && ["Movie", "Episode"].contains(item?.itemType ?? "")
-    }
-
-    var canSearchSubtitles: Bool { playback?.isStreamed == true && canSearchSubtitles(of: playback?.movie) }
+    var playerSubtitleSearch: SubtitleSearchAccess { playback?.isStreamed == true ? subtitleSearchAccess(for: playback?.movie) : .unavailable }
 
     /// Answer to "Are you still watching?".
     func continueWatching() {

@@ -74,7 +74,6 @@ impl JellyfinClient {
         let response = self
             .http()?
             .get(&url)
-            .headers(crate::server_headers::for_url(&url))
             .header("Authorization", self.auth_header())
             .send()
             .await?;

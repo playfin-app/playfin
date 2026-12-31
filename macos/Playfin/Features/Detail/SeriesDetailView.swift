@@ -366,10 +366,14 @@ enum EpisodesSectionState: Equatable {
     }
 }
 
-/// Card representing an individual episode of a series.
+/// Card of an episode. As everywhere else: a click opens its page, and the button on its picture plays it.
 struct EpisodeRowCard: View {
     @Environment(AppModel.self) private var model
     let episode: Movie
+    /// The one whose page is open.
+    var isCurrent = false
+    /// On the page of another episode: takes its place (see `AppModel.openPage`).
+    var isSuggestion = false
     @State private var isHovered = false
 
     static let width: CGFloat = 300
@@ -379,12 +383,10 @@ struct EpisodeRowCard: View {
     }
 
     var body: some View {
-        Button {
-            model.play(currentEpisode, fromStart: false)
-        } label: {
-            content
-        }
+        RouteLink(value: Route.movie(currentEpisode.id), isSuggestion: isSuggestion) { content }
         .buttonStyle(CardButtonStyle())
+        .disabled(isCurrent)
+        .opacity(isCurrent ? 0.45 : 1)
         .onHover { isHovered = $0 }
         .contextMenu {
             Button(currentEpisode.resumeSeconds > 0 ? "Resume" : "Play", systemImage: "play.fill") {
@@ -405,8 +407,11 @@ struct EpisodeRowCard: View {
             } else if model.downloads.canDownload {
                 Button("Download", systemImage: "arrow.down.circle") { model.downloads.download([currentEpisode]) }
             }
+            Divider()
+            RouteLink(tr("Details"), value: Route.movie(currentEpisode.id))
         }
         .accessibilityLabel(currentEpisode.episodeSubtitle ?? currentEpisode.name)
+        .accessibilityAction(named: Text("Play")) { model.play(currentEpisode, fromStart: false) }
     }
 
     private var content: some View {

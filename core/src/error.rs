@@ -51,7 +51,7 @@ impl JellyfinError {
         match self {
             Self::NotFound(_) | Self::Forbidden(_) => true,
             Self::ServerError { code, .. } => {
-                // 3xx: a redirection that was not followed (see `server_headers::redirect_policy`).
+                // 3xx: a redirection that was not followed (see `redirects::same_server`).
                 (300..500).contains(code) && !matches!(code, 408 | 429)
             }
             _ => false,

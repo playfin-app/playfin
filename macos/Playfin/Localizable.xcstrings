@@ -4,16 +4,6 @@
     "" : {
       "shouldTranslate" : false
     },
-    "\"%@\" cannot be sent: its name or its value is not valid, or the app fills it in itself." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "« %@ » ne peut pas être envoyé : son nom ou sa valeur n’est pas valide, ou l’app le remplit elle-même."
-          }
-        }
-      }
-    },
     "\"%@\" is not in the library." : {
       "localizations" : {
         "fr" : {
@@ -567,16 +557,6 @@
         }
       }
     },
-    "A header has no name." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Un en-tête n’a pas de nom."
-          }
-        }
-      }
-    },
     "A light, fast native client for Jellyfin" : {
       "localizations" : {
         "fr" : {
@@ -673,16 +653,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ajouter une adresse de connexion"
-          }
-        }
-      }
-    },
-    "Add a header" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ajouter un en-tête"
           }
         }
       }
@@ -813,16 +783,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Adresse"
-          }
-        }
-      }
-    },
-    "Adds the two names of a Cloudflare service token" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ajoute les deux noms d’un jeton de service Cloudflare"
           }
         }
       }
@@ -1607,9 +1567,6 @@
         }
       }
     },
-    "Cloudflare Access" : {
-      "shouldTranslate" : false
-    },
     "Collapsed" : {
       "localizations" : {
         "fr" : {
@@ -2323,6 +2280,16 @@
         }
       }
     },
+    "Episodes of the season" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Épisodes de la saison"
+          }
+        }
+      }
+    },
     "Errors" : {
       "localizations" : {
         "fr" : {
@@ -2563,6 +2530,16 @@
         }
       }
     },
+    "For a new song, run the scheduled task of Jellyfin that downloads the missing lyrics." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pour une nouvelle chanson, lance la tâche planifiée « Télécharger les paroles manquantes » dans Jellyfin."
+          }
+        }
+      }
+    },
     "For a receiver connected by HDMI or optical cable: it decodes Dolby Digital, Dolby Digital+ and DTS itself. Dolby Atmos is played as its 7.1 base: macOS cannot pass TrueHD / Atmos through. Clearer voices and night mode need the sound to be decoded by the Mac: they replace it. Applies at the next playback." : {
       "localizations" : {
         "fr" : {
@@ -2706,26 +2683,6 @@
         }
       }
     },
-    "Headers of this server" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "En-têtes de ce serveur"
-          }
-        }
-      }
-    },
-    "Headers…" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "En-têtes…"
-          }
-        }
-      }
-    },
     "Hide" : {
       "localizations" : {
         "fr" : {
@@ -2768,6 +2725,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Home"
+          }
+        }
+      }
+    },
+    "If it never finds anything, check the account given to the plugin \"%@\" in Jellyfin." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si rien n’est jamais trouvé, vérifie le compte donné à l’extension « %@ » dans Jellyfin."
           }
         }
       }
@@ -3581,16 +3548,6 @@
         }
       }
     },
-    "My server is behind a gate (Cloudflare Access…)" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mon serveur est derrière un portail (Cloudflare Access…)"
-          }
-        }
-      }
-    },
     "Name" : {
       "localizations" : {
         "fr" : {
@@ -3737,6 +3694,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Épisode suivant dans %lld s"
+          }
+        }
+      }
+    },
+    "Next episodes" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Épisodes suivants"
           }
         }
       }
@@ -4031,12 +3998,12 @@
         }
       }
     },
-    "Nothing found in this language. The server needs a plugin for this, such as Open Subtitles." : {
+    "Nothing found in this language." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Rien trouvé dans cette langue. Le serveur a besoin d’un plugin pour cela, comme Open Subtitles."
+            "value" : "Rien trouvé dans cette langue."
           }
         }
       }
@@ -5332,16 +5299,6 @@
         }
       }
     },
-    "Remove this header" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Enlever cet en-tête"
-          }
-        }
-      }
-    },
     "Remove your photo" : {
       "localizations" : {
         "fr" : {
@@ -5708,16 +5665,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Envoyer le Dolby et le DTS tels quels à l’ampli"
-          }
-        }
-      }
-    },
-    "Sent with every request to this server, and to no other. They are kept like your sessions, in a file that only your account on this Mac can read." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Envoyés avec chaque requête à ce serveur, et à aucun autre. Ils sont gardés comme tes sessions, dans un fichier que seul ton compte sur ce Mac peut lire."
           }
         }
       }
@@ -6718,16 +6665,6 @@
         }
       }
     },
-    "The headers could not be saved." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Les en-têtes n’ont pas pu être enregistrés."
-          }
-        }
-      }
-    },
     "The list is deleted from the server for good. The videos and songs it contains are kept." : {
       "localizations" : {
         "fr" : {
@@ -6838,6 +6775,26 @@
         }
       }
     },
+    "The plugin \"%@\" is installed: restart your Jellyfin server to use it." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’extension « %@ » est installée : redémarre ton serveur Jellyfin pour l’utiliser."
+          }
+        }
+      }
+    },
+    "The plugin \"%@\" is turned off, or does not work, on your server." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’extension « %@ » est désactivée, ou ne fonctionne pas, sur ton serveur."
+          }
+        }
+      }
+    },
     "The request server does not answer." : {
       "localizations" : {
         "fr" : {
@@ -6868,12 +6825,12 @@
         }
       }
     },
-    "The request server refuses the connection. If it is behind a gate, add its headers." : {
+    "The request server refuses the connection." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Le serveur de demandes refuse la connexion. S’il est derrière un portail, ajoute ses en-têtes."
+            "value" : "Le serveur de demandes refuse la connexion."
           }
         }
       }
@@ -7058,12 +7015,12 @@
         }
       }
     },
-    "Then the search also shows the films and series that your library does not have, and you can ask for them. Playfin signs in there with the open profile: only give the address of a server you trust." : {
+    "Then the search also shows the films and series that your library does not have, and you can ask for them. Playfin signs in there with the open profile: only give the address of a server you trust. Their posters may come from TMDB (themoviedb.org)." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La recherche montre alors aussi les films et les séries absents de ta bibliothèque, et tu peux les demander. Playfin s’y connecte avec le profil ouvert : ne donne que l’adresse d’un serveur de confiance."
+            "value" : "La recherche montre alors aussi les films et séries absents de ta bibliothèque, et tu peux les demander. Playfin s’y connecte avec le profil ouvert : ne donne que l’adresse d’un serveur de confiance. Leurs affiches peuvent venir de TMDB (themoviedb.org)."
           }
         }
       }
@@ -7398,16 +7355,6 @@
         }
       }
     },
-    "To see the posters, turn on \"Enable Image Caching\" in the general settings of your request server." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pour voir les affiches, active « Activer la mise en cache d’images » dans les réglages généraux de ton serveur de demandes."
-          }
-        }
-      }
-    },
     "Top rated" : {
       "localizations" : {
         "fr" : {
@@ -7654,16 +7601,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Utilise le volume mesuré par le serveur. Une chanson qu’il n’a pas mesurée reste comme elle est."
-          }
-        }
-      }
-    },
-    "Value" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Valeur"
           }
         }
       }
@@ -8084,6 +8021,16 @@
         }
       }
     },
+    "Your account may not add subtitles. In Jellyfin, an administrator can allow it: Dashboard ▸ Users." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ton compte n’a pas le droit d’ajouter des sous-titres. Dans Jellyfin, un administrateur peut l’autoriser : Tableau de bord ▸ Utilisateurs."
+          }
+        }
+      }
+    },
     "Your account may not see what this group is watching." : {
       "localizations" : {
         "fr" : {
@@ -8104,12 +8051,42 @@
         }
       }
     },
+    "Your server has no plugin to look for them. In Jellyfin, open Dashboard ▸ Plugins, install \"LrcLib Lyrics\", restart the server, then run the scheduled task that downloads the missing lyrics." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ton serveur n’a pas d’extension pour les chercher. Dans Jellyfin, ouvre Tableau de bord ▸ Extensions, installe « LrcLib Lyrics », redémarre le serveur, puis lance la tâche planifiée « Télécharger les paroles manquantes »."
+          }
+        }
+      }
+    },
+    "Your server has no plugin to look for them. In Jellyfin, open Dashboard ▸ Plugins, install \"Open Subtitles\", restart the server, then give the plugin an account of opensubtitles.com." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ton serveur n’a pas d’extension pour les chercher. Dans Jellyfin, ouvre Tableau de bord ▸ Extensions, installe « Open Subtitles », redémarre le serveur, puis donne à l’extension un compte opensubtitles.com."
+          }
+        }
+      }
+    },
     "Your server has not measured this song: it stays as it is." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ton serveur n’a pas mesuré cette chanson : elle reste telle quelle."
+          }
+        }
+      }
+    },
+    "Your server needs a plugin to look for them, such as \"%@\": ask the person who manages it." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ton serveur a besoin d’une extension pour les chercher, comme « %@ » : demande à la personne qui s’en occupe."
           }
         }
       }
@@ -8226,16 +8203,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "mpv et FFmpeg sont utilisés dans leur version LGPL et liés dynamiquement."
-          }
-        }
-      }
-    },
-    "own headers" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "en-têtes ajoutés"
           }
         }
       }

@@ -50,3 +50,8 @@ Going from one suggestion to the next replaces the page instead of adding one: "
 ## Answers that come back late
 
 The profile, the page or the video can change while the server answers. The client and the profile are noted before the request and compared after it: a late answer changes nothing. An expired session (401) is reported by the secondary requests too (lists, similar titles, extras, change of quality), instead of being shown as an empty answer.
+
+## Episodes
+
+- One rule everywhere (home, season, downloads, lists): a click on an episode opens its page, and the button on its picture plays it. In a season, the whole card used to play it: its page could not be reached.
+- Under an episode, its whole season, open on the next one. Going from one to the next takes the place of the page, as for "More like this".

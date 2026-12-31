@@ -155,17 +155,44 @@ final class SubtitleSearchTests: AppTestCase {
             return line.hasPrefix("GET /Items/film?") ? (200, Self.item(isThere.withLock { $0 } ? ["French", "New"] : ["French"])) : nil
         }
         defer { stop() }
-        XCTAssertFalse(model.canSearchSubtitles(of: makeItem(id: "film", type: "Movie")), "not known yet")
+        XCTAssertEqual(model.subtitleSearchAccess(for: makeItem(id: "film", type: "Movie")), .unavailable, "not known yet")
         await model.loadListRights()
-        XCTAssertTrue(model.canSearchSubtitles(of: makeItem(id: "film", type: "Movie")))
-        XCTAssertFalse(model.canSearchSubtitles(of: makeItem(id: "show", type: "Series")))
-        XCTAssertFalse(model.canSearchSubtitles(of: nil))
+        XCTAssertEqual(model.subtitleSearchAccess(for: makeItem(id: "film", type: "Movie")), .allowed)
+        XCTAssertEqual(model.subtitleSearchAccess(for: makeItem(id: "show", type: "Series")), .unavailable)
+        XCTAssertEqual(model.subtitleSearchAccess(for: nil), .unavailable)
         XCTAssertNil(model.playback)
         let search = SubtitleSearch()
         search.pause = .milliseconds(5)
         let added = await search.add(found, to: SubtitleTarget(itemId: "film"), model)
         XCTAssertNotNil(added)
         XCTAssertFalse(search.addingFailed)
+    }
+
+    /// Nothing found: the app says what the server lacks, as far as this account may know it.
+    func testWhatTheServerLacks() async throws {
+        func help(_ feature: PluginFeature, _ plugins: [(String, PluginState)]) -> PluginHelp {
+            PluginHelp(feature, among: plugins.map { ServerPlugin(name: $0.0, state: $0.1) })
+        }
+        XCTAssertEqual(help(.subtitles, [("Subtitle Extract", .active), ("Trakt", .active)]), .missing, "it only reads those of the files")
+        XCTAssertEqual(help(.subtitles, [("Open Subtitles", .active)]), .ready("Open Subtitles"))
+        XCTAssertEqual(help(.subtitles, [("Open Subtitles", .off), ("SubBuzz", .active)]), .ready("SubBuzz"), "one is enough")
+        XCTAssertEqual(help(.lyrics, [("LrcLib Lyrics", .needsRestart)]), .needsRestart("LrcLib Lyrics"))
+        XCTAssertEqual(help(.lyrics, [("LrcLib Lyrics", .off)]), .turnedOff("LrcLib Lyrics"))
+        XCTAssertTrue(PluginHelp.missing.text(for: .subtitles).contains("opensubtitles.com"))
+        XCTAssertTrue(PluginHelp.missing.text(for: .lyrics).contains("LrcLib Lyrics"))
+        XCTAssertTrue(PluginHelp.unknown.text(for: .lyrics).contains("ask the person"))
+
+        for (status, body, expected) in [(200, "[]", PluginHelp.missing), (403, "", .unknown)] {
+            let (model, _, stop) = try await makeModel { $0.hasPrefix("GET /Plugins") ? (status, body) : nil }
+            defer { stop() }
+            let answer = await model.pluginHelp(for: .lyrics)
+            XCTAssertEqual(answer, expected)
+            XCTAssertNotNil(model.client, "not to be told is not a session that ended")
+        }
+        let (model, _, stop) = try await makeModel { $0.contains("/Users/Me") ? (200, #"{"Policy":{"EnableSubtitleManagement":false}}"#) : nil }
+        defer { stop() }
+        await model.loadListRights()
+        XCTAssertEqual(model.subtitleSearchAccess(for: makeItem(id: "film", type: "Movie")), .refused, "said, not hidden")
     }
 
     func testAForbiddenOrExpiredSearch() async throws {
@@ -184,14 +211,14 @@ final class SubtitleSearchTests: AppTestCase {
         let (model, _, stop) = try await makeModel { $0.contains("/Users/Me") ? (200, #"{"Policy":{"EnableSubtitleManagement":true}}"#) : nil }
         defer { stop() }
         model.play(makeItem(id: "film", type: "Movie"))
-        XCTAssertFalse(model.canSearchSubtitles, "not known yet")
+        XCTAssertEqual(model.playerSubtitleSearch, .unavailable, "not known yet")
         await model.loadListRights()
-        XCTAssertTrue(model.canSearchSubtitles)
+        XCTAssertEqual(model.playerSubtitleSearch, .allowed)
         model.isServerUnreachable = true
-        XCTAssertFalse(model.canSearchSubtitles)
+        XCTAssertEqual(model.playerSubtitleSearch, .unavailable)
         model.isServerUnreachable = false
         model.play(makeItem(id: "clip", type: "Video"))
-        XCTAssertFalse(model.canSearchSubtitles, "the server only knows films and episodes")
+        XCTAssertEqual(model.playerSubtitleSearch, .unavailable, "the server only knows films and episodes")
 
         XCTAssertEqual(OnlineSubtitleText.badges(found), ["Made for this file", "SDH"])
         XCTAssertTrue(OnlineSubtitleText.details(found).hasPrefix("Open Subtitles · SRT · "), OnlineSubtitleText.details(found))

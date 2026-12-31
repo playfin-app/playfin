@@ -177,7 +177,6 @@ struct LoginView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-                HeadersButton(address: serverUrl)
             }
         }
     }

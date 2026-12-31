@@ -959,10 +959,9 @@ async fn an_existing_file_is_not_overwritten() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// Some servers keep their files elsewhere, and a gate sends to its sign-in page: not the same thing.
+/// Some servers keep their files elsewhere. The sign-in page of a hotel Wi-Fi is not one of them.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_download_is_followed_to_a_file_but_not_to_a_page() {
-    let _table = crate::server_headers::TABLE_IN_USE.lock().await;
     let elsewhere = MockServer::start().await;
     let file = FileResponder::new(data(MIB), "\"v1\"");
     Mock::given(path_regex("^/file$"))
@@ -990,25 +989,6 @@ async fn a_download_is_followed_to_a_file_but_not_to_a_page() {
         let manager = manager(&server, &dir, settings(&dir, 1));
         manager.clone().enqueue(vec![movie("a")]).await.unwrap();
         wait_for(&manager, "a", state).await;
-
-        // Even removed while a request is on its way: it still carries them.
-        let headers = vec![crate::ServerHeader {
-            name: "X-Gate".into(),
-            value: "s3cret".into(),
-        }];
-        crate::set_server_headers(vec![crate::ServerHeaders {
-            address: server.uri(),
-            headers,
-        }]);
-        crate::set_server_headers(Vec::new());
-        let before = elsewhere.received_requests().await.unwrap().len();
-        let url = format!("{}/Items/b/Download", server.uri());
-        assert!(manager.request(&url, None).await.is_err());
-        assert_eq!(
-            elsewhere.received_requests().await.unwrap().len(),
-            before,
-            "the headers would have gone there too"
-        );
         let _ = std::fs::remove_dir_all(dir);
     }
 }

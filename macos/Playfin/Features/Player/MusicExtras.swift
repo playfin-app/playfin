@@ -8,6 +8,8 @@ struct LyricsView: View {
 
     private enum Content: Equatable { case loading, unavailable, lines([LyricLine]) }
     @State private var content = Content.loading
+    /// What the server lacks, once there are no lyrics.
+    @State private var help: PluginHelp?
 
     var body: some View {
         Group {
@@ -17,7 +19,7 @@ struct LyricsView: View {
             case .unavailable:
                 message(tr("The lyrics could not be read."))
             case .lines(let lines) where lines.isEmpty:
-                message(tr("No lyrics for this song."))
+                message(help?.text(for: .lyrics) ?? tr("No lyrics for this song."))
             case .lines(let lines):
                 LyricLines(lines: lines, current: currentLyric(lines: lines, seconds: controller.displayedTime).map(Int.init)) {
                     controller.seek(absolute: $0)
@@ -27,14 +29,16 @@ struct LyricsView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .task(id: song.id) {
             content = .loading
+            help = nil
             let lines = await model.lyrics(of: song)
             guard !Task.isCancelled else { return }
             content = lines.map(Content.lines) ?? .unavailable
+            if lines?.isEmpty == true { help = await model.pluginHelp(for: .lyrics) }
         }
     }
 
     private func message(_ text: String) -> some View {
-        Text(text).font(.title3).foregroundStyle(.white.opacity(0.62))
+        Text(text).font(.title3).foregroundStyle(.white.opacity(0.62)).multilineTextAlignment(.center).frame(maxWidth: 440)
     }
 }
 

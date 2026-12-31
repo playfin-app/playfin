@@ -46,7 +46,6 @@ struct RequestsSection: View {
                     Label("Remote address over http: the token would travel in clear text. Prefer https.", systemImage: "exclamationmark.triangle.fill")
                         .font(.caption).foregroundStyle(Theme.Colors.warning)
                 }
-                if !address.isEmpty { HeadersButton(address: address) }
                 if let problem { Text(problem).font(.caption).foregroundStyle(Theme.Colors.error) }
             }
         } header: {
@@ -54,7 +53,8 @@ struct RequestsSection: View {
         } footer: {
             Text("""
                 Then the search also shows the films and series that your library does not have, and you can ask for them. Playfin \
-                signs in there with the open profile: only give the address of a server you trust.
+                signs in there with the open profile: only give the address of a server you trust. Their posters may come from \
+                TMDB (themoviedb.org).
                 """)
                 .font(.caption).foregroundStyle(.secondary)
         }
@@ -100,7 +100,7 @@ struct RequestsSection: View {
                 needsPassword = outcome == .needsPassword
                 if outcome == .signedIn { (username, password) = ("", "") }
             case .failure(JellyfinError.Unauthorized) where !usesPassword:
-                problem = tr("The request server refuses the connection. If it is behind a gate, add its headers.")
+                problem = tr("The request server refuses the connection.")
             case .failure(let error):
                 problem = Self.message(for: error)
             }

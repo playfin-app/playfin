@@ -13,6 +13,8 @@ struct MovieDetailView: View {
     /// Files of the movie, and the one chosen on this page.
     @State private var versions: [MediaVersion] = []
     @State private var versionId: String?
+    /// The other episodes of its season, for an episode.
+    @State private var season: [Movie] = []
 
     private var currentMovie: Movie {
         model.movie(id: movie.id) ?? movie
@@ -53,6 +55,7 @@ struct MovieDetailView: View {
                 AfterPageChange {
                     CastCrewSection(movie: currentMovie)
                         .padding(.top, 12)
+                    if season.count > 1 { EpisodeSeasonSection(episode: currentMovie, episodes: season) }
                     RelatedSections(content: related)
                     DetailAboutSection(item: currentMovie, fileItemId: currentMovie.id, versionId: versionId)
                 }
@@ -69,6 +72,10 @@ struct MovieDetailView: View {
         }
         // The cast is not in the lists (to keep them light): we load it here.
         .task { await model.loadDetails(of: movie.id) }
+        // Opened from a list that does not give the season: known with the details.
+        .task(id: currentMovie.seasonId) {
+            await model.loadSeason(of: currentMovie) { episodes in withAnimation(Theme.Motion.fade) { season = episodes } }
+        }
         .task {
             let files = await model.mediaVersions(for: movie.id)
             withAnimation(Theme.Motion.fade) { versions = files }

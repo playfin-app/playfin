@@ -3,7 +3,7 @@ import Observation
 import os
 
 /// Request server (Seerr, Jellyseerr) of the open profile: to ask for a film or a series that the library does not have.
-/// Its address is typed by the user; nothing is sent anywhere else.
+/// Its address is typed by the user; the account is not given to anyone else.
 @MainActor
 @Observable
 final class RequestsModel {
@@ -25,8 +25,6 @@ final class RequestsModel {
 
     private(set) var address: String?
     private(set) var isSignedIn = false
-    /// This server can hand out the posters, but its administrator has to turn it on.
-    private(set) var givesPosters = true
     @ObservationIgnored private var client: RequestClient?
     @ObservationIgnored private var profile: String?
     private let logger = Logger(subsystem: "com.playfin.app", category: "Requests")
@@ -45,9 +43,6 @@ final class RequestsModel {
         guard let data = try? JSONEncoder().encode(all) else { return false }
         return SecretFile.write(data, to: file)
     }
-
-    /// Addresses in use, whose headers must be kept (see `HeaderStore`).
-    static var savedAddresses: [String] { ((try? read()) ?? [:]).values.map(\.address) }
 
     // MARK: Session
 
@@ -153,11 +148,7 @@ final class RequestsModel {
     func missingTitles(_ text: String) async throws -> [RequestableTitle] {
         guard let client, isSignedIn else { throw JellyfinError.NotLoggedIn(message: "request server") }
         do {
-            async let posters = client.givesPosters()
-            let titles = try await client.search(text: text, language: InterfaceLanguage.current).filter { $0.status != .available }
-            let gives = await posters
-            if client === self.client { givesPosters = gives }
-            return titles
+            return try await client.search(text: text, language: InterfaceLanguage.current).filter { $0.status != .available }
         } catch {
             throw await explained(error, from: client)
         }

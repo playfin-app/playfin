@@ -1854,80 +1854,6 @@ async fn the_page_of_another_server_is_not_a_success() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// The gate only opens with its header, and the header does not go to another server.
-#[tokio::test]
-async fn the_headers_of_a_server_go_with_every_request_but_not_elsewhere() {
-    use wiremock::matchers::{header, method, path};
-    use wiremock::{Mock, ResponseTemplate};
-    let _table = crate::server_headers::TABLE_IN_USE.lock().await;
-    let gate = wiremock::MockServer::start().await;
-    let other = wiremock::MockServer::start().await;
-    mount_get(&other, "/stolen", 200, r#"{"Items":[]}"#).await;
-    Mock::given(path("/Playlists/moved/Items"))
-        .respond_with(
-            ResponseTemplate::new(302)
-                .insert_header("Location", format!("{}/stolen", other.uri()).as_str()),
-        )
-        .mount(&gate)
-        .await;
-    Mock::given(header("CF-Access-Client-Secret", "s3cret"))
-        .respond_with(ResponseTemplate::new(200).set_body_string(
-            r#"{"Id":"srv","ServerName":"N","Version":"10.11.0","Items":[],"CanEdit":true}"#,
-        ))
-        .with_priority(9)
-        .mount(&gate)
-        .await;
-    Mock::given(method("GET"))
-        .respond_with(ResponseTemplate::new(403))
-        .with_priority(10)
-        .mount(&gate)
-        .await;
-    let (client, dir) = client_of(&gate);
-    assert!(client.playlists().await.is_err(), "the gate is closed");
-    crate::set_server_headers(vec![crate::ServerHeaders {
-        address: gate.uri(),
-        headers: vec![crate::ServerHeader {
-            name: "CF-Access-Client-Secret".into(),
-            value: "s3cret".into(),
-        }],
-    }]);
-    client.playlists().await.unwrap();
-    assert!(client.can_edit_playlist("p".into()).await.unwrap());
-    crate::validate_server(&gate.uri()).await.unwrap();
-    let fields = client.playback_header().unwrap();
-    assert!(
-        fields.ends_with(",cf-access-client-secret: s3cret"),
-        "{fields}"
-    );
-
-    // Neither an answer nor a success: the server was never reached.
-    let read = client.playlist_entries("moved".into(), None).await;
-    let written = client
-        .post("/Playlists/moved/Items", serde_json::json!({}))
-        .await;
-    for answer in [read.map(|_| ()), written] {
-        assert!(
-            matches!(answer, Err(JellyfinError::ServerError { code: 302, .. })),
-            "{answer:?}"
-        );
-    }
-    assert!(
-        other.received_requests().await.unwrap().is_empty(),
-        "the secret was not taken elsewhere"
-    );
-
-    // The address changes between the making of a request and its sending.
-    client.set_server_url(&other.uri());
-    let request = client.http().unwrap().get(client.url("/stolen"));
-    client.set_server_url(&gate.uri());
-    client.send(request).await.unwrap();
-    let received = other.received_requests().await.unwrap();
-    assert_eq!(received.len(), 1);
-    assert!(!received[0].headers.contains_key("cf-access-client-secret"));
-    crate::set_server_headers(Vec::new());
-    let _ = std::fs::remove_dir_all(dir);
-}
-
 #[tokio::test]
 async fn a_code_is_approved_by_the_account() {
     use wiremock::matchers::{method, path, query_param};
@@ -1969,5 +1895,40 @@ async fn songs_at_random_come_from_the_whole_library() {
         .await
         .unwrap();
     assert_eq!(songs.len(), 1);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Only an administrator may read them. The status is a word, or a number on an older server.
+#[tokio::test]
+async fn the_plugins_of_the_server_and_their_state() {
+    let server = wiremock::MockServer::start().await;
+    let body = r#"[{"Name":"Open Subtitles","Status":"Active"},{"Name":"LrcLib Lyrics","Status":"Restart"},
+        {"Name":"Old","Status":-1},{"Name":"New","Status":1},{"Name":"Plain"}]"#;
+    mount_get(&server, "/Plugins", 200, body).await;
+    let (client, dir) = client_of(&server);
+    let read: Vec<_> = client
+        .plugins()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|p| (p.name, p.state))
+        .collect();
+    let expected = [
+        ("Open Subtitles", PluginState::Active),
+        ("LrcLib Lyrics", PluginState::NeedsRestart),
+        ("Old", PluginState::Off),
+        ("New", PluginState::NeedsRestart),
+        ("Plain", PluginState::Active),
+    ];
+    assert_eq!(read, expected.map(|(n, s)| (n.to_string(), s)));
+    let _ = std::fs::remove_dir_all(dir);
+
+    let closed = wiremock::MockServer::start().await;
+    mount_get(&closed, "/Plugins", 403, "").await;
+    let (client, dir) = client_of(&closed);
+    assert!(matches!(
+        client.plugins().await,
+        Err(JellyfinError::Forbidden(_))
+    ));
     let _ = std::fs::remove_dir_all(dir);
 }

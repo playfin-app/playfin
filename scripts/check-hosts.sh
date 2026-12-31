@@ -84,6 +84,7 @@ ALLOWED_EXACT_DOMAINS = {
     "srv-b",
     # Ecosystem, standards, and tooling
     "github.com",
+    "image.tmdb.org",  # posters of the titles that the library does not have (decision 0017)
     "raw.githubusercontent.com",
     "apple.com",
     "developer.apple.com",

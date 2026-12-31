@@ -286,11 +286,9 @@ struct PlayerControlsOverlay: View {
                                          controller.showSubtitleSettings = true
                                      })
                         SecondSubtitlesPicker(controller: controller)
-                        if model?.canSearchSubtitles == true {
-                            FindSubtitlesButton {
-                                openPopover = nil
-                                controller.showSubtitleSearch = true
-                            }
+                        FindSubtitlesButton(access: model?.playerSubtitleSearch ?? .unavailable) {
+                            openPopover = nil
+                            controller.showSubtitleSearch = true
                         }
                     }
                 }

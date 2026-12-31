@@ -145,20 +145,32 @@ enum OnlineSubtitleText {
 
 /// Under the subtitles of a video, in the player as on its page.
 struct FindSubtitlesButton: View {
+    let access: AppModel.SubtitleSearchAccess
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            Label("Find subtitles online…", systemImage: "magnifyingglass")
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(.white)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
+        if access != .unavailable {
+            VStack(alignment: .leading, spacing: 4) {
+                Button(action: action) {
+                    Label("Find subtitles online…", systemImage: "magnifyingglass")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(access == .refused)
+                .opacity(access == .refused ? 0.5 : 1)
+                // Said, not hidden: otherwise nobody knows what is missing.
+                if access == .refused {
+                    Text("Your account may not add subtitles. In Jellyfin, an administrator can allow it: Dashboard ▸ Users.")
+                        .font(.caption).foregroundStyle(.white.opacity(0.62)).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(.horizontal, 18)
+            .padding(.bottom, 16)
+            .frame(width: 300)
         }
-        .buttonStyle(.plain)
-        .padding(.horizontal, 18)
-        .padding(.bottom, 16)
-        .frame(width: 300)
     }
 }
 
@@ -171,6 +183,8 @@ struct SubtitleSearchSheet: View {
     let onClose: () -> Void
     let onAdded: (ExternalSubtitle) -> Void
     @Environment(AppModel.self) private var model
+    /// What the server lacks, once nothing was found.
+    @State private var help: PluginHelp?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -202,6 +216,7 @@ struct SubtitleSearchSheet: View {
         .onExitCommand(perform: onClose)
         .task(id: language) {
             if !search.hasResults(in: language) { await search.search(language: language, for: target, model) }
+            if search.state == .found([]) { help = await model.pluginHelp(for: .subtitles) }
         }
     }
 
@@ -217,7 +232,7 @@ struct SubtitleSearchSheet: View {
         case .failed(let message):
             notice(message, systemImage: "exclamationmark.triangle")
         case .found(let list) where list.isEmpty:
-            notice(tr("Nothing found in this language. The server needs a plugin for this, such as Open Subtitles."), systemImage: "captions.bubble")
+            notice(help?.text(for: .subtitles) ?? tr("Nothing found in this language."), systemImage: "captions.bubble")
         case .found(let list):
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {

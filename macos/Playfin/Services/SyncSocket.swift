@@ -18,8 +18,8 @@ final class SyncSocket: SyncConnection {
 
     init(_ request: SocketRequest) throws {
         guard let url = URL(string: request.url) else { throw URLError(.badURL) }
-        // The headers of a server behind a gate go with it, like the token: never in the address.
-        var urlRequest = URLRequest(toServer: url)
+        // The token goes in a header: never in the address.
+        var urlRequest = URLRequest(url: url)
         urlRequest.setValue(request.authorization, forHTTPHeaderField: "Authorization")
         let session = URLSession(configuration: .ephemeral, delegate: NoRedirect(), delegateQueue: nil)
         let task = session.webSocketTask(with: urlRequest)

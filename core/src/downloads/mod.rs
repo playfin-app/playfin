@@ -218,9 +218,6 @@ impl DownloadManager {
         let http = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(5))
             .read_timeout(Duration::from_secs(30))
-            .redirect(crate::server_headers::redirect_policy(
-                crate::server_headers::Redirections::Files,
-            ))
             .build()
             .map_err(|e| JellyfinError::Network(e.to_string()))?;
         let rate = settings.bandwidth_limit_kbps as u64 * 1024;
@@ -362,7 +359,6 @@ impl DownloadManager {
             .inner
             .http
             .get(url)
-            .headers(crate::server_headers::for_url(url))
             .header("Authorization", self.client().auth_header());
         if let Some((start, end)) = range {
             request = request.header("Range", format!("bytes={start}-{end}"));

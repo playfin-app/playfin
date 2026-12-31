@@ -423,7 +423,7 @@ struct DetailTrackButtons: View {
     @State private var search = SubtitleSearch()
     @State private var isSearching = false
 
-    private var canSearch: Bool { model.canSearchSubtitles(of: model.movie(id: itemId)) }
+    private var searchAccess: AppModel.SubtitleSearchAccess { model.subtitleSearchAccess(for: model.movie(id: itemId)) }
 
     var body: some View {
         HStack(spacing: 14) {
@@ -448,7 +448,7 @@ struct DetailTrackButtons: View {
                 tint: selection.subtitleId != nil || selection.subtitlesOff ? Theme.Colors.accent : Theme.Colors.textPrimary,
                 caption: tr("Subtitles"), help: tr("Subtitles")
             ) { toggle(.subtitles) }
-            .disabled(subtitleTracks.isEmpty && !canSearch)
+            .disabled(subtitleTracks.isEmpty && searchAccess == .unavailable)
             .popover(isPresented: isOpen(.subtitles), arrowEdge: .bottom) {
                 VStack(spacing: 0) {
                     TrackPopover(
@@ -463,11 +463,9 @@ struct DetailTrackButtons: View {
                             openKind = nil
                         }
                     )
-                    if canSearch {
-                        FindSubtitlesButton {
-                            openKind = nil
-                            isSearching = true
-                        }
+                    FindSubtitlesButton(access: searchAccess) {
+                        openKind = nil
+                        isSearching = true
                     }
                 }
             }

@@ -5,6 +5,7 @@ mod media;
 mod music;
 mod playback;
 mod playlists;
+mod plugins;
 mod subtitles;
 mod sync_play;
 #[cfg(test)]
@@ -13,6 +14,7 @@ mod tests;
 pub use music::*;
 pub use playback::{ConversionRequest, ServerStream};
 pub use playlists::{ListRights, PlaylistEntry};
+pub use plugins::{PluginState, ServerPlugin};
 pub use subtitles::OnlineSubtitle;
 pub use sync_play::*;
 
@@ -133,9 +135,7 @@ impl JellyfinClient {
             http: reqwest::Client::builder()
                 .connect_timeout(Duration::from_secs(3))
                 .timeout(Duration::from_secs(20))
-                .redirect(crate::server_headers::redirect_policy(
-                    crate::server_headers::Redirections::SameServer,
-                ))
+                .redirect(crate::redirects::same_server())
                 .build()
                 .map_err(|e| e.to_string()),
             server_url: Mutex::new(server_url.trim_end_matches('/').to_string()),
@@ -254,7 +254,6 @@ impl JellyfinClient {
         let Ok(http) = self.http() else { return };
         let _ = http
             .post(format!("{url}/Sessions/Logout"))
-            .headers(crate::server_headers::for_url(url))
             .header("Authorization", header)
             .timeout(Duration::from_secs(3))
             .send()
@@ -532,12 +531,7 @@ impl JellyfinClient {
         &self,
         request: reqwest::RequestBuilder,
     ) -> Result<reqwest::Response, JellyfinError> {
-        // The headers of the address really asked for: the server may have changed since the request was made.
-        let (http, request) = request.build_split();
-        let request = request?;
-        let extra = crate::server_headers::for_url(request.url().as_str());
-        let response = reqwest::RequestBuilder::from_parts(http, request)
-            .headers(extra)
+        let response = request
             .header("Authorization", self.auth_header())
             .send()
             .await?;

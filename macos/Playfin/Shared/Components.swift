@@ -35,12 +35,14 @@ struct PressableButtonStyle: ButtonStyle {
 
 extension View {
     /// Says what a button is for, just under it, when the pointer stays on it. For the buttons that are only an icon.
-    func hoverHint(_ text: String) -> some View { modifier(HoverHint(text: text)) }
+    /// `edge`: side towards which it goes on. To the left at first, since most of these buttons are at the right of the window.
+    func hoverHint(_ text: String, towards edge: HorizontalEdge = .leading) -> some View { modifier(HoverHint(text: text, edge: edge)) }
 }
 
 /// Easier to notice than the help tags of the system. Not at once: moving across the buttons must not make them flash.
 struct HoverHint: ViewModifier {
     let text: String
+    var edge = HorizontalEdge.leading
     @State var isShown = false
     @State private var waiting: Task<Void, Never>?
 
@@ -58,8 +60,7 @@ struct HoverHint: ViewModifier {
                 }
             }
             .onDisappear { waiting?.cancel() }
-            // Towards the left: these buttons are at the right of the window.
-            .overlay(alignment: .bottomTrailing) {
+            .overlay(alignment: edge == .leading ? .bottomTrailing : .bottomLeading) {
                 if isShown { HoverHintLabel(text: text).offset(y: 34).transition(.opacity) }
             }
             .animation(Theme.Motion.hover, value: isShown)

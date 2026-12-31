@@ -134,12 +134,9 @@ extension AppModel {
         let session = SessionStore.load(serverId: profile.serverId, userId: profile.userId)
         let leaving = wasActive ? client : session.map { JellyfinClient.restore(info: $0, cacheDir: Self.cacheDirectory) }
         let requestServer = RequestsModel.forget(profile: profile.id)
-        let change = HeaderStore.changes
         Task {
             try? await leaving?.logout() // also clears the cache of this profile
             await requestServer?.signOut()
-            // Last: a gate would not let these two requests through without its headers.
-            forgetHeaders(of: profile.addresses.map(\.url) + [requestServer?.address()].compactMap { $0 }, asOf: change)
         }
         SessionStore.delete(serverId: profile.serverId, userId: profile.userId)
 
@@ -172,24 +169,13 @@ extension AppModel {
             }
         }
         try? ProfileStore.saveAll(all)
-        let former = profiles.filter { $0.serverId == serverId }.flatMap(\.addresses).map(\.url)
         refreshProfiles()
-        forgetHeaders(of: former)
     }
 
     /// Ends the session of the request server, and forgets its address.
     func disconnectRequests() {
         let server = requests.disconnect()
-        let change = HeaderStore.changes
-        Task {
-            await server?.signOut()
-            if let server { forgetHeaders(of: [server.address()], asOf: change) }
-        }
-    }
-
-    private func forgetHeaders(of removed: [String], asOf change: Int = HeaderStore.changes) {
-        guard let profiles = try? ProfileStore.loadAll() else { return }
-        HeaderStore.forget(removed, unlessIn: profiles.flatMap(\.addresses).map(\.url) + RequestsModel.savedAddresses, asOf: change)
+        Task { await server?.signOut() }
     }
 
     func moveAddress(forServer serverId: String, from: Int, to: Int) {

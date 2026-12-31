@@ -19,8 +19,8 @@ mod media_info;
 mod models;
 pub mod profiles;
 mod progress;
+mod redirects;
 mod seerr;
-mod server_headers;
 pub mod settings;
 pub mod store;
 mod trickplay;
@@ -36,7 +36,6 @@ pub use models::*;
 pub use profiles::*;
 pub use progress::*;
 pub use seerr::*;
-pub use server_headers::*;
 pub use settings::*;
 pub use trickplay::*;
 

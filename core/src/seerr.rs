@@ -1,5 +1,5 @@
 //! Asking for a film or a series that the library does not have, through the user's own request server (Seerr, formerly
-//! Jellyseerr and Overseerr). Nothing else is contacted: the posters come through it too.
+//! Jellyseerr and Overseerr). The posters come through it when it keeps them, otherwise from TMDB, as on its own pages.
 
 use crate::JellyfinError;
 use reqwest::header::{COOKIE, HeaderValue};
@@ -214,24 +214,6 @@ impl RequestClient {
     }
 
     /// Films and series matching a text, whether the library has them or not. `language`: of the titles ("fr").
-    /// Does this server hand out the posters itself? Off at first ("Enable Image Caching", in its settings): its own pages
-    /// then take them from another website, which the app does not do.
-    pub async fn gives_posters(&self) -> bool {
-        #[derive(Deserialize)]
-        #[serde(rename_all = "camelCase")]
-        struct Settings {
-            cache_images: Option<bool>,
-        }
-        let settings = async {
-            let request = self.http()?.get(self.url("/settings/public"));
-            Ok::<Settings, JellyfinError>(self.send(request).await?.json().await?)
-        };
-        // Not known: nothing is said.
-        settings
-            .await
-            .map_or(true, |s| s.cache_images.unwrap_or(true))
-    }
-
     pub async fn search(
         &self,
         text: String,
@@ -265,11 +247,19 @@ impl RequestClient {
             encoded(text),
             encoded(&language)
         )));
-        let page: Page = self.send(self.http()?.get(url)).await?.json().await?;
+        let (answer, gives_posters) =
+            tokio::join!(self.send(self.http()?.get(url)), self.gives_posters());
+        let page: Page = answer?.json().await?;
+        // Without the session nor anything else about the account: only the name of a picture.
+        let pictures = if gives_posters {
+            format!("{}/imageproxy/tmdb", self.base)
+        } else {
+            "https://image.tmdb.org".into()
+        };
         Ok(page
             .results
             .into_iter()
-            .filter_map(|r| self.title(r))
+            .filter_map(|r| Self::title(r, &pictures))
             .collect())
     }
 
@@ -297,6 +287,24 @@ impl RequestClient {
 }
 
 impl RequestClient {
+    /// Does this server hand out the posters itself? Off at first ("Enable Image Caching", in its settings).
+    async fn gives_posters(&self) -> bool {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Settings {
+            #[serde(default)]
+            cache_images: bool,
+        }
+        let Ok(http) = self.http() else { return false };
+        match self.send(http.get(self.url("/settings/public"))).await {
+            Ok(answer) => answer
+                .json::<Settings>()
+                .await
+                .is_ok_and(|s| s.cache_images),
+            Err(_) => false,
+        }
+    }
+
     fn http(&self) -> Result<&reqwest::Client, JellyfinError> {
         self.http
             .as_ref()
@@ -307,7 +315,8 @@ impl RequestClient {
         format!("{}/api/v1{path}", self.base)
     }
 
-    fn title(&self, result: SearchResult) -> Option<RequestableTitle> {
+    /// `pictures`: where the posters are ("https://image.tmdb.org").
+    fn title(result: SearchResult, pictures: &str) -> Option<RequestableTitle> {
         let kind = match result.media_type.as_str() {
             "movie" => RequestKind::Movie,
             "tv" => RequestKind::Tv,
@@ -321,11 +330,10 @@ impl RequestClient {
             title: result.title.or(result.name).filter(|t| !t.is_empty())?,
             year: date.and_then(|d| d.get(..4)?.parse().ok()),
             overview: result.overview.unwrap_or_default(),
-            // Its picture proxy, when the administrator has turned it on. Never the website the picture comes from.
             poster_url: result
                 .poster_path
                 .filter(|p| p.starts_with('/') && !p.contains(".."))
-                .map(|p| format!("{}/imageproxy/tmdb/t/p/w300_and_h450_face{p}", self.base)),
+                .map(|p| format!("{pictures}/t/p/w300_and_h450_face{p}")),
             status: status_of(result.media_info.as_ref()),
         })
     }
@@ -349,16 +357,9 @@ impl RequestClient {
         &self,
         request: reqwest::RequestBuilder,
     ) -> Result<reqwest::Response, JellyfinError> {
-        let mut headers = crate::server_headers::for_url(&self.base);
-        // The gate in front of the server can have its own cookie: one header for both.
-        let cookies: Vec<String> = headers
-            .get(COOKIE)
-            .and_then(|value| value.to_str().ok().map(str::to_string))
-            .into_iter()
-            .chain(self.session())
-            .collect();
-        if !cookies.is_empty() {
-            let mut value = HeaderValue::from_str(&cookies.join("; "))
+        let mut headers = reqwest::header::HeaderMap::new();
+        if let Some(session) = self.session() {
+            let mut value = HeaderValue::from_str(&session)
                 .map_err(|_| JellyfinError::InvalidInput("session".into()))?;
             value.set_sensitive(true);
             headers.insert(COOKIE, value);
@@ -457,29 +458,6 @@ mod tests {
         );
     }
 
-    /// The gate in front of the server can want a cookie as well: neither replaces the other.
-    #[tokio::test]
-    async fn the_cookie_of_a_gate_goes_with_the_session() {
-        let _table = crate::server_headers::TABLE_IN_USE.lock().await;
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/api/v1/auth/me"))
-            .and(header("Cookie", "gate=1; connect.sid=abc"))
-            .respond_with(ResponseTemplate::new(200).set_body_string("{}"))
-            .mount(&server)
-            .await;
-        crate::set_server_headers(vec![crate::ServerHeaders {
-            address: server.uri(),
-            headers: vec![crate::ServerHeader {
-                name: "Cookie".into(),
-                value: "gate=1".into(),
-            }],
-        }]);
-        let client = RequestClient::new(server.uri(), Some("connect.sid=abc".into())).unwrap();
-        assert!(client.is_signed_in().await.unwrap());
-        crate::set_server_headers(Vec::new());
-    }
-
     #[tokio::test]
     async fn a_search_keeps_films_and_series_with_their_state() {
         let server = MockServer::start().await;
@@ -513,37 +491,29 @@ mod tests {
             ]
         );
         assert_eq!(
+            found[0].poster_url.as_deref(),
+            Some("https://image.tmdb.org/t/p/w300_and_h450_face/a.jpg")
+        );
+        assert_eq!(found[2].poster_url, None, "not any website");
+        let asked = server.received_requests().await.unwrap();
+        assert!(asked.iter().any(
+            |r| r.url.query() == Some("query=l%27%C3%A9t%C3%A9%20%26%20co&page=1&language=fr")
+        ));
+
+        // This one keeps the pictures: they come from it.
+        Mock::given(method("GET"))
+            .and(path("/api/v1/settings/public"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(r#"{"cacheImages":true}"#))
+            .mount(&server)
+            .await;
+        let found = client.search("x".into(), "fr".into()).await.unwrap();
+        assert_eq!(
             found[0].poster_url,
             Some(format!(
                 "{}/imageproxy/tmdb/t/p/w300_and_h450_face/a.jpg",
                 server.uri()
             ))
         );
-        assert_eq!(found[2].poster_url, None, "never another website");
-        let sent = server.received_requests().await.unwrap().pop().unwrap();
-        assert_eq!(
-            sent.url.query(),
-            Some("query=l%27%C3%A9t%C3%A9%20%26%20co&page=1&language=fr")
-        );
-    }
-
-    #[tokio::test]
-    async fn it_says_whether_it_gives_the_posters() {
-        for (status, body, expected) in [
-            (200, r#"{"cacheImages":false}"#, false),
-            (200, r#"{"cacheImages":true}"#, true),
-            (200, "{}", true),
-            (500, "", true),
-        ] {
-            let server = MockServer::start().await;
-            Mock::given(method("GET"))
-                .and(path("/api/v1/settings/public"))
-                .respond_with(ResponseTemplate::new(status).set_body_string(body))
-                .mount(&server)
-                .await;
-            let client = RequestClient::new(server.uri(), None).unwrap();
-            assert_eq!(client.gives_posters().await, expected, "{status} {body}");
-        }
     }
 
     #[tokio::test]

@@ -57,12 +57,6 @@ private struct ServerSection: View {
     @State private var isAdding = false
     @State private var errorMessage: String?
     @State private var confirmSignOut: ServerProfile?
-    @State private var headersAddress: HeadersAddress?
-
-    private struct HeadersAddress: Identifiable {
-        let url: String
-        var id: String { url }
-    }
 
     private var addresses: [ServerAddress] { profiles.first?.addresses ?? [] }
     private var forced: String? { profiles.first?.forcedAddress }
@@ -114,11 +108,8 @@ private struct ServerSection: View {
                 Label("Remote address over http: the token would travel in clear text. Prefer https.", systemImage: "exclamationmark.triangle.fill")
                     .font(.caption).foregroundStyle(Theme.Colors.warning)
             }
-            if !newURL.isEmpty { HeadersButton(address: newURL) }
             if let errorMessage { Text(errorMessage).font(.caption).foregroundStyle(Theme.Colors.error) }
         }
-
-        .sheet(item: $headersAddress) { HeadersSheet(address: $0.url) }
 
         Section("Users of \(serverName)") {
             ForEach(profiles) { profile in userRow(profile) }
@@ -205,7 +196,6 @@ private struct ServerSection: View {
                     Text(address.shownLabel).bold()
                     if address.isLocal { badge(tr("local network")) }
                     if forced == address.url { badge(tr("forced"), color: Theme.Colors.warning) }
-                    if !serverHeaders(url: address.url).isEmpty { badge(tr("own headers")) }
                 }
                 Text(address.url).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
                 if !address.isLocal, addressSendsTokenUnencrypted(url: address.url) {
@@ -236,7 +226,6 @@ private struct ServerSection: View {
                     editURL = address.url
                     errorMessage = nil
                 }
-                Button("Headers…") { headersAddress = HeadersAddress(url: address.url) }
                 Button(forced == address.url ? "Stop forcing" : "Always use this address") {
                     model.setForcedAddress(forced == address.url ? nil : address.url, forServer: serverId)
                 }

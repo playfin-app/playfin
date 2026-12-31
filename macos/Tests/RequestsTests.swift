@@ -8,8 +8,6 @@ final class RequestsTests: AppTestCase {
     private struct Fake {
         var takesCodes = true
         var codeAnswer: Int?
-        /// The logout came with the header of the gate.
-        var gateAtLogout: Bool?
         /// Answers of a proxy in front of the server, of the server that does not take the account, and of Jellyfin.
         var statusAnswer = 200
         var signInAnswer = 200
@@ -17,6 +15,13 @@ final class RequestsTests: AppTestCase {
         var isSessionValid = true
         var mayRequest = true
         var log: [String] = []
+    }
+
+    /// Addresses in the file of the app.
+    private var savedAddresses: [String] {
+        let data = try? Data(contentsOf: AppPaths.supportDirectory.appendingPathComponent("requests.json"))
+        let all = data.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: [String: Any]] ?? [:]
+        return all.values.compactMap { $0["address"] as? String }
     }
 
     override func tearDown() {
@@ -36,9 +41,7 @@ final class RequestsTests: AppTestCase {
                 func allowed(_ answer: String) -> (Int, String) { hasCookie && state.isSessionValid ? (200, answer) : (403, "{}") }
                 switch line.components(separatedBy: "?")[0] {
                 case "GET /api/v1/status": return (state.statusAnswer, #"{"version":"3.1.0"}"#)
-                case "POST /api/v1/auth/logout":
-                    state.gateAtLogout = request.lowercased().contains("x-gate: open")
-                    return (200, "{}")
+                case "POST /api/v1/auth/logout": return (200, "{}")
                 case "POST /api/v1/auth/jellyfin/quickconnect/initiate":
                     if let code = state.codeAnswer { return (code, "{}") }
                     return state.takesCodes ? (200, #"{"code":"123456","secret":"s"}"#) : (404, "{}")
@@ -75,7 +78,7 @@ final class RequestsTests: AppTestCase {
         XCTAssertTrue(state.withLock { $0.log.contains("POST /QuickConnect/Authorize?code=123456") })
         let file = AppPaths.supportDirectory.appendingPathComponent("requests.json")
         XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int, 0o600)
-        XCTAssertEqual(RequestsModel.savedAddresses, [address])
+        XCTAssertEqual(savedAddresses, [address])
 
         // At the next launch, and for another profile.
         let later = RequestsModel()
@@ -92,7 +95,7 @@ final class RequestsTests: AppTestCase {
         let former = later.disconnect()
         await former?.signOut()
         XCTAssertNil(later.address)
-        XCTAssertEqual(RequestsModel.savedAddresses, [])
+        XCTAssertEqual(savedAddresses, [])
         await waitUntil { state.withLock { $0.log.contains("POST /api/v1/auth/logout") } }
         XCTAssertTrue(state.withLock { $0.log.contains("POST /api/v1/auth/logout") })
     }
@@ -185,19 +188,7 @@ final class RequestsTests: AppTestCase {
         let outcome = try await connecting.value
         XCTAssertEqual(outcome, .abandoned)
         XCTAssertFalse(state.withLock { $0.log.contains { $0.contains("/QuickConnect/") } })
-        XCTAssertEqual(RequestsModel.savedAddresses, [])
-    }
-
-    /// The headers of the gate are needed to end the session: they go away after it, not before.
-    func testDisconnectingForgetsTheHeadersLast() async throws {
-        let (model, address, state) = try await start()
-        _ = try await model.requests.connect(to: address, approvedBy: try XCTUnwrap(model.client))
-        XCTAssertTrue(HeaderStore.save([ServerHeader(name: "X-Gate", value: "open")], for: address))
-        model.disconnectRequests()
-        XCTAssertNil(model.requests.address)
-        await waitUntil { HeaderStore.headers(of: address).isEmpty }
-        XCTAssertEqual(HeaderStore.headers(of: address), [])
-        XCTAssertEqual(state.withLock { $0.gateAtLogout }, true)
+        XCTAssertEqual(savedAddresses, [])
     }
 
     func testAnotherProfileDoesNotGetTheSession() async throws {
@@ -212,7 +203,7 @@ final class RequestsTests: AppTestCase {
         XCTAssertEqual(outcome, .abandoned)
         XCTAssertFalse(state.withLock { $0.log.contains { $0.contains("/QuickConnect/") } }, "the account of the former one is not given")
         XCTAssertFalse(model.requests.isSignedIn)
-        XCTAssertEqual(RequestsModel.savedAddresses, [])
+        XCTAssertEqual(savedAddresses, [])
     }
 
     func testTexts() {

@@ -264,7 +264,6 @@ final class AppModel {
     #endif
 
     init() {
-        HeaderStore.load()
         setupNetworkMonitor()
         together.model = self
         sleepTimer.onEnd = { [weak self] fade in

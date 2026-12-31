@@ -737,6 +737,24 @@ final class PlayerWindowTitleTests: AppTestCase {
 }
 
 final class EpisodesSectionStateTests: XCTestCase {
+    /// Under an episode, its season opens on the next one.
+    func testTheSeasonStartsAfterTheEpisode() {
+        let episodes = (1...6).map { number in
+            Movie(
+                id: "e\(number)", name: "\(number)", sortName: nil, productionYear: nil, premiereDate: nil, runTimeTicks: nil, container: nil,
+                overview: nil, communityRating: nil, criticRating: nil, officialRating: nil, genres: [], dateCreated: nil, people: [], userData: nil,
+                seriesName: nil, seriesId: nil, seasonId: nil, seasonName: nil, indexNumber: Int32(number), parentIndexNumber: 1, itemType: "Episode",
+                width: nil, height: nil, primaryBlurHash: nil, primaryImageAspectRatio: nil
+            )
+        }
+        XCTAssertEqual(SeasonStart.index(after: "e4", in: episodes), 4, "the fifth one")
+        XCTAssertTrue(SeasonStart.hasNext(after: "e4", in: episodes))
+        XCTAssertEqual(SeasonStart.index(after: "e6", in: episodes), 5, "the last one: nothing after it")
+        XCTAssertFalse(SeasonStart.hasNext(after: "e6", in: episodes))
+        XCTAssertEqual(SeasonStart.index(after: "unknown", in: episodes), 0)
+        XCTAssertFalse(SeasonStart.hasNext(after: "unknown", in: []))
+    }
+
     private func state(selected: String?, shown: String?, loading: Bool = false, seasonsLoaded: Bool = true,
                        hasSeasons: Bool = true, hasEpisodes: Bool = false) -> EpisodesSectionState {
         EpisodesSectionState.state(selectedSeasonId: selected, shownSeasonId: shown, isLoadingEpisodes: loading,

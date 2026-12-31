@@ -435,8 +435,8 @@ enum LibraryFilterProfile: Equatable {
     }
 }
 
-/// Header of a library: title and count on the left. On the right, what is shown (filters), in which order (sort and size),
-/// then a title at random (or a mix, for music) and the search.
+/// Header of a library: title and count on the left, with the mix of a music library. On the right, what is shown (filters),
+/// in which order (sort and size), then a title at random and the search.
 struct FilterToolbar: View {
     var title: String = tr("Library")
     var filterProfile: LibraryFilterProfile = .video
@@ -493,6 +493,13 @@ struct FilterToolbar: View {
             }
             .frame(minWidth: 100, alignment: .leading)
 
+            // Beside the name: it plays the library, it does not filter it.
+            if let onMix {
+                Button(action: onMix) { glassMenuLabel(tr("Mix"), systemImage: "shuffle", isHighlighted: false) }
+                    .buttonStyle(PressableButtonStyle())
+                    .hoverHint(tr("Plays songs of the whole library at random, all artists together"), towards: .trailing)
+            }
+
             Spacer(minLength: 12)
 
             HStack(spacing: 8) {
@@ -501,11 +508,6 @@ struct FilterToolbar: View {
                 }
                 if hasFilters { filterMenu }
                 sortMenu
-                if let onMix {
-                    Button(action: onMix) { glassMenuLabel(tr("Mix"), systemImage: "shuffle", isHighlighted: false) }
-                        .buttonStyle(PressableButtonStyle())
-                        .hoverHint(tr("Plays songs of the whole library at random, all artists together"))
-                }
                 if filterProfile == .video, !shown.isEmpty, !isSearchExpanded, search.isEmpty {
                     circleButton("dice", size: 13, hint: tr("Surprise me: a title at random among these")) {
                         guard let movie = Surprise.pick(from: shown, except: lastSurprise) else { return }

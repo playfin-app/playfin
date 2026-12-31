@@ -310,6 +310,40 @@ final class ScreenshotTests: XCTestCase {
         )
     }
 
+    /// Page of an episode, with its season under it; and what is said when the server lacks a plugin.
+    func testRenderEpisodePage() async throws {
+        guard let dir = outputDirectory else { throw XCTSkip("RENDER_SCREENSHOTS not set") }
+        let server = try await MockHttpServer.start(handler: { request in
+            if request.hasPrefix("GET /Plugins") { return (200, "[]") }
+            guard request.contains("/Episodes") else { return (200, #"{"Items":[],"TotalRecordCount":0}"#) }
+            let items = (1...8).map { number in
+                #"{"Id":"e\#(number)","Name":"Title number \#(number)","Type":"Episode","SeriesId":"show","SeriesName":"One Piece","SeasonId":"s1","#
+                    + #""IndexNumber":\#(number),"ParentIndexNumber":1,"RunTimeTicks":14400000000,"Overview":"What happens in this episode, in a few words."}"#
+            }
+            return (200, #"{"Items":[\#(items.joined(separator: ","))],"TotalRecordCount":8}"#)
+        })
+        defer { server.stop() }
+        let model = AppModel()
+        model.client = JellyfinClient.restore(
+            info: SessionInfo(serverUrl: "http://127.0.0.1:\(server.port)", serverId: "s", userId: "u", accessToken: "t"),
+            cacheDir: FileManager.default.temporaryDirectory.appendingPathComponent("jn-\(UUID().uuidString)").path
+        )
+        var episode = demoMovie(4, type: "Episode", name: "Title number 4")
+        episode.id = "e4"
+        (episode.seriesId, episode.seriesName, episode.seasonId, episode.indexNumber, episode.parentIndexNumber) = ("show", "One Piece", "s1", 4, 1)
+        model.remember([episode])
+        try await renderOnceLoaded(
+            MovieDetailView(movie: episode).environment(model), size: CGSize(width: 1280, height: 1000), name: "check-episode-page", to: dir
+        )
+        try await renderOnceLoaded(
+            HStack(spacing: 40) {
+                LyricsView(song: demoMovie(9, type: "Audio", name: "Song"), controller: PlayerController()).frame(width: 500, height: 260)
+                FindSubtitlesButton(access: .refused) {}.padding(.top, 16).background(Color(white: 0.16))
+            }.background(Theme.Colors.background).environment(model),
+            size: CGSize(width: 900, height: 280), name: "check-missing-plugin", to: dir
+        )
+    }
+
     /// Downloads: a card for a series, its episodes, and the automatic ones.
     func testRenderDownloadedSeries() throws {
         guard let dir = outputDirectory else { throw XCTSkip("RENDER_SCREENSHOTS not set") }
@@ -402,7 +436,6 @@ final class ScreenshotTests: XCTestCase {
         try await renderOnceLoaded(
             HStack(alignment: .top, spacing: 20) {
                 BookmarksPopover(close: {}).background(Color(white: 0.16))
-                HeadersSheet(address: "https://jellyfin.example.com").background(Color(white: 0.2))
             }.environment(model).padding(20),
             size: CGSize(width: 920, height: 420), name: "check-extras-bookmarks", to: dir
         )

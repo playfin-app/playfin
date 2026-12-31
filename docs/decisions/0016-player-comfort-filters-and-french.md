@@ -37,7 +37,7 @@ Date: 2026-12-31. Checked with the embedded mpv (0.41) and FFmpeg, small video f
 
 ## Subtitles found on the web
 
-- In the player, and on the page of a film or of an episode, under its subtitles.
+- In the player, and on the page of a film or of an episode, under its subtitles. An account that may not add any sees the button turned off, and why.
 - The server does the search, with its plugins and for the accounts allowed to (`EnableSubtitleManagement`). The app still only talks to the server.
 - `POST …/RemoteSearch/Subtitles/{id}` answers 204 even when the download failed: the app waits until the file is listed with the video (20 seconds). It compares the files, not their addresses: a new one changes the numbers of the others. For the same reason, mpv is given the new address even when it has already opened it.
 

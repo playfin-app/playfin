@@ -355,6 +355,9 @@ extension AppModel {
         // Libraries and media load while the home is already usable
         Task {
             await loadLibraries(client)
+            // Not while the home is being filled.
+            try? await Task.sleep(for: .seconds(8))
+            if self.client === client { await updateSpotlight() }
         }
         Task { await loadCachedMovies(client) }
     }

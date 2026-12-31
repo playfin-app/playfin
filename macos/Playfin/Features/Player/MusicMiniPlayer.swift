@@ -373,7 +373,7 @@ struct MusicMiniBar: View {
 }
 
 /// Interactive slim scrubber bar for `MusicMiniBar`.
-private struct MiniBarScrubber: View {
+struct MiniBarScrubber: View {
     @Bindable var controller: PlayerController
     @State private var isHovered = false
     @State private var dragFraction: Double?

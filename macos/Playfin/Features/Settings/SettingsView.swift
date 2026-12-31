@@ -36,6 +36,7 @@ struct GeneralSettingsTab: View {
     private var openedWith: InterfaceLanguage { Self.languageAtLaunch }
 
     var body: some View {
+        @Bindable var settings = model.settings
         Form {
             Section {
                 HStack(spacing: 16) {
@@ -60,6 +61,16 @@ struct GeneralSettingsTab: View {
                 if language != openedWith {
                     Text("Quit Playfin and open it again to change its language.").font(.caption).foregroundStyle(Theme.Colors.warning)
                 }
+            }
+            Section {
+                Toggle("Find the titles of the library with Spotlight", isOn: $settings.values.spotlight)
+                    .onChange(of: settings.values.spotlight) { _, isOn in model.spotlightChanged(isOn: isOn) }
+                Toggle("Small player in the menu bar during music and audiobooks", isOn: $settings.values.menuBarPlayer)
+            } header: {
+                Text("On this Mac")
+            } footer: {
+                Text("The titles given to Spotlight stay on this Mac.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)

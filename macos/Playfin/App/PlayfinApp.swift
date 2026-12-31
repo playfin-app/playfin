@@ -1,3 +1,4 @@
+import CoreSpotlight
 import SwiftUI
 
 @main
@@ -14,6 +15,13 @@ struct PlayfinApp: App {
                     .frame(minWidth: 980, minHeight: 660)
                     .tint(Theme.Colors.accent)
                     .onAppear { model.applyAppearance() }
+                    .onContinueUserActivity(CSSearchableItemActionType) { activity in
+                        guard let id = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String else { return }
+                        model.openFromSpotlight(id)
+                    }
+                    .onOpenURL { model.open($0) }
+                    // In the window already open, not in a new one.
+                    .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
             }
         }
         .windowStyle(.hiddenTitleBar)
@@ -85,6 +93,15 @@ struct PlayfinApp: App {
                 .disabled(model.playback != nil)
             }
         }
+
+        MenuBarExtra("Playfin", systemImage: "music.note", isInserted: Binding(
+            get: { model.showsMenuBarPlayer }, set: { model.showsMenuBarPlayer = $0 }
+        )) {
+            MenuBarPlayer()
+                .environment(model)
+                .tint(Theme.Colors.accent)
+        }
+        .menuBarExtraStyle(.window)
 
         Settings {
             SettingsView()

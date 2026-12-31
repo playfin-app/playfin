@@ -146,6 +146,7 @@ extension AppModel {
         try? ProfileStore.saveAll(remaining)
         profiles = remaining
         profileStatuses[profile.id] = nil
+        removeFromSpotlight(profile: profile.id)
 
         guard wasActive else { return }
         reset()

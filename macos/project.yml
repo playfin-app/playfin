@@ -38,6 +38,8 @@ targets:
         SWIFT_EMIT_LOC_STRINGS: YES
         LOCALIZATION_PREFERS_STRING_CATALOGS: YES
         GENERATE_INFOPLIST_FILE: YES
+        # What has no build setting (the links): added to the generated one.
+        INFOPLIST_FILE: Playfin/Info.plist
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Playfin connects to your Jellyfin server on the local network."
         MARKETING_VERSION: "1.0.1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon

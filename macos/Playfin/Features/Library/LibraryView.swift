@@ -119,6 +119,7 @@ struct LibraryView: View {
         .onChange(of: model.closeRequests) { _, _ in
             if let route = model.routeToClose { close(route) }
         }
+        .onAppear { model.openPendingItem() }
         .onChange(of: model.openRequests) { _, _ in
             if let route = model.requestedRoute { open(route, isSuggestion: model.isRequestedFromSuggestion) }
         }

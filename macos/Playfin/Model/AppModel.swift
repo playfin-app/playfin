@@ -177,6 +177,10 @@ final class AppModel {
     let musicController = PlayerController()
     /// Ordered tracks for the active music playback (album, artist discography, or shuffled queue).
     var musicQueue: [Movie] = []
+    /// Spotlight. Not in the tests, which share it with the app of the user.
+    @ObservationIgnored var searchIndex: SearchIndex? = AppPaths.isRunningTests ? nil : SystemSearchIndex()
+    /// Title chosen in Spotlight, waiting for its session to open.
+    @ObservationIgnored var pendingSpotlightItem: SpotlightItem?
     /// Moments of the audiobooks to come back to (see `BookmarksModel`).
     let bookmarks = BookmarksModel()
     /// Lyrics already read.

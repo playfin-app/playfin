@@ -80,8 +80,24 @@ extension AppModel {
         set { Self.userDefaults.set(newValue, forKey: Self.spotlightKey) }
     }
 
+    /// One thing at a time: a removal asked for before must not come after.
+    @discardableResult
+    private func inTurn(_ work: @escaping @MainActor (AppModel) async -> Void) -> Task<Void, Never> {
+        let former = spotlightTask
+        let task = Task { [weak self] in
+            await former?.value
+            if let self { await work(self) }
+        }
+        spotlightTask = task
+        return task
+    }
+
     /// Gives the titles of the library to Spotlight, once a day. They stay on this Mac.
     func updateSpotlight(force: Bool = false) async {
+        await inTurn { await $0.giveLibraryToSpotlight(force: force) }.value
+    }
+
+    private func giveLibraryToSpotlight(force: Bool) async {
         guard settings.values.spotlight, let searchIndex, let client, let profile = activeProfileKey, !isServerUnreachable else { return }
         let age = Date().timeIntervalSince1970 - (spotlightDates[profile] ?? 0)
         guard force || !(0..<Self.spotlightFreshness).contains(age) else { return }
@@ -92,19 +108,17 @@ extension AppModel {
             titles += found
         }
         guard self.client === client, settings.values.spotlight, !titles.isEmpty else { return }
+        // Until everything is there: stopped in the middle, it starts again at the next launch.
+        spotlightDates[profile] = nil
         do {
             // Those the server no longer has go away with the former ones.
             try await searchIndex.remove(profile: profile)
             for start in stride(from: 0, to: titles.count, by: 500) {
-                guard self.client === client, settings.values.spotlight else { break }
+                // Switched off, or another profile: what comes next in turn cleans up if it must.
+                guard self.client === client, settings.values.spotlight else { return }
                 try await searchIndex.add(Array(titles[start..<min(start + 500, titles.count)]), to: profile)
             }
-            // Signed out, or switched off, meanwhile.
-            guard settings.values.spotlight, profiles.contains(where: { $0.id == profile }) else {
-                try await searchIndex.remove(profile: profile)
-                return
-            }
-            spotlightDates[profile] = Date().timeIntervalSince1970
+            if self.client === client { spotlightDates[profile] = Date().timeIntervalSince1970 }
         } catch {
             logger.error("Spotlight refused the library: \(error.localizedDescription, privacy: .private)")
         }
@@ -124,9 +138,16 @@ extension AppModel {
         var titles: [SpotlightTitle] = []
         var received = 0
         while true {
-            guard let page = try? await client.libraryItems(
-                parentId: library.id, startIndex: UInt32(received), limit: 500, sortBy: "SortName", sortOrder: "Ascending", includeItemTypes: types
-            ), self.client === client else { return nil }
+            let page: LibraryPage
+            do {
+                page = try await client.libraryItems(
+                    parentId: library.id, startIndex: UInt32(received), limit: 500, sortBy: "SortName", sortOrder: "Ascending", includeItemTypes: types
+                )
+            } catch {
+                if isSessionExpired(error) { fail(error, for: client) }
+                return nil
+            }
+            guard self.client === client else { return nil }
             titles += page.items.map(SpotlightTitle.init)
             received += page.items.count
             if page.items.isEmpty || received >= Int(page.totalRecordCount) { return titles }
@@ -136,15 +157,17 @@ extension AppModel {
     /// The setting was changed.
     func spotlightChanged(isOn: Bool) {
         guard !isOn else { Task { await updateSpotlight(force: true) }; return }
-        spotlightDates = [:]
-        guard let searchIndex else { return }
-        Task { try? await searchIndex.removeAll() }
+        inTurn { model in
+            model.spotlightDates = [:]
+            try? await model.searchIndex?.removeAll()
+        }
     }
 
     func removeFromSpotlight(profile: String) {
-        spotlightDates[profile] = nil
-        guard let searchIndex else { return }
-        Task { try? await searchIndex.remove(profile: profile) }
+        inTurn { model in
+            model.spotlightDates[profile] = nil
+            try? await model.searchIndex?.remove(profile: profile)
+        }
     }
 
     /// A title was chosen in Spotlight. Its page opens once the session of its profile is open.
@@ -155,10 +178,12 @@ extension AppModel {
     }
 
     func openPendingItem() {
-        guard let item = pendingSpotlightItem, screen == .library else { return }
+        guard let item = pendingSpotlightItem, screen == .library, isSessionReady else { return }
         guard item.profile == activeProfileKey else {
             if let profile = profiles.first(where: { $0.id == item.profile }) {
                 switchProfile(profile)
+                // It must sign in first: abandoned, it would come back each time the library shows.
+                if screen == .login { pendingSpotlightItem = nil }
             } else {
                 pendingSpotlightItem = nil
                 removeFromSpotlight(profile: item.profile)
@@ -169,12 +194,17 @@ extension AppModel {
         guard let client else { return }
         Task {
             if movie(id: item.itemId) == nil {
-                guard let found = try? await client.itemDetails(itemId: item.itemId), self.client === client else {
-                    if self.client === client { offlineAlertMessage = tr("This title could not be opened.") }
+                do {
+                    let found = try await client.itemDetails(itemId: item.itemId)
+                    guard self.client === client else { return }
+                    remember([found], from: client)
+                } catch {
+                    guard self.client === client else { return }
+                    if isSessionExpired(error) { fail(error, for: client) } else { offlineAlertMessage = tr("This title could not be opened.") }
                     return
                 }
-                remember([found], from: client)
             }
+            isMusicPlayerExpanded = false // it would hide the page
             openPage(.movie(item.itemId))
         }
     }

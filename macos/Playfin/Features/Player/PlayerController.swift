@@ -61,8 +61,8 @@ protocol PlayerEngine: AnyObject {
     func show(_ subtitle: ExternalSubtitle)
     /// Volume change (dB) on top of the volume chosen.
     func setVolumeGain(_ decibels: Double)
-    /// Starts the item again from its beginning, once it is over.
-    func replay()
+    /// Plays the item from there, even once it is over.
+    func replay(from seconds: Double)
     /// Clearer voices and night mode, applied at once.
     func setSound(_ settings: AppSettings)
     /// Picture on screen, at the size of the video.
@@ -78,7 +78,10 @@ extension PlayerEngine {
     var openedURL: String? { nil }
     func show(_ subtitle: ExternalSubtitle) {}
     func setVolumeGain(_ decibels: Double) {}
-    func replay() {}
+    func replay(from seconds: Double) {
+        seek(absolute: seconds)
+        play()
+    }
     func setSound(_ settings: AppSettings) {}
     func captureFrame(withSubtitles: Bool) async -> CapturedFrame? { nil }
 }
@@ -316,6 +319,19 @@ final class PlayerController {
         currentTime = target
         if let groupControls { groupControls.seek(target); return }
         engine?.seek(absolute: target)
+    }
+
+    /// The same item asked for again: from there, or (nil) simply playing. Always playing at the end.
+    func playAgain(from seconds: Double?) {
+        stopFade()
+        guard let seconds else {
+            engine?.play()
+            return
+        }
+        pendingSeekTarget = seconds
+        pendingSeekDeadline = Date().addingTimeInterval(4)
+        currentTime = seconds
+        engine?.replay(from: seconds)
     }
 
     /// Displayed time: the position during a drag, otherwise the playback position.

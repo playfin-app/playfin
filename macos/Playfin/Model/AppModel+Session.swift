@@ -311,6 +311,7 @@ extension AppModel {
             bookmarks.open(profile: key)
             requests.open(profile: key)
         }
+        if bookmarks.wasDamaged { offlineAlertMessage = tr("Your bookmarks could not be read. Their file was put aside.") }
 
         let cached = await client.cachedHome()
         guard self.client === client else { return } // signed out in the meantime
@@ -328,7 +329,7 @@ extension AppModel {
             setHome(home)
             isServerUnreachable = false
             stopBackgroundProber()
-            showLibrary()
+            sessionIsReady()
             Task { await sendOfflineReports(client) }
             // The server answers at the right address: the banner titles can be picked now. If that fails too,
             // the banner stops waiting and shows the titles in progress.
@@ -352,7 +353,7 @@ extension AppModel {
             }
             // No new banner titles without the server: the titles in progress meanwhile.
             isChoosingFeatured = false
-            showLibrary()
+            sessionIsReady()
         }
 
         // Libraries and media load while the home is already usable
@@ -370,8 +371,17 @@ extension AppModel {
         if !isAddingProfile { screen = .library }
     }
 
+    private func sessionIsReady() {
+        // Shown from here, the library opens the page asked for by itself (see `LibraryView`).
+        let wasShown = screen == .library
+        isSessionReady = true
+        showLibrary()
+        if wasShown { openPendingItem() }
+    }
+
     func reset() {
         stopBackgroundProber()
+        isSessionReady = false
         isAddingProfile = false
         loginPrefillServer = nil
         downloads.close()
@@ -431,6 +441,7 @@ extension AppModel {
         relatedCache = [:]
         videoQueue = []
         episodeFollowed = nil
+        watched = AutoDownload.Watched()
         autoDownloaded = []
         addToListRequest = nil
         listRights = nil

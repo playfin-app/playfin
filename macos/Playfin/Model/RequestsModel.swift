@@ -31,20 +31,19 @@ final class RequestsModel {
 
     private static var file: URL { AppPaths.supportDirectory.appendingPathComponent("requests.json") }
 
-    private static func read() -> [String: Saved] {
-        guard let data = try? Data(contentsOf: file) else { return [:] }
-        return (try? JSONDecoder().decode([String: Saved].self, from: data)) ?? [:]
+    private static func read() throws -> [String: Saved] {
+        try SavedFile.read([String: Saved].self, at: file).content ?? [:]
     }
 
     private static func save(_ entry: Saved?, for profile: String) -> Bool {
-        var all = read()
+        guard var all = try? read() else { return false }
         all[profile] = entry
         guard let data = try? JSONEncoder().encode(all) else { return false }
         return SecretFile.write(data, to: file)
     }
 
     /// Addresses in use, whose headers must be kept (see `HeaderStore`).
-    static var savedAddresses: [String] { read().values.map(\.address) }
+    static var savedAddresses: [String] { ((try? read()) ?? [:]).values.map(\.address) }
 
     // MARK: Session
 
@@ -52,7 +51,7 @@ final class RequestsModel {
         guard profile != self.profile else { return }
         close()
         self.profile = profile
-        guard let saved = Self.read()[profile] else { return }
+        guard let saved = (try? Self.read())?[profile] else { return }
         address = saved.address
         client = try? RequestClient(address: saved.address, session: saved.session)
         isSignedIn = client != nil && saved.session != nil
@@ -70,30 +69,52 @@ final class RequestsModel {
         let profile = profile
         let candidate = try RequestClient(address: address, session: nil)
         try await candidate.check()
+        guard profile == self.profile else { return .abandoned }
         let started: RequestSignIn
         do {
             started = try await candidate.beginSignIn()
-            try await jellyfin.quickConnectApprove(code: started.code)
-        } catch JellyfinError.Network(let message) {
-            throw JellyfinError.Network(message: message)
         } catch {
-            // Too old for the code, or Quick Connect is off on the Jellyfin server.
-            return profile == self.profile ? .needsPassword : .abandoned
+            return try Self.outcome(of: error)
         }
+        // The account is only given to the server of the profile that asked for it.
+        guard profile == self.profile else { return .abandoned }
+        do {
+            try await jellyfin.quickConnectApprove(code: started.code)
+        } catch JellyfinError.Unauthorized {
+            // Also the answer of a Jellyfin server without Quick Connect: is the session still good?
+            _ = try await jellyfin.canDownload()
+            return .needsPassword
+        } catch {
+            return try Self.outcome(of: error)
+        }
+        guard profile == self.profile else { return .abandoned }
         try await candidate.finishSignIn(secret: started.secret)
-        return try keep(candidate, for: profile)
+        return try await keep(candidate, for: profile)
+    }
+
+    /// A server that does not know the code, or refuses it, may take a password. One that does not answer, or sends
+    /// elsewhere, must not be given any.
+    private static func outcome(of error: Error) throws -> Outcome {
+        switch error as? JellyfinError {
+        case .NotFound, .Forbidden, .Unauthorized, .Decode, .ServerError: return .needsPassword
+        default: throw error
+        }
     }
 
     func connect(to address: String, username: String, password: String) async throws -> Outcome {
         let profile = profile
         let candidate = try RequestClient(address: address, session: nil)
         try await candidate.signInWithPassword(username: username, password: password)
-        return try keep(candidate, for: profile)
+        return try await keep(candidate, for: profile)
     }
 
-    private func keep(_ candidate: RequestClient, for profile: String?) throws -> Outcome {
-        guard let profile, profile == self.profile else { return .abandoned }
+    private func keep(_ candidate: RequestClient, for profile: String?) async throws -> Outcome {
+        guard let profile, profile == self.profile else {
+            await candidate.signOut() // a session that nobody would ever close
+            return .abandoned
+        }
         guard Self.save(Saved(address: candidate.address(), session: candidate.session()), for: profile) else {
+            await candidate.signOut()
             throw JellyfinError.Storage(message: "requests.json")
         }
         client = candidate
@@ -102,21 +123,21 @@ final class RequestsModel {
         return .signedIn
     }
 
-    /// Ends the session, on the server too, and forgets the address.
-    func disconnect() {
-        guard let profile else { return }
-        Self.forget(profile: profile)
-        client = nil
+    /// Forgets the server. Returns the client to sign out with.
+    func disconnect() -> RequestClient? {
+        guard let profile else { return nil }
+        let client = Self.forget(profile: profile)
+        self.client = nil
         address = nil
         isSignedIn = false
+        return client
     }
 
     /// Also for a profile that is not the open one.
-    static func forget(profile: String) {
-        guard let saved = read()[profile] else { return }
+    static func forget(profile: String) -> RequestClient? {
+        guard let saved = (try? read())?[profile] else { return nil }
         _ = save(nil, for: profile)
-        guard let client = try? RequestClient(address: saved.address, session: saved.session) else { return }
-        Task { await client.signOut() }
+        return try? RequestClient(address: saved.address, session: saved.session)
     }
 
     // MARK: Requests

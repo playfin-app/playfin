@@ -18,6 +18,8 @@ struct Bookmark: Codable, Identifiable, Equatable {
 @Observable
 final class BookmarksModel {
     private(set) var all: [Bookmark] = []
+    /// The file was put aside when it was opened.
+    private(set) var wasDamaged = false
     @ObservationIgnored private var file: URL?
     private let logger = Logger(subsystem: "com.playfin.app", category: "Bookmarks")
 
@@ -28,20 +30,14 @@ final class BookmarksModel {
         let name = String(profile.map { $0.isASCII && ($0.isLetter || $0.isNumber) ? $0 : "-" })
         let file = folder.appendingPathComponent("\(name).json")
         guard file != self.file else { return }
-        self.file = file
-        all = []
+        close()
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            guard FileManager.default.fileExists(atPath: file.path) else { return }
-            let data = try Data(contentsOf: file)
-            do {
-                all = try JSONDecoder().decode([Bookmark].self, from: data)
-            } catch {
-                // Kept aside: the next bookmark would write over it.
-                let aside = folder.appendingPathComponent("\(name)-\(Int(Date().timeIntervalSince1970)).damaged")
-                try FileManager.default.moveItem(at: file, to: aside)
-                throw error
-            }
+            let result = try SavedFile.read([Bookmark].self, at: file)
+            all = result.content ?? []
+            wasDamaged = result.wasDamaged
+            // Only now: a file that could not be read must not be written over.
+            self.file = file
         } catch {
             logger.error("Could not read the bookmarks: \(error.localizedDescription, privacy: .private)")
         }
@@ -50,6 +46,7 @@ final class BookmarksModel {
     func close() {
         file = nil
         all = []
+        wasDamaged = false
     }
 
     /// Those of a book, in the order of its parts.
@@ -113,8 +110,9 @@ extension AppModel {
     }
 
     func play(_ bookmark: Bookmark, of parts: [Movie]) {
-        guard let index = parts.firstIndex(where: { $0.id == bookmark.itemId }) else { return }
-        musicQueue = parts
-        play(parts[index], startSeconds: bookmark.seconds)
+        guard let part = parts.first(where: { $0.id == bookmark.itemId }) else { return }
+        // Not if it cannot be played: the queue of what is being heard would be lost.
+        if downloads.localFile(for: part.id) != nil || !isServerUnreachable { musicQueue = parts }
+        play(part, startSeconds: bookmark.seconds)
     }
 }

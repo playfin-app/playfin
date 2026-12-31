@@ -1,7 +1,7 @@
 import Foundation
 
-/// Headers to send to a server behind a gate (Cloudflare Access…), by address. The core sends them, and gives them for
-/// the requests that the app makes itself.
+/// Headers to send to a server behind a gate (Cloudflare Access…), by origin ("https://media.example.com"): the same ones
+/// for everything on this server. The core sends them, and gives them for the requests that the app makes itself.
 enum HeaderStore {
     private struct Saved: Codable {
         let name: String
@@ -10,9 +10,8 @@ enum HeaderStore {
 
     private static var file: URL { AppPaths.supportDirectory.appendingPathComponent("headers.json") }
 
-    private static func read() -> [String: [Saved]] {
-        guard let data = try? Data(contentsOf: file) else { return [:] }
-        return (try? JSONDecoder().decode([String: [Saved]].self, from: data)) ?? [:]
+    private static func read() throws -> [String: [Saved]] {
+        try SavedFile.read([String: [Saved]].self, at: file).content ?? [:]
     }
 
     private static func write(_ all: [String: [Saved]]) -> Bool {
@@ -24,35 +23,36 @@ enum HeaderStore {
         return SecretFile.write(data, to: file)
     }
 
-    /// Gives the saved headers to the core. Before the first request to a server.
-    static func load() {
-        setServerHeaders(all: read().map { address, headers in
-            ServerHeaders(address: address, headers: headers.map { ServerHeader(name: $0.name, value: $0.value) })
+    private static func give(_ all: [String: [Saved]]) {
+        setServerHeaders(all: all.map { origin, headers in
+            ServerHeaders(address: origin, headers: headers.map { ServerHeader(name: $0.name, value: $0.value) })
         })
     }
 
+    /// Gives the saved headers to the core. Before the first request to a server.
+    static func load() { give((try? read()) ?? [:]) }
+
     static func headers(of address: String) -> [ServerHeader] {
-        (read()[AppModel.normalizeURL(address)] ?? []).map { ServerHeader(name: $0.name, value: $0.value) }
+        guard let origin = serverOrigin(address: address), let all = try? read() else { return [] }
+        return (all[origin] ?? []).map { ServerHeader(name: $0.name, value: $0.value) }
     }
 
     /// Replaces the headers of an address, and uses them at once. False if they could not be saved.
     static func save(_ headers: [ServerHeader], for address: String) -> Bool {
-        var all = read()
-        let key = AppModel.normalizeURL(address)
-        guard !key.isEmpty else { return false }
-        all[key] = headers.isEmpty ? nil : headers.map { Saved(name: $0.name, value: $0.value) }
+        guard let origin = serverOrigin(address: address), var all = try? read() else { return false }
+        all[origin] = headers.isEmpty ? nil : headers.map { Saved(name: $0.name, value: $0.value) }
         guard write(all) else { return false }
-        load()
+        give(all)
         return true
     }
 
     /// Addresses removed from the profiles: their secrets go with them.
     static func forget(allBut addresses: [String]) {
-        let kept = Set(addresses.map(AppModel.normalizeURL))
-        let all = read()
+        guard let all = try? read() else { return }
+        let kept = Set(addresses.compactMap { serverOrigin(address: $0) })
         let remaining = all.filter { kept.contains($0.key) }
         guard remaining.count != all.count, write(remaining) else { return }
-        load()
+        give(remaining)
     }
 }
 
@@ -71,16 +71,15 @@ final class RedirectGuard: NSObject, URLSessionTaskDelegate {
         _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
         completionHandler: @escaping (URLRequest?) -> Void
     ) {
-        completionHandler(Self.cleaned(request, from: response.url ?? task.originalRequest?.url))
+        completionHandler(Self.cleaned(request, after: task.originalRequest))
     }
 
-    static func cleaned(_ request: URLRequest, from old: URL?) -> URLRequest {
-        guard let old, let new = request.url else { return request }
+    /// Without the headers put on the first request (whatever has become of them since), then with those of the new address.
+    static func cleaned(_ request: URLRequest, after original: URLRequest?) -> URLRequest {
+        guard let url = request.url else { return request }
         var request = request
-        for header in serverHeaders(url: old.absoluteString) { request.setValue(nil, forHTTPHeaderField: header.name) }
-        // Those of the new address, unless the way there is no longer encrypted.
-        guard old.scheme == new.scheme || new.scheme == "https" else { return request }
-        for header in serverHeaders(url: new.absoluteString) { request.setValue(header.value, forHTTPHeaderField: header.name) }
+        for name in (original?.allHTTPHeaderFields ?? [:]).keys { request.setValue(nil, forHTTPHeaderField: name) }
+        for header in serverHeaders(url: url.absoluteString) { request.setValue(header.value, forHTTPHeaderField: header.name) }
         return request
     }
 }

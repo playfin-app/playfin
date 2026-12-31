@@ -132,20 +132,19 @@ extension AppModel {
     func signOut(_ profile: ServerProfile) {
         let wasActive = profile.id == activeProfileKey
         let session = SessionStore.load(serverId: profile.serverId, userId: profile.userId)
-        if wasActive {
-            let active = client
-            Task { try? await active?.logout() } // also clears the cache of this profile
-        } else if let session {
-            let temporary = JellyfinClient.restore(info: session, cacheDir: Self.cacheDirectory)
-            Task { try? await temporary.logout() }
+        let leaving = wasActive ? client : session.map { JellyfinClient.restore(info: $0, cacheDir: Self.cacheDirectory) }
+        let requestServer = RequestsModel.forget(profile: profile.id)
+        Task {
+            try? await leaving?.logout() // also clears the cache of this profile
+            await requestServer?.signOut()
+            // Last: a gate would not let these two requests through without its headers.
+            forgetUnusedHeaders()
         }
         SessionStore.delete(serverId: profile.serverId, userId: profile.userId)
 
         var remaining = ((try? ProfileStore.loadAll()) ?? []).filter { $0.id != profile.id }
         if !remaining.isEmpty, !remaining.contains(where: \.isPrimary) { remaining[0].isPrimary = true }
         try? ProfileStore.saveAll(remaining)
-        RequestsModel.forget(profile: profile.id)
-        forgetUnusedHeaders()
         profiles = remaining
         profileStatuses[profile.id] = nil
         removeFromSpotlight(profile: profile.id)
@@ -176,8 +175,18 @@ extension AppModel {
         forgetUnusedHeaders()
     }
 
+    /// Ends the session of the request server, and forgets its address.
+    func disconnectRequests() {
+        let server = requests.disconnect()
+        Task {
+            await server?.signOut()
+            forgetUnusedHeaders()
+        }
+    }
+
     /// Those of the addresses that no profile has any more.
     private func forgetUnusedHeaders() {
+        guard let profiles = try? ProfileStore.loadAll() else { return }
         HeaderStore.forget(allBut: profiles.flatMap(\.addresses).map(\.url) + RequestsModel.savedAddresses)
     }
 

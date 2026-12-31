@@ -10,7 +10,7 @@ struct HeadersButton: View {
             .buttonStyle(.plain)
             .font(.caption)
             .foregroundStyle(.tint)
-            .disabled(AppModel.normalizeURL(address).isEmpty)
+            .disabled(serverOrigin(address: address) == nil)
             .sheet(isPresented: $isOpen) { HeadersSheet(address: address) }
     }
 }
@@ -30,7 +30,7 @@ struct HeadersSheet: View {
     }
 
     init(address: String) {
-        self.address = AppModel.normalizeURL(address)
+        self.address = serverOrigin(address: address) ?? address
         let saved = HeaderStore.headers(of: address).map { Row(name: $0.name, value: $0.value) }
         _rows = State(initialValue: saved.isEmpty ? [Row()] : saved)
     }
@@ -38,12 +38,12 @@ struct HeadersSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Headers of this address").font(.headline)
+                Text("Headers of this server").font(.headline)
                 Text(address).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
             }
             Text("""
-                Sent with every request to this address, and to no other. They are kept like your sessions, in a file that only \
-                your account of this Mac can read.
+                Sent with every request to this server, and to no other. They are kept like your sessions, in a file that only \
+                your account on this Mac can read.
                 """)
                 .font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

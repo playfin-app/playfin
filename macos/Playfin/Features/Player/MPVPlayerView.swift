@@ -195,7 +195,7 @@ final class MPVNSView: NSView {
         // mpv pauses at the end of a file, and the next one would open paused. After `loadfile`: at its end, the former
         // file would pause again at once. Another quality of the same item stays paused.
         if isAnotherItem, !playback.startsPaused { command(["set", "pause", "no"]) }
-        isReplaying = false
+        (isReplaying, isAtEnd) = (false, false)
         setVolumeGain(playback.volumeGain)
     }
 
@@ -339,10 +339,12 @@ final class MPVNSView: NSView {
         }
     }
 
-    func replay() {
+    func replay(from seconds: Double) {
         guard isFileLoaded, !isDestroyed else { return }
-        isReplaying = true
-        command(["seek", "0", "absolute"])
+        command(["seek", String(max(seconds, 0)), "absolute"])
+        // At the end, mpv would pause again at once: played once it has left it (see `handlePropertyChange`).
+        if isAtEnd { isReplaying = true } else { command(["set", "pause", "no"]) }
+        updatePlaybackState()
     }
 
     /// On top of the volume chosen by the user.
@@ -789,8 +791,9 @@ final class MPVNSView: NSView {
     }
 
     private var didReportFinished = false
-    /// Going back to the beginning, to play the item again.
+    /// Leaving the end of the item, to play it again.
     private var isReplaying = false
+    private var isAtEnd = false
 
     private func handlePropertyChange(_ event: mpv_event) {
         guard let data = event.data else { return }
@@ -803,6 +806,7 @@ final class MPVNSView: NSView {
         }
         guard name == "eof-reached", isCurrentFile(openedFile), property.format == MPV_FORMAT_FLAG,
               let value = property.data?.bindMemory(to: Int32.self, capacity: 1).pointee else { return }
+        isAtEnd = value != 0
         guard value != 0 else { // jumped back: the end can be reported again
             didReportFinished = false
             // Not sooner: still at the end, mpv would pause again at once.

@@ -5,6 +5,11 @@ import SwiftUI
 struct PlayfinApp: App {
     @State private var model = AppModel()
 
+    init() {
+        // One window: a second one would play everything twice.
+        NSWindow.allowsAutomaticWindowTabbing = false
+    }
+
     var body: some Scene {
         WindowGroup("Playfin") {
             if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil {
@@ -26,7 +31,7 @@ struct PlayfinApp: App {
         }
         .windowStyle(.hiddenTitleBar)
         .commands {
-            CommandGroup(after: .newItem) {
+            CommandGroup(replacing: .newItem) {
                 Button("Add a server address…") {
                     model.showAddAddress()
                 }
@@ -152,7 +157,10 @@ struct ContentView: View {
         }
         .animation(Theme.Motion.page, value: model.isMusicPlayerExpanded)
         // The player has its own window (see `PlayerWindowController`): nothing here changes during playback.
-        .background(HostWindowReader { playerWindow.hostWindow = $0 })
+        .background(HostWindowReader {
+            playerWindow.hostWindow = $0
+            model.mainWindow = $0
+        })
         // Each new item (next episode, another video started meanwhile) goes through `show`: the window title follows.
         .onChange(of: model.playback?.movie.id) { _, id in
             if id != nil { playerWindow.show(model: model) } else { playerWindow.close() }

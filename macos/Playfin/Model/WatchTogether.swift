@@ -320,7 +320,7 @@ final class WatchTogether {
             group = joined
             isBusy = false
             updateControls()
-            if isNew { notify(tr("You are watching together: \(joined.name)"), "person.2.fill") }
+            if isNew { notify(tr("Watching together: \(joined.name)"), "person.2.fill") }
             if let toShare {
                 self.toShare = nil
                 play(toShare.movie, at: toShare.seconds)

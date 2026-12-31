@@ -29,18 +29,19 @@ struct MenuBarPlayer: View {
                 }
                 MiniBarScrubber(controller: controller)
                 HStack(spacing: 18) {
-                    button("backward.end.fill", tr("Previous"), action: controller.playPreviousEpisode)
+                    button("backward.end.fill", tr("Previous"), action: previous)
                     button(AppSettings.skipIcon(forward: false, seconds: controller.skipBackSeconds), tr("Skip back")) { controller.skipBack() }
                     button(controller.isPaused ? "play.fill" : "pause.fill", controller.isPaused ? tr("Play") : tr("Pause"), size: 20) {
                         controller.togglePlayPause()
                     }
                     button(AppSettings.skipIcon(forward: true, seconds: controller.skipForwardSeconds), tr("Skip forward")) { controller.skipForward() }
-                    button("forward.end.fill", tr("Next"), action: controller.playNextEpisode)
+                    button("forward.end.fill", tr("Next"), action: next)
                 }
                 Divider()
                 Button("Open Playfin") {
                     NSApp.activate()
-                    NSApp.windows.first { $0.canBecomeMain && !($0 is PlayerWindow) }?.makeKeyAndOrderFront(nil)
+                    if model.mainWindow?.isMiniaturized == true { model.mainWindow?.deminiaturize(nil) }
+                    model.mainWindow?.makeKeyAndOrderFront(nil)
                 }
                 .buttonStyle(.plain)
                 .font(.system(size: 12.5))
@@ -49,6 +50,24 @@ struct MenuBarPlayer: View {
             .padding(16)
             .frame(width: 300)
         }
+    }
+
+    /// Chapters of a book in one file, otherwise songs or parts. Not the actions of the controller: SwiftUI does not see
+    /// them change.
+    private var hasChapters: Bool {
+        model.musicPlayback?.movie.isAudioBook == true && model.musicController.chapters.count > 1
+    }
+
+    private var previous: (() -> Void)? {
+        let controller = model.musicController
+        if hasChapters { return controller.hasPreviousChapter ? { controller.previousChapter() } : nil }
+        return model.previousMusicTrack != nil ? { model.playPreviousMusicTrack() } : nil
+    }
+
+    private var next: (() -> Void)? {
+        let controller = model.musicController
+        if hasChapters { return controller.hasNextChapter ? { controller.nextChapter() } : nil }
+        return model.nextMusicTrack != nil ? { model.playNextMusicTrack() } : nil
     }
 
     /// `action` nil: nothing before or after.

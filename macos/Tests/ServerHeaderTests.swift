@@ -37,6 +37,24 @@ final class ServerHeaderTests: AppTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
     }
 
+    func testAnAddressIsKnownHoweverItIsWritten() throws {
+        XCTAssertTrue(HeaderStore.save([secret], for: "https://Media.example.com:443/jellyfin/"))
+        XCTAssertEqual(HeaderStore.headers(of: "https://media.example.com/seerr"), [secret], "the same server")
+        HeaderStore.forget(allBut: ["https://media.example.com"])
+        XCTAssertEqual(HeaderStore.headers(of: "https://media.example.com"), [secret])
+        XCTAssertEqual(names("http://media.example.com/"), [], "never in clear")
+        for nowhere in ["", "  ", "https://"] { XCTAssertFalse(HeaderStore.save([secret], for: nowhere), nowhere) }
+    }
+
+    func testADamagedFileIsNotWrittenOver() throws {
+        let folder = AppPaths.supportDirectory
+        try Data("{broken".utf8).write(to: folder.appendingPathComponent("headers.json"))
+        XCTAssertTrue(HeaderStore.save([secret], for: "https://jellyfin.example.com"))
+        let aside = try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { $0.hasPrefix("headers.json.damaged") }
+        XCTAssertEqual(aside.count, 1)
+        for name in aside { try FileManager.default.removeItem(at: folder.appendingPathComponent(name)) }
+    }
+
     func testARedirectionDoesNotTakeTheHeadersAlong() throws {
         XCTAssertTrue(HeaderStore.save([secret], for: "https://jellyfin.example.com"))
         let home = try XCTUnwrap(URL(string: "https://jellyfin.example.com/a.jpg"))
@@ -45,11 +63,14 @@ final class ServerHeaderTests: AppTestCase {
         func after(_ address: String) throws -> String? {
             var next = request
             next.url = try XCTUnwrap(URL(string: address))
-            return RedirectGuard.cleaned(next, from: home).value(forHTTPHeaderField: secret.name)
+            return RedirectGuard.cleaned(next, after: request).value(forHTTPHeaderField: secret.name)
         }
         XCTAssertNil(try after("https://cdn.example.net/a.jpg"))
         XCTAssertEqual(try after("https://jellyfin.example.com/b.jpg"), secret.value)
         XCTAssertNil(try after("http://jellyfin.example.com/a.jpg"), "no longer encrypted")
+        // Removed by the user while the request was on its way.
+        XCTAssertTrue(HeaderStore.save([], for: "https://jellyfin.example.com"))
+        XCTAssertNil(try after("https://cdn.example.net/a.jpg"))
     }
 
     /// Pages, pictures and the player: everything that goes to the server has them.

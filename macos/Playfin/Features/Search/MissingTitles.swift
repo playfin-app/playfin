@@ -11,6 +11,13 @@ struct MissingTitles: View {
     @State private var isSearching = true
     @State private var problem: String?
 
+    /// Searched again after a new sign-in, too.
+    private struct Asked: Equatable {
+        let query: String
+        let server: String?
+        let isSignedIn: Bool
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 10) {
@@ -31,7 +38,7 @@ struct MissingTitles: View {
                 }
             }
         }
-        .task(id: query) {
+        .task(id: Asked(query: query, server: model.requests.address, isSignedIn: model.requests.isSignedIn)) {
             isSearching = true
             // Longer than for the library: this server asks another one.
             try? await Task.sleep(for: .milliseconds(500))
@@ -74,7 +81,7 @@ private struct MissingTitleRow: View {
             .clipShape(RoundedRectangle(cornerRadius: 6))
             VStack(alignment: .leading, spacing: 4) {
                 Text(title.title).font(.headline).lineLimit(1)
-                Text([title.kind == .movie ? tr("Film") : tr("Series"), title.year.map(String.init)].compactMap { $0 }.joined(separator: " · "))
+                Text([title.kind == .movie ? tr("Film") : tr("Series (one)"), title.year.map(String.init)].compactMap { $0 }.joined(separator: " · "))
                     .font(.caption).foregroundStyle(.secondary)
                 if let problem {
                     Text(problem).font(.caption).foregroundStyle(Theme.Colors.warning).fixedSize(horizontal: false, vertical: true)

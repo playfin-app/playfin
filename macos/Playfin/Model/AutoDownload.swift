@@ -7,6 +7,20 @@ enum AutoDownload {
     /// Space left free on the disk.
     static let reserve: Int64 = 10_000_000_000
 
+    /// Time really watched of an episode: neither the jumps nor the pauses count.
+    struct Watched: Equatable {
+        private var id = ""
+        private var last = 0.0
+        private(set) var seconds = 0.0
+
+        /// `position`: given every 10 seconds, and after a jump.
+        mutating func add(_ id: String, at position: Double) {
+            if id != self.id { self = Watched(id: id, last: position) }
+            if (0...15).contains(position - last) { seconds += position - last }
+            last = position
+        }
+    }
+
     /// Among the `count` episodes that follow, those that are neither watched nor in the list of downloads.
     static func missing(after id: String, in episodes: [Movie], count: Int, listed: Set<String>) -> [Movie] {
         guard let index = episodes.firstIndex(where: { $0.id == id }) else { return [] }
@@ -25,27 +39,34 @@ enum AutoDownload {
 }
 
 extension AppModel {
-    /// Called by the reports of the player, every 10 seconds.
-    func downloadNextEpisodes(after playback: Playback, seconds: Double, isExpensive: Bool = NetworkMonitor.shared.isExpensive) {
+    /// Called by the reports of the player, every 10 seconds while it plays.
+    func downloadNextEpisodes(
+        after playback: Playback, seconds: Double, isExpensive: Bool = NetworkMonitor.shared.isExpensive,
+        hasRoom: (URL) -> Bool = AutoDownload.hasRoom
+    ) {
+        let id = playback.movie.id
+        watched.add(id, at: seconds)
         let count = Int(settings.values.downloadNextEpisodes)
-        guard count > 0, seconds - playback.startSeconds >= AutoDownload.delay, episodeFollowed != playback.movie.id,
+        guard count > 0, watched.seconds >= AutoDownload.delay, episodeFollowed != id,
               playback.movie.itemType == "Episode", let seriesId = playback.movie.seriesId, let client,
               downloads.canDownload, !isServerUnreachable, !isExpensive,
               // A lower quality was chosen: the connection has nothing to spare.
               streamingQuality == .original else { return }
-        episodeFollowed = playback.movie.id
         let folder = settings.values.downloadFolder.isEmpty ? DownloadsModel.defaultRoot() : URL(fileURLWithPath: settings.values.downloadFolder)
-        guard AutoDownload.hasRoom(at: folder) else { return }
+        guard hasRoom(folder) else { return }
+        episodeFollowed = id
         Task {
-            guard let episodes = try? await client.seriesEpisodes(seriesId: seriesId) else {
-                if episodeFollowed == playback.movie.id { episodeFollowed = nil } // at the next report
-                return
+            do {
+                let episodes = try await client.seriesEpisodes(seriesId: seriesId)
+                guard self.client === client else { return }
+                // One that the user deleted is not brought back.
+                let next = AutoDownload.missing(after: id, in: episodes, count: count, listed: downloads.listedIds.union(autoDownloaded))
+                autoDownloaded.formUnion(next.map(\.id))
+                downloads.download(next)
+            } catch {
+                if isSessionExpired(error) { fail(error, for: client) }
+                if episodeFollowed == id { episodeFollowed = nil } // at the next report
             }
-            guard self.client === client else { return }
-            // One that the user deleted is not brought back.
-            let next = AutoDownload.missing(after: playback.movie.id, in: episodes, count: count, listed: downloads.listedIds.union(autoDownloaded))
-            autoDownloaded.formUnion(next.map(\.id))
-            downloads.download(next)
         }
     }
 }

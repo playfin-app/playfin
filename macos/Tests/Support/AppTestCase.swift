@@ -129,6 +129,7 @@ class AppTestCase: XCTestCase {
         )
         let model = AppModel()
         model.client = JellyfinClient.restore(info: session, cacheDir: tempDir.path)
+        model.isSessionReady = true
         model.libraries = [
             UserView(id: "lib-movies", name: "Films", collectionType: "movies", primaryBlurHash: nil),
             UserView(id: "lib-shows", name: "Series", collectionType: "tvshows", primaryBlurHash: nil),

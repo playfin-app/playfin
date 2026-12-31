@@ -23,6 +23,7 @@ final class MusicTests: AppTestCase {
 
     func testTheWholeQueueGoesRound() async throws {
         let (model, _) = try await connectedModel { _ in nil }
+        defer { model.musicRepeat = .off }
         let songs = [song("a"), song("b"), song("c")]
         model.playAudioQueue(songs, startingAt: 2)
         XCTAssertNil(model.nextMusicTrack)
@@ -50,7 +51,6 @@ final class MusicTests: AppTestCase {
         model.playAudioQueue([makeItem(id: "part1", type: "AudioBook"), makeItem(id: "part2", type: "AudioBook")], startingAt: 1)
         XCTAssertNil(model.nextMusicTrack)
         XCTAssertFalse(model.replaysMusicTrack)
-        model.musicRepeat = .off
     }
 
     /// The sleep timer wins over the repeat.
@@ -73,7 +73,7 @@ final class MusicTests: AppTestCase {
         var ends = 0
         player.view.onFinished = { [weak player] in
             ends += 1
-            if ends < 3 { player?.view.replay() }
+            if ends < 3 { player?.view.replay(from: 0) }
         }
         player.play(file, volumeGain: -7.5)
         await waitUntil { ends == 1 }
@@ -83,6 +83,38 @@ final class MusicTests: AppTestCase {
         await waitUntil { player.view.mpvProperty("pause") == "yes" }
         XCTAssertEqual(player.view.mpvProperty("pause"), "yes", "not started again: it stays at its end")
         XCTAssertEqual(player.told.starts, 1)
+    }
+
+    /// The address is the same: the player must not think that there is nothing to do.
+    func testAMixMadeFromTheSongBeingPlayedStartsItAgain() async throws {
+        let (model, _) = try await connectedModel { line in
+            line.contains("/InstantMix") ? (200, Self.items(["a", "x"])) : nil
+        }
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("jn-song-\(UUID().uuidString).mp4")
+        try await TestVideo.make(seconds: 2, sound: true).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let player = RealPlayer(movie: song("a"))
+        defer { player.close() }
+        model.playAudioQueue([song("a", gain: -9, albumGain: -6), song("b", gain: -3, albumGain: -6)])
+        model.settings.values.sameVolume = true
+        defer { model.settings.values.sameVolume = false }
+        model.musicController.engine = player.view
+        player.play(file, volumeGain: -6)
+        // At its end: mpv is paused there.
+        await waitUntil { player.view.mpvProperty("eof-reached") == "yes" && player.view.mpvProperty("pause") == "yes" }
+        model.playInstantMix(from: song("a"))
+        await waitUntil { model.musicQueue.map(\.id) == ["a", "x"] && player.view.mpvProperty("pause") == "no" }
+        XCTAssertEqual(player.view.mpvProperty("pause"), "no")
+        XCTAssertLessThan(Double(player.view.mpvProperty("time-pos")) ?? 9, 1.5)
+        XCTAssertEqual(model.nextMusicTrack?.id, "x")
+        XCTAssertEqual(player.view.mpvProperty("volume-gain"), "0.000000", "the volume of the new queue: this copy has no measure")
+
+        // A bookmark offline, in a part that is not on this Mac: the queue of the music stays.
+        model.isServerUnreachable = true
+        model.play(Bookmark(id: UUID(), itemId: "p2", seconds: 5, name: "x", createdAt: Date()), of: [makeItem(id: "p2", type: "AudioBook")])
+        XCTAssertEqual(model.musicQueue.map(\.id), ["a", "x"])
+        XCTAssertNotNil(model.offlineAlertMessage)
+        model.musicController.engine = nil
     }
 
     // MARK: Same volume

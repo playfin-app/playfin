@@ -349,7 +349,7 @@ final class ScreenshotTests: XCTestCase {
         )
         model.requests.open(profile: "render")
         _ = try await model.requests.connect(to: address, username: "a", password: "b")
-        defer { model.requests.disconnect() }
+        defer { _ = model.requests.disconnect() }
         model.bookmarks.open(profile: "render", in: dir)
         defer { try? FileManager.default.removeItem(at: dir.appendingPathComponent("bookmarks")) }
         let popovers = HStack(alignment: .top, spacing: 20) {

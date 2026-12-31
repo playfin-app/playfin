@@ -32,3 +32,16 @@ enum SecretFile {
         return true
     }
 }
+
+/// JSON file of the app that holds what cannot be found again elsewhere.
+enum SavedFile {
+    /// `content` nil: there is no file. A damaged one is put aside, not written over by the next save.
+    /// Throws if the file is there but cannot be read: nothing must then be saved in its place.
+    static func read<T: Decodable>(_ type: T.Type, at url: URL) throws -> (content: T?, wasDamaged: Bool) {
+        guard FileManager.default.fileExists(atPath: url.path) else { return (nil, false) }
+        let data = try Data(contentsOf: url)
+        if let content = try? JSONDecoder().decode(type, from: data) { return (content, false) }
+        try FileManager.default.moveItem(at: url, to: url.appendingPathExtension("damaged-\(UUID().uuidString)"))
+        return (nil, true)
+    }
+}

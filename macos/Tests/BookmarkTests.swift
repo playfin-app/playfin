@@ -45,9 +45,20 @@ final class BookmarkTests: AppTestCase {
         try Data("{broken".utf8).write(to: file)
         marks.open(profile: "a", in: folder)
         XCTAssertTrue(marks.all.isEmpty)
+        XCTAssertTrue(marks.wasDamaged, "said to the user")
         XCTAssertNotNil(marks.add(itemId: "book", seconds: 5, name: "Two"))
         let kept = try FileManager.default.contentsOfDirectory(atPath: folder.appendingPathComponent("bookmarks").path)
-        XCTAssertEqual(kept.filter { $0.hasSuffix(".damaged") }.count, 1)
+        XCTAssertEqual(kept.filter { $0.contains(".damaged") }.count, 1)
+
+        // There, but it cannot be read: nothing is saved in its place.
+        marks.close()
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path)
+        marks.open(profile: "a", in: folder)
+        XCTAssertNil(marks.add(itemId: "book", seconds: 90, name: "Three"))
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        marks.close()
+        marks.open(profile: "a", in: folder)
+        XCTAssertEqual(marks.all.map(\.name), ["Two"])
     }
 
     func testABookmarkHasTheNameOfItsChapterAndOpensItsPart() async throws {

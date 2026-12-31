@@ -34,33 +34,53 @@ final class AutoDownloadTests: AppTestCase {
             return isBroken.withLock { $0 } ? (500, "") : (200, #"{"Items":[\#(items)],"TotalRecordCount":4}"#)
         }
         func asked() -> Int { requests.withLock { $0.filter { $0.hasPrefix("GET /Shows/show/Episodes") }.count } }
+        model.openDownloads(for: try XCTUnwrap(model.client))
         let playback = Playback(movie: episode("1"), url: "http://localhost/v", httpHeader: "", startSeconds: 600, subtitles: [])
-        func watch(until seconds: Double, expensive: Bool = false) {
-            model.downloadNextEpisodes(after: playback, seconds: seconds, isExpensive: expensive)
+        /// The reports of the player, every ten seconds.
+        func watch(_ seconds: ClosedRange<Int>, expensive: Bool = false, room: Bool = true) {
+            for position in stride(from: seconds.lowerBound, through: seconds.upperBound, by: 10) {
+                model.downloadNextEpisodes(after: playback, seconds: Double(position), isExpensive: expensive, hasRoom: { _ in room })
+            }
         }
-        watch(until: 900)
+        watch(600...800)
         XCTAssertNil(model.episodeFollowed, "off at first")
         model.settings.values.downloadNextEpisodes = 2
         defer { model.settings.values.downloadNextEpisodes = 0 }
-        watch(until: 700)
-        watch(until: 900, expensive: true)
+        model.watched = AutoDownload.Watched()
+        watch(600...700)
+        watch(2000...2010) // a jump is not time watched
+        watch(0...0)
+        XCTAssertNil(model.episodeFollowed)
+        watch(0...100, expensive: true)
         model.streamingQuality = .low
-        watch(until: 900)
+        watch(110...120)
         model.streamingQuality = .original
         model.isServerUnreachable = true
-        watch(until: 900)
+        watch(130...140)
         model.isServerUnreachable = false
-        XCTAssertNil(model.episodeFollowed)
+        watch(150...160, room: false)
+        XCTAssertNil(model.episodeFollowed, "looked at again once there is room")
         XCTAssertEqual(asked(), 0)
 
         // The server fails once: tried again at the next report.
-        watch(until: 720)
+        watch(170...170)
         await waitUntil { asked() == 1 && model.episodeFollowed == nil }
         isBroken.withLock { $0 = false }
-        watch(until: 730)
-        await waitUntil { !model.autoDownloaded.isEmpty }
-        XCTAssertEqual(model.autoDownloaded, ["2", "3"])
-        watch(until: 740)
+        watch(180...180)
+        await waitUntil { model.downloads.listedIds == ["2", "3"] }
+        XCTAssertEqual(model.downloads.listedIds, ["2", "3"])
+        watch(190...190)
         XCTAssertEqual(asked(), 2, "once for each episode")
+
+        // Deleted by the user: it does not come back, even when the episode is watched again.
+        model.downloads.remove("2")
+        await waitUntil { model.downloads.listedIds == ["3"] }
+        model.episodeFollowed = nil
+        watch(200...200)
+        await waitUntil { asked() == 3 }
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertEqual(model.downloads.listedIds, ["3"])
+        model.downloads.remove("3")
+        await waitUntil { model.downloads.listedIds.isEmpty }
     }
 }

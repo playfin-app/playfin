@@ -2636,12 +2636,12 @@
         }
       }
     },
-    "Headers of this address" : {
+    "Headers of this server" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "En-têtes de cette adresse"
+            "value" : "En-têtes de ce serveur"
           }
         }
       }
@@ -5212,6 +5212,16 @@
         }
       }
     },
+    "Remove" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enlever"
+          }
+        }
+      }
+    },
     "Remove from favourites" : {
       "localizations" : {
         "fr" : {
@@ -5602,12 +5612,12 @@
         }
       }
     },
-    "Sent with every request to this address, and to no other. They are kept like your sessions, in a file that only your account of this Mac can read." : {
+    "Sent with every request to this server, and to no other. They are kept like your sessions, in a file that only your account on this Mac can read." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Envoyés avec chaque requête à cette adresse, et à aucune autre. Ils sont gardés comme tes sessions, dans un fichier que seul ton compte de ce Mac peut lire."
+            "value" : "Envoyés avec chaque requête à ce serveur, et à aucun autre. Ils sont gardés comme tes sessions, dans un fichier que seul ton compte sur ce Mac peut lire."
           }
         }
       }
@@ -5618,6 +5628,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Séries"
+          }
+        }
+      }
+    },
+    "Series (one)" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Série"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Series"
           }
         }
       }
@@ -6847,7 +6873,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Le serveur n’a trouvé aucune chanson qui va avec « %@ »."
+            "value" : "Le serveur n’a trouvé aucune chanson qui aille avec « %@ »."
           }
         }
       }
@@ -7738,6 +7764,16 @@
         }
       }
     },
+    "Watching together: %@" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu regardes avec le groupe : %@"
+          }
+        }
+      }
+    },
     "Welcome to Playfin" : {
       "localizations" : {
         "fr" : {
@@ -7868,16 +7904,6 @@
         }
       }
     },
-    "You are watching together: %@" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vous regardez à plusieurs : %@"
-          }
-        }
-      }
-    },
     "You closed the player: the group goes on without you." : {
       "localizations" : {
         "fr" : {
@@ -7908,12 +7934,32 @@
         }
       }
     },
+    "Your bookmarks could not be read. Their file was put aside." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tes signets n’ont pas pu être lus. Leur fichier a été mis de côté."
+          }
+        }
+      }
+    },
     "Your server searches with its own plugins, and keeps the file next to the video." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ton serveur cherche avec ses propres plugins, et garde le fichier à côté de la vidéo."
+          }
+        }
+      }
+    },
+    "Your session has expired" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ta session a expiré"
           }
         }
       }

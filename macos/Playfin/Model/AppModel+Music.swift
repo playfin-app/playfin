@@ -48,7 +48,9 @@ extension AppModel {
     func volumeGain(of song: Movie) -> Double {
         guard settings.values.sameVolume, song.isMusicTrack else { return 0 }
         let isAlbum = song.parentId != nil && musicQueue.count > 1 && musicQueue.allSatisfy { $0.parentId == song.parentId }
-        return Double(normalizationGain(track: song.normalizationGain, album: song.albumNormalizationGain, playsAlbum: isAlbum))
+        // Older servers only give the gain of an album with the album itself.
+        let album = song.albumNormalizationGain ?? song.parentId.flatMap { movie(id: $0)?.normalizationGain }
+        return Double(normalizationGain(track: song.normalizationGain, album: album, playsAlbum: isAlbum))
     }
 
     /// Plays songs that go well with this one (a song, an album or an artist), chosen by the server.

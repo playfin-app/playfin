@@ -77,12 +77,17 @@ final class MacIntegrationTests: AppTestCase {
         await model.updateSpotlight(force: true)
         XCTAssertEqual(index.names(profile), ["Alien", "Dark"])
 
+        // Spotlight fails after the removal of the former ones: not considered done until tomorrow.
         isDown.withLock { $0 = false }
         index.fails.withLock { $0 = true }
         await model.updateSpotlight(force: true)
         index.fails.withLock { $0 = false }
-        model.removeFromSpotlight(profile: profile)
         await model.updateSpotlight()
+        XCTAssertEqual(index.names(profile).count, 2)
+
+        // Off then on again at once: the removal does not come after.
+        model.spotlightChanged(isOn: false)
+        await model.updateSpotlight(force: true)
         XCTAssertEqual(index.names(profile).count, 2)
     }
 
@@ -95,7 +100,12 @@ final class MacIntegrationTests: AppTestCase {
         model.screen = .loading
         model.openFromSpotlight(item.identifier)
         XCTAssertNil(model.requestedRoute)
+        // Shown from its copy, while the address of the server is still being chosen.
         model.screen = .library
+        model.isSessionReady = false
+        model.openPendingItem()
+        XCTAssertNotNil(model.pendingSpotlightItem)
+        model.isSessionReady = true
         model.openPendingItem()
         await waitUntil { model.requestedRoute != nil }
         XCTAssertEqual(model.requestedRoute, .movie("m9"))
@@ -109,6 +119,14 @@ final class MacIntegrationTests: AppTestCase {
         XCTAssertEqual(index.names("gone"), [])
         XCTAssertEqual(model.openRequests, requests)
         XCTAssertNil(model.pendingSpotlightItem)
+
+        // One that must sign in again: given up, otherwise "Cancel" would bring this screen back for ever.
+        model.profiles.append(ServerProfile(
+            serverId: "srv-b", serverName: "B", userId: "user-b", userName: "b", userAvatarTag: nil, addresses: [], isPrimary: false
+        ))
+        model.openFromSpotlight(SpotlightItem(profile: SessionStore.accountKey(serverId: "srv-b", userId: "user-b"), itemId: "x").identifier)
+        XCTAssertEqual(model.screen, .login)
+        XCTAssertNil(model.pendingSpotlightItem)
     }
 
     // MARK: Menu bar
@@ -118,12 +136,12 @@ final class MacIntegrationTests: AppTestCase {
         XCTAssertFalse(model.showsMenuBarPlayer)
         model.showsMenuBarPlayer = false
         XCTAssertTrue(model.settings.values.menuBarPlayer, "nothing plays: this is not the user removing it")
+        defer { model.settings.values.menuBarPlayer = true }
         model.playAudioQueue([makeItem(id: "song", type: "Audio")])
         XCTAssertTrue(model.showsMenuBarPlayer)
         model.showsMenuBarPlayer = false
         XCTAssertFalse(model.settings.values.menuBarPlayer)
         XCTAssertNotNil(model.musicPlayback)
-        model.settings.values.menuBarPlayer = true
     }
 
     // MARK: Links
@@ -167,6 +185,13 @@ final class MacIntegrationTests: AppTestCase {
         model.open(try XCTUnwrap(URL(string: "playfin://play?title=heat")))
         await waitUntil { model.playback != nil }
         XCTAssertEqual(model.playback?.movie.id, "m9", "the exact name first")
+        model.playback = nil
+
+        // Something else is chosen while the server searches.
+        model.open(try XCTUnwrap(URL(string: "playfin://play?title=heat")))
+        model.play(makeItem(id: "chosen", type: "Movie"))
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertEqual(model.playback?.movie.id, "chosen")
         model.playback = nil
 
         model.screen = .login

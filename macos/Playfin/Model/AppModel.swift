@@ -129,6 +129,10 @@ final class AppModel {
             if let old = oldValue?.conversion, old.sessionId != playback?.conversion?.sessionId { endConversion(old) }
         }
     }
+    /// Window of the library.
+    @ObservationIgnored weak var mainWindow: NSWindow?
+    /// The address was chosen and the home asked for: requests made before could go to an address of another server.
+    var isSessionReady = false
     /// Pauses the playback later (see `SleepTimer`).
     let sleepTimer = SleepTimer()
     /// Controller of the open video player, `musicController` being the one of the music.
@@ -187,11 +191,14 @@ final class AppModel {
     let requests = RequestsModel()
     /// Episode whose next ones were already looked at, and episodes downloaded by themselves (see `AutoDownload`).
     @ObservationIgnored var episodeFollowed: String?
+    @ObservationIgnored var watched = AutoDownload.Watched()
     @ObservationIgnored var autoDownloaded: Set<String> = []
     /// Spotlight. Not in the tests, which share it with the app of the user.
     @ObservationIgnored var searchIndex: SearchIndex? = AppPaths.isRunningTests ? nil : SystemSearchIndex()
     /// Title chosen in Spotlight, waiting for its session to open.
     @ObservationIgnored var pendingSpotlightItem: SpotlightItem?
+    /// Work on the index: one at a time, in the order asked for.
+    @ObservationIgnored var spotlightTask: Task<Void, Never>?
     /// Moments of the audiobooks to come back to (see `BookmarksModel`).
     let bookmarks = BookmarksModel()
     /// Lyrics already read.

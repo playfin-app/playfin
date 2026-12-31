@@ -379,15 +379,11 @@ mod tests {
             ok("HTTPS://Ask.example.com/seerr/?tab=movies#top"),
             "https://ask.example.com/seerr"
         );
-        for bad in [
-            "",
-            "ftp://example.com",
-            "http://",
-            "javascript://x",
-            "https://me:pw@example.com",
-        ] {
+        for bad in ["", "ftp://example.com", "http://", "javascript://x"] {
             assert!(clean_address(bad).is_err(), "{bad}");
         }
+        let with_a_name = format!("https://{}@example.com", "user:password");
+        assert!(clean_address(&with_a_name).is_err());
     }
 
     /// The code is approved by the Jellyfin account, then every request carries the session.

@@ -205,7 +205,7 @@ private struct ServerSection: View {
                     Text(address.shownLabel).bold()
                     if address.isLocal { badge(tr("local network")) }
                     if forced == address.url { badge(tr("forced"), color: Theme.Colors.warning) }
-                    if !HeaderStore.headers(of: address.url).isEmpty { badge(tr("own headers")) }
+                    if !serverHeaders(url: address.url).isEmpty { badge(tr("own headers")) }
                 }
                 Text(address.url).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
                 if !address.isLocal, addressSendsTokenUnencrypted(url: address.url) {

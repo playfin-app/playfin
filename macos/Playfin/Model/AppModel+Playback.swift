@@ -198,7 +198,7 @@ extension AppModel {
     /// Natural end of a song or audiobook part: advances automatically to the next item in `musicQueue`.
     func musicPlaybackFinished() {
         guard !stopsHere(musicController) else { return }
-        if replaysMusicTrack { musicController.engine?.replay(); return }
+        if replaysMusicTrack { musicController.engine?.replay(from: 0); return }
         playNextMusicTrack(fromStart: true)
     }
 
@@ -398,13 +398,15 @@ extension AppModel {
     private func startMusicPlayback(_ song: Movie, fromStart: Bool, startSeconds: Double? = nil) {
         if playback != nil { playback = nil }
         let resolvedStart = startSeconds ?? (fromStart ? 0 : downloads.withPendingPosition(song).resumeSeconds)
-        // Clicking another chapter of the audiobook already playing seeks immediately without reloading the stream.
-        if let startSeconds, musicPlayback?.movie.id == song.id {
-            musicController.seek(absolute: startSeconds)
-            if musicController.isPaused { musicController.togglePlayPause() }
-            return
-        }
         prepareMusicQueue(for: song)
+        // Already open (another chapter, a bookmark, the first song of a mix made from it): not loaded again.
+        if musicPlayback?.movie.id == song.id {
+            let gain = volumeGain(of: song)
+            musicPlayback?.volumeGain = gain
+            musicController.engine?.setVolumeGain(gain)
+            musicController.playAgain(from: startSeconds ?? (fromStart ? 0 : nil))
+            if musicController.engine != nil { return } // otherwise its player is still being made: it will start there
+        }
         if let path = downloads.localFile(for: song.id) {
             musicPlayback = Playback(
                 movie: song, url: path, httpHeader: "",
@@ -432,7 +434,7 @@ extension AppModel {
     }
 
     func reportProgress(_ playback: Playback, seconds: Double, isPaused: Bool) {
-        downloadNextEpisodes(after: playback, seconds: seconds)
+        if !isPaused { downloadNextEpisodes(after: playback, seconds: seconds) }
         report(playback.movie, kind: "progress", ticks: ticks(seconds)) { client, ticks in
             try await client.reportPlaybackProgress(target: playback.target, positionTicks: ticks, isPaused: isPaused)
         }

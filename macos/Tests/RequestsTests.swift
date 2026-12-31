@@ -7,6 +7,9 @@ import XCTest
 final class RequestsTests: AppTestCase {
     private struct Fake {
         var takesCodes = true
+        var codeAnswer: Int?
+        /// The logout came with the header of the gate.
+        var gateAtLogout: Bool?
         var isSessionValid = true
         var mayRequest = true
         var log: [String] = []
@@ -17,17 +20,23 @@ final class RequestsTests: AppTestCase {
         super.tearDown()
     }
 
-    private func start() async throws -> (AppModel, String, OSAllocatedUnfairLock<Fake>) {
+    /// `gate`: called for each request to the request server's status, to stop there.
+    private func start(gate: AsyncLatch? = nil) async throws -> (AppModel, String, OSAllocatedUnfairLock<Fake>) {
         let state = OSAllocatedUnfairLock(initialState: Fake())
         let server = try await MockHttpServer.start(handler: { request in
             let line = request.components(separatedBy: " HTTP/").first ?? ""
+            if let gate, line.hasPrefix("GET /api/v1/status") { gate.requestReceived() }
             let hasCookie = request.lowercased().contains("cookie: connect.sid=abc")
             return state.withLock { state in
                 state.log.append(line)
                 func allowed(_ answer: String) -> (Int, String) { hasCookie && state.isSessionValid ? (200, answer) : (403, "{}") }
                 switch line.components(separatedBy: "?")[0] {
                 case "GET /api/v1/status": return (200, #"{"version":"3.1.0"}"#)
+                case "POST /api/v1/auth/logout":
+                    state.gateAtLogout = request.lowercased().contains("x-gate: open")
+                    return (200, "{}")
                 case "POST /api/v1/auth/jellyfin/quickconnect/initiate":
+                    if let code = state.codeAnswer { return (code, "{}") }
                     return state.takesCodes ? (200, #"{"code":"123456","secret":"s"}"#) : (404, "{}")
                 case "POST /QuickConnect/Authorize": return (200, "true")
                 case "POST /api/v1/auth/jellyfin/quickconnect/authenticate": return (200, "{}")
@@ -75,7 +84,8 @@ final class RequestsTests: AppTestCase {
         let status = try await later.request(found[0])
         XCTAssertEqual(status, .pending)
 
-        later.disconnect()
+        let former = later.disconnect()
+        await former?.signOut()
         XCTAssertNil(later.address)
         XCTAssertEqual(RequestsModel.savedAddresses, [])
         await waitUntil { state.withLock { $0.log.contains("POST /api/v1/auth/logout") } }
@@ -123,14 +133,47 @@ final class RequestsTests: AppTestCase {
         XCTAssertEqual(later.address, address)
     }
 
+    /// Neither an address that does not answer nor one that sends elsewhere is to be given a password.
+    func testOnlyARequestServerAsksForThePassword() async throws {
+        let (model, address, state) = try await start()
+        let client = try XCTUnwrap(model.client)
+        state.withLock { $0.codeAnswer = 302 }
+        do {
+            _ = try await model.requests.connect(to: address, approvedBy: client)
+            XCTFail("sent elsewhere")
+        } catch JellyfinError.InvalidInput {}
+        do {
+            _ = try await model.requests.connect(to: "http://127.0.0.1:1", approvedBy: client)
+            XCTFail("nobody there")
+        } catch JellyfinError.Unauthorized {
+            XCTFail("this would sign the user out")
+        } catch {}
+        XCTAssertFalse(model.requests.isSignedIn)
+    }
+
+    /// The headers of the gate are needed to end the session: they go away after it, not before.
+    func testDisconnectingForgetsTheHeadersLast() async throws {
+        let (model, address, state) = try await start()
+        _ = try await model.requests.connect(to: address, approvedBy: try XCTUnwrap(model.client))
+        XCTAssertTrue(HeaderStore.save([ServerHeader(name: "X-Gate", value: "open")], for: address))
+        model.disconnectRequests()
+        XCTAssertNil(model.requests.address)
+        await waitUntil { HeaderStore.headers(of: address).isEmpty }
+        XCTAssertEqual(HeaderStore.headers(of: address), [])
+        XCTAssertEqual(state.withLock { $0.gateAtLogout }, true)
+    }
+
     func testAnotherProfileDoesNotGetTheSession() async throws {
-        let (model, address, _) = try await start()
+        let gate = AsyncLatch()
+        let (model, address, state) = try await start(gate: gate)
         let client = try XCTUnwrap(model.client)
         let connecting = Task { try await model.requests.connect(to: address, approvedBy: client) }
-        await Task.yield()
+        try await gate.waitForRequest()
         model.requests.open(profile: "other")
+        gate.unblock()
         let outcome = try await connecting.value
         XCTAssertEqual(outcome, .abandoned)
+        XCTAssertFalse(state.withLock { $0.log.contains { $0.contains("/QuickConnect/") } }, "the account of the former one is not given")
         XCTAssertFalse(model.requests.isSignedIn)
         XCTAssertEqual(RequestsModel.savedAddresses, [])
     }

@@ -66,6 +66,8 @@ struct MusicEngineHost: View {
             .onDisappear {
                 volumeSaveTask?.cancel()
                 nowPlaying.stop()
+                // The window was closed, and the player with it: the menu bar must not show a music that has stopped.
+                if model.musicPlayback != nil { model.stopMusic() }
             }
         }
     }

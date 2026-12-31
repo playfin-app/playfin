@@ -424,6 +424,8 @@ extension AppModel {
         mediaVersionsCache = [:]
         relatedCache = [:]
         videoQueue = []
+        episodeFollowed = nil
+        autoDownloaded = []
         addToListRequest = nil
         listRights = nil
         playlistCovers = [:]

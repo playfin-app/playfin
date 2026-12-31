@@ -327,6 +327,7 @@ impl RequestClient {
             Some(cookie) => request.header(reqwest::header::COOKIE, cookie),
             None => request,
         };
+        let request = request.headers(crate::server_headers::for_url(&self.base));
         let response = request.send().await?;
         let status = response.status();
         if status.is_redirection() {

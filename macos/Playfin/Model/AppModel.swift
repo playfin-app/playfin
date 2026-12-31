@@ -177,6 +177,9 @@ final class AppModel {
     let musicController = PlayerController()
     /// Ordered tracks for the active music playback (album, artist discography, or shuffled queue).
     var musicQueue: [Movie] = []
+    /// Episode whose next ones were already looked at, and episodes downloaded by themselves (see `AutoDownload`).
+    @ObservationIgnored var episodeFollowed: String?
+    @ObservationIgnored var autoDownloaded: Set<String> = []
     /// Spotlight. Not in the tests, which share it with the app of the user.
     @ObservationIgnored var searchIndex: SearchIndex? = AppPaths.isRunningTests ? nil : SystemSearchIndex()
     /// Title chosen in Spotlight, waiting for its session to open.
@@ -243,6 +246,7 @@ final class AppModel {
     #endif
 
     init() {
+        HeaderStore.load()
         setupNetworkMonitor()
         sleepTimer.onEnd = { [weak self] fade in self?.activeController?.fadeOutAndPause(over: fade) }
         sleepTimer.onStart = { [weak self] in self?.activeController?.cancelFade() }

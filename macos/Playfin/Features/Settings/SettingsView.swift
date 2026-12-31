@@ -410,6 +410,19 @@ struct DownloadsSettingsTab: View {
                     Text("None").tag("none")
                 }
                 Toggle("Delete a download once watched", isOn: $settings.values.deleteAfterWatched)
+                Picker("Download the next episodes by itself", selection: $settings.values.downloadNextEpisodes) {
+                    Text("Never").tag(UInt32(0))
+                    Text("The next one").tag(UInt32(1))
+                    ForEach([2, 3, 5, 10] as [UInt32], id: \.self) { Text("The next \($0)").tag($0) }
+                }
+                .disabled(!model.downloads.canDownload)
+                if settings.values.downloadNextEpisodes > 0 {
+                    Text("""
+                        Starts after two minutes of an episode. Not on a phone's connection sharing, nor with less than 10 GB free \
+                        on the disk.
+                        """)
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 LabeledContent("Space used") {
                     Text(ByteCountFormatter.string(fromByteCount: Int64(model.downloads.usedBytes), countStyle: .file))
                 }

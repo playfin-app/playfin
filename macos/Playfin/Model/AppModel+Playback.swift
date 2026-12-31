@@ -386,6 +386,7 @@ extension AppModel {
     }
 
     func reportProgress(_ playback: Playback, seconds: Double, isPaused: Bool) {
+        downloadNextEpisodes(after: playback, seconds: seconds)
         report(playback.movie, kind: "progress", ticks: ticks(seconds)) { client, ticks in
             try await client.reportPlaybackProgress(target: playback.target, positionTicks: ticks, isPaused: isPaused)
         }

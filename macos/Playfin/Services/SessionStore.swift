@@ -155,35 +155,9 @@ enum SessionStore {
         return (try? JSONDecoder().decode([String: Saved].self, from: data)) ?? [:]
     }
 
-    /// Temporary file created directly with permissions 600 (never readable by others, even for a moment), then
-    /// renamed over the old one: the file is never half written.
     private static func writeTokens(_ tokens: [String: Saved], to url: URL) -> Bool {
         guard let data = try? JSONEncoder().encode(tokens) else { return false }
-        let temporary = url.deletingLastPathComponent()
-            .appendingPathComponent(".\(url.lastPathComponent).\(UUID().uuidString).tmp")
-        let descriptor = open(temporary.path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
-        guard descriptor >= 0 else { return false }
-        let complete = data.withUnsafeBytes { buffer -> Bool in
-            guard let base = buffer.baseAddress else { return buffer.isEmpty }
-            var offset = 0
-            while offset < buffer.count {
-                let count = write(descriptor, base + offset, buffer.count - offset)
-                guard count > 0 else { return false }
-                offset += count
-            }
-            return true
-        }
-        close(descriptor)
-        guard complete, rename(temporary.path, url.path) == 0 else {
-            unlink(temporary.path)
-            return false
-        }
-        // The tokens do not go into the backups (a restored Mac signs in again).
-        var file = url
-        var values = URLResourceValues()
-        values.isExcludedFromBackup = true
-        try? file.setResourceValues(values)
-        return true
+        return SecretFile.write(data, to: url)
     }
 
     // MARK: Migration from the Keychain

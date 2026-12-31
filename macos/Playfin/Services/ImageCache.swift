@@ -38,7 +38,7 @@ public final class ImageCache: @unchecked Sendable {
         let config = URLSessionConfiguration.default
         config.urlCache = nil
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
-        return URLSession(configuration: config)
+        return URLSession(configuration: config, delegate: RedirectGuard(), delegateQueue: nil)
     }()
 
     // MARK: - Initialisation
@@ -255,7 +255,7 @@ public final class ImageCache: @unchecked Sendable {
 
                 // Network download if a URL is provided
                 guard let url else { return nil }
-                let (data, response) = try await self.session.data(from: url)
+                let (data, response) = try await self.session.data(for: URLRequest(toServer: url))
                 guard let httpResponse = response as? HTTPURLResponse else { return nil }
                 // Server overloaded or busy: worth trying again (see `ImageRetry`). Any other refusal
                 // (404: no image of this kind) is final.

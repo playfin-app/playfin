@@ -144,6 +144,7 @@ extension AppModel {
         var remaining = ((try? ProfileStore.loadAll()) ?? []).filter { $0.id != profile.id }
         if !remaining.isEmpty, !remaining.contains(where: \.isPrimary) { remaining[0].isPrimary = true }
         try? ProfileStore.saveAll(remaining)
+        HeaderStore.forget(allBut: remaining.flatMap(\.addresses).map(\.url))
         profiles = remaining
         profileStatuses[profile.id] = nil
         removeFromSpotlight(profile: profile.id)
@@ -171,6 +172,7 @@ extension AppModel {
         }
         try? ProfileStore.saveAll(all)
         refreshProfiles()
+        HeaderStore.forget(allBut: profiles.flatMap(\.addresses).map(\.url))
     }
 
     func moveAddress(forServer serverId: String, from: Int, to: Int) {

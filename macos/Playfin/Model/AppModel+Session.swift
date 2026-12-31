@@ -400,6 +400,7 @@ extension AppModel {
         isChoosingFeatured = true
         gridCache = [:]
         hdrIdsCache = [:]
+        lyricsCache = [:]
         known = [:]
         changedItems = [:]
         fallbackArtwork = [:]

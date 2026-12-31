@@ -193,6 +193,8 @@ final class MPVNSView: NSView {
         // mpv pauses at the end of a file, and the next one would open paused. After `loadfile`: at its end, the former
         // file would pause again at once. Another quality of the same item stays paused.
         if isAnotherItem { command(["set", "pause", "no"]) }
+        isReplaying = false
+        setVolumeGain(playback.volumeGain)
     }
 
     /// End of the current item when moving to the next one in the same player: stop report with the position.
@@ -316,6 +318,17 @@ final class MPVNSView: NSView {
             guard let self, self.isBeingReported, !self.isDestroyed else { return }
             self.onProgress?(max(self.position, self.lastKnownPosition), self.isPaused)
         }
+    }
+
+    func replay() {
+        guard isFileLoaded, !isDestroyed else { return }
+        isReplaying = true
+        command(["seek", "0", "absolute"])
+    }
+
+    /// On top of the volume chosen by the user.
+    func setVolumeGain(_ decibels: Double) {
+        command(["set", "volume-gain", String(format: "%.2f", decibels)])
     }
 
     func setVolume(_ volume: Double) {
@@ -757,6 +770,8 @@ final class MPVNSView: NSView {
     }
 
     private var didReportFinished = false
+    /// Going back to the beginning, to play the item again.
+    private var isReplaying = false
 
     private func handlePropertyChange(_ event: mpv_event) {
         guard let data = event.data else { return }
@@ -769,7 +784,13 @@ final class MPVNSView: NSView {
         }
         guard name == "eof-reached", isCurrentFile(openedFile), property.format == MPV_FORMAT_FLAG,
               let value = property.data?.bindMemory(to: Int32.self, capacity: 1).pointee else { return }
-        guard value != 0 else { didReportFinished = false; return } // jumped back: the end can be reported again
+        guard value != 0 else { // jumped back: the end can be reported again
+            didReportFinished = false
+            // Not sooner: still at the end, mpv would pause again at once.
+            if isReplaying { command(["set", "pause", "no"]) }
+            isReplaying = false
+            return
+        }
         let pos = max(position, lastKnownPosition)
         if !didReportFinished, PlaybackEnd.isGenuineEnd(eofReached: true, position: pos, duration: duration) {
             didReportFinished = true

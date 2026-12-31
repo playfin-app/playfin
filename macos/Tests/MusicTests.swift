@@ -1,0 +1,157 @@
+import AppKit
+import os
+import SwiftUI
+import XCTest
+@testable import Playfin
+
+/// Repeat, mixes, same volume and lyrics.
+@MainActor
+final class MusicTests: AppTestCase {
+    private func song(_ id: String, gain: Float? = nil, albumGain: Float? = nil, album: String? = "album") -> Movie {
+        var song = makeItem(id: id, type: "Audio")
+        song.normalizationGain = gain
+        song.albumNormalizationGain = albumGain
+        song.parentId = album
+        return song
+    }
+
+    private nonisolated static func items(_ ids: [String]) -> String {
+        #"{"Items":[\#(ids.map { #"{"Id":"\#($0)","Name":"\#($0)","Type":"Audio"}"# }.joined(separator: ","))],"TotalRecordCount":\#(ids.count)}"#
+    }
+
+    // MARK: Repeat
+
+    func testTheWholeQueueGoesRound() async throws {
+        let (model, _) = try await connectedModel { _ in nil }
+        let songs = [song("a"), song("b"), song("c")]
+        model.playAudioQueue(songs, startingAt: 2)
+        XCTAssertNil(model.nextMusicTrack)
+        XCTAssertEqual(model.previousMusicTrack?.id, "b")
+        model.musicPlaybackFinished()
+        XCTAssertEqual(model.musicPlayback?.movie.id, "c", "the queue is over")
+
+        model.musicRepeat = .all
+        XCTAssertEqual(model.nextMusicTrack?.id, "a", "at once, not only for the next song")
+        model.musicPlaybackFinished()
+        XCTAssertEqual(model.musicPlayback?.movie.id, "a")
+        XCTAssertEqual(model.previousMusicTrack?.id, "c")
+
+        model.musicRepeat = .one
+        XCTAssertNil(model.previousMusicTrack)
+        XCTAssertTrue(model.replaysMusicTrack)
+        model.musicPlaybackFinished()
+        XCTAssertEqual(model.musicPlayback?.movie.id, "a")
+        model.playNextMusicTrack()
+        XCTAssertEqual(model.musicPlayback?.movie.id, "b", "the button still goes to the next one")
+
+        // The choice is kept, but a book is never read again by itself.
+        XCTAssertEqual(SettingsStore(dir: AppPaths.supportDirectory.path).load().musicRepeat, "one")
+        model.musicRepeat = .all
+        model.playAudioQueue([makeItem(id: "part1", type: "AudioBook"), makeItem(id: "part2", type: "AudioBook")], startingAt: 1)
+        XCTAssertNil(model.nextMusicTrack)
+        XCTAssertFalse(model.replaysMusicTrack)
+        model.musicRepeat = .off
+    }
+
+    /// The sleep timer wins over the repeat.
+    func testTheTimerStopsARepeatedSong() async throws {
+        let (model, _) = try await connectedModel { _ in nil }
+        model.playAudioQueue([song("a"), song("b")])
+        model.musicRepeat = .all
+        defer { model.musicRepeat = .off }
+        model.sleepTimer.start(.end)
+        model.musicPlaybackFinished()
+        XCTAssertEqual(model.musicPlayback?.movie.id, "a")
+    }
+
+    func testTheSameSongIsPlayedAgainWithItsVolume() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("jn-song-\(UUID().uuidString).mp4")
+        try await TestVideo.make(seconds: 2, sound: true).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let player = RealPlayer(movie: song("a"))
+        defer { player.close() }
+        var ends = 0
+        player.view.onFinished = { [weak player] in
+            ends += 1
+            if ends < 3 { player?.view.replay() }
+        }
+        player.play(file, volumeGain: -7.5)
+        await waitUntil { ends == 1 }
+        XCTAssertEqual(player.view.mpvProperty("volume-gain"), "-7.500000")
+        await waitUntil { ends == 3 }
+        XCTAssertEqual(ends, 3, "each end is told, and the song starts again")
+        await waitUntil { player.view.mpvProperty("pause") == "yes" }
+        XCTAssertEqual(player.view.mpvProperty("pause"), "yes", "not started again: it stays at its end")
+        XCTAssertEqual(player.told.starts, 1)
+    }
+
+    // MARK: Same volume
+
+    func testTheVolumeOfASong() async throws {
+        let (model, _) = try await connectedModel { _ in nil }
+        let songs = [song("a", gain: -9, albumGain: -6), song("b", gain: -4, albumGain: -6)]
+        let other = song("c", gain: 3, album: "other")
+        model.musicQueue = songs
+        XCTAssertEqual(model.volumeGain(of: songs[0]), 0, "off")
+        model.settings.values.sameVolume = true
+        defer { model.settings.values.sameVolume = false }
+        XCTAssertEqual(model.volumeGain(of: songs[0]), -6, "an album keeps its differences")
+        model.musicQueue = songs + [other]
+        XCTAssertEqual(model.volumeGain(of: songs[0]), -9)
+        XCTAssertEqual(model.volumeGain(of: other), 0, "never louder than it was made")
+        XCTAssertEqual(model.volumeGain(of: makeItem(id: "book", type: "AudioBook")), 0)
+        model.playAudioQueue(songs + [other])
+        XCTAssertEqual(model.musicPlayback?.volumeGain, -9)
+    }
+
+    // MARK: Mix
+
+    func testAMixIsPlayedUnlessSomethingElseStarted() async throws {
+        let (model, requests) = try await connectedModel { line in
+            line.contains("/InstantMix") ? (200, Self.items(line.contains("/none/") ? [] : ["a", "x", "y"])) : nil
+        }
+        model.playInstantMix(from: song("a"))
+        await waitUntil { model.musicPlayback != nil }
+        XCTAssertEqual(model.musicQueue.map(\.id), ["a", "x", "y"])
+        XCTAssertEqual(model.musicPlayback?.movie.id, "a")
+        XCTAssertTrue(requests.withLock { $0.contains { $0.hasPrefix("GET /Items/a/InstantMix") } })
+
+        model.playInstantMix(from: song("none"))
+        await waitUntil { model.offlineAlertMessage != nil }
+        XCTAssertNotNil(model.offlineAlertMessage)
+        XCTAssertEqual(model.musicPlayback?.movie.id, "a", "what was playing goes on")
+
+        model.offlineAlertMessage = nil
+        model.playInstantMix(from: song("b"))
+        model.playAudioQueue([song("chosen")])
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertEqual(model.musicPlayback?.movie.id, "chosen")
+
+        model.isServerUnreachable = true
+        model.playInstantMix(from: song("b"))
+        XCTAssertNotNil(model.offlineAlertMessage)
+        XCTAssertTrue(song("a").canStartMix && !makeItem(type: "AudioBook").canStartMix && !makeItem(type: "Movie").canStartMix)
+    }
+
+    // MARK: Lyrics
+
+    func testLyricsAreReadOnce() async throws {
+        let (model, requests) = try await connectedModel { line in
+            guard line.contains("/Lyrics") else { return nil }
+            if line.contains("/broken/") { return (500, "") }
+            return line.contains("/none/") ? (404, "") : (200, #"{"Lyrics":[{"Text":"One","Start":10000000},{"Text":"Two","Start":30000000}]}"#)
+        }
+        for _ in 0..<2 {
+            let lines = await model.lyrics(of: song("a"))
+            XCTAssertEqual(lines?.map(\.text), ["One", "Two"])
+            XCTAssertEqual(lines?.last?.startSeconds, 3)
+        }
+        XCTAssertEqual(requests.withLock { $0.filter { $0.contains("/Lyrics") }.count }, 1)
+        let none = await model.lyrics(of: song("none"))
+        XCTAssertEqual(none, [])
+        let broken = await model.lyrics(of: song("broken"))
+        XCTAssertNil(broken, "asked again the next time")
+        model.reset()
+        XCTAssertTrue(model.lyricsCache.isEmpty)
+    }
+}

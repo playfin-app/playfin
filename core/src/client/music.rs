@@ -91,12 +91,13 @@ pub fn current_lyric(lines: &[LyricLine], seconds: f64) -> Option<u32> {
 }
 
 /// Volume change (dB) that brings a song to the level of the others. The server measured it; the album keeps the
-/// differences wanted between its songs. Bounded: a wrong measure must not hurt the ears.
+/// differences wanted between its songs. Never up: the peaks of a quiet song are not known, they would crackle. The few
+/// songs quieter than the level of the server (-18 LUFS) stay as they are.
 #[uniffi::export]
 pub fn normalization_gain(track: Option<f32>, album: Option<f32>, plays_album: bool) -> f32 {
     let gain = if plays_album { album.or(track) } else { track };
     match gain {
-        Some(value) if value.is_finite() => value.clamp(-18.0, 6.0),
+        Some(value) if value.is_finite() => value.clamp(-24.0, 0.0),
         _ => 0.0,
     }
 }
@@ -138,7 +139,7 @@ mod tests {
         assert_eq!(normalization_gain(Some(-7.5), Some(-6.0), true), -6.0);
         assert_eq!(normalization_gain(Some(-7.5), None, true), -7.5);
         assert_eq!(normalization_gain(None, Some(-6.0), false), 0.0);
-        assert_eq!(normalization_gain(Some(40.0), None, false), 6.0);
+        assert_eq!(normalization_gain(Some(5.0), None, false), 0.0);
         assert_eq!(normalization_gain(Some(f32::NAN), None, false), 0.0);
     }
 }

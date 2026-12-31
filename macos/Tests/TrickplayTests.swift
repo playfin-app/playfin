@@ -33,11 +33,6 @@ final class TrickplayTests: AppTestCase {
     }
 
     @MainActor
-    private func waitUntil(_ condition: @MainActor () -> Bool) async {
-        for _ in 0..<200 where !condition() { try? await Task.sleep(nanoseconds: 10_000_000) }
-    }
-
-    @MainActor
     func testTheRightThumbnailIsCutOutOfItsSheet() async throws {
         let sheet = try Self.sheet()
         let asked = OSAllocatedUnfairLock(initialState: [UInt32]())

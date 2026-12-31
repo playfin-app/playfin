@@ -225,6 +225,11 @@ struct PlayerControlsOverlay: View {
     private var rightDockButtons: some View {
         HStack(spacing: 6) {
             if movie.isAudio {
+                if let model, movie.isMusicTrack {
+                    PlayerIconButton(
+                        systemImage: model.showsLyrics ? "quote.bubble.fill" : "quote.bubble", help: tr("Lyrics")
+                    ) { model.showsLyrics.toggle() }
+                }
                 if movie.isAudioBook || !controller.chapters.isEmpty {
                     PlayerDockPopoverButton(
                         systemImage: "list.bullet", help: tr("Chapters"), kind: .chapters, openPopover: $openPopover
@@ -242,7 +247,8 @@ struct PlayerControlsOverlay: View {
                             onSelect: { item in
                                 onSelectQueueItem(item)
                                 openPopover = nil
-                            }
+                            },
+                            options: model == nil || !movie.isMusicTrack ? nil : MusicOptions(song: movie)
                         )
                     }
                 }
@@ -979,6 +985,8 @@ struct QueuePopover: View {
     let items: [Movie]
     let currentItemId: String
     let onSelect: (Movie) -> Void
+    /// Under the queue, for music.
+    var options: MusicOptions?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -1041,6 +1049,7 @@ struct QueuePopover: View {
                 }
             }
             .frame(maxHeight: 280)
+            options
         }
         .padding(12)
         .frame(width: 340)

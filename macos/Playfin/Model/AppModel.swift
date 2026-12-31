@@ -177,6 +177,10 @@ final class AppModel {
     let musicController = PlayerController()
     /// Ordered tracks for the active music playback (album, artist discography, or shuffled queue).
     var musicQueue: [Movie] = []
+    /// Lyrics already read.
+    @ObservationIgnored var lyricsCache: [String: [LyricLine]] = [:]
+    /// The big music player shows the lyrics next to the cover.
+    var showsLyrics = false
     /// Track following / preceding the active song in `musicQueue`.
     var nextMusicTrack: Movie?
     var previousMusicTrack: Movie?

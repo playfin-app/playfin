@@ -135,6 +135,7 @@ struct PosterCard: View {
             Divider()
             // The server has no "watched" state for a list.
             if !movie.isPlaylist { WatchedMenuItems(movie: movie) }
+            InstantMixMenuItem(item: movie)
             AddToListMenuItem(movie: movie)
             if let removeFromCollection {
                 Button("Remove from this collection", systemImage: "minus.circle") { removeFromCollection(movie) }

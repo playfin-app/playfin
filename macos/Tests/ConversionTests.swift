@@ -79,12 +79,6 @@ final class ConversionTests: AppTestCase {
         })
     }
 
-    @MainActor
-    private func waitUntil(_ seconds: Double = 3, _ condition: @MainActor () -> Bool) async {
-        let deadline = Date().addingTimeInterval(seconds)
-        while !condition(), Date() < deadline { try? await Task.sleep(nanoseconds: 10_000_000) }
-    }
-
     /// JSON body of the negotiations sent so far.
     private func negotiations(_ requests: Requests) -> [[String: Any]] {
         requests.withLock { $0 }.filter { $0.contains("/PlaybackInfo") }.compactMap { request in

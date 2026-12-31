@@ -18,11 +18,6 @@ final class PlayerComfortTests: AppTestCase {
         try await super.tearDown()
     }
 
-    private func waitUntil(_ seconds: Double = 8, _ condition: @MainActor () -> Bool) async {
-        let deadline = Date().addingTimeInterval(seconds)
-        while !condition(), Date() < deadline { try? await Task.sleep(nanoseconds: 10_000_000) }
-    }
-
     private func subtitle(_ language: String, _ text: String) throws -> ExternalSubtitle {
         let file = folder.appendingPathComponent("\(language).srt")
         try "1\n00:00:00,000 --> 00:00:20,000\n\(text)\n".write(to: file, atomically: true, encoding: .utf8)

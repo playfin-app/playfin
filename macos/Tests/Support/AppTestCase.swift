@@ -95,6 +95,32 @@ class AppTestCase: XCTestCase {
         )
     }
 
+    /// Waits for something that comes later, no longer than needed.
+    @MainActor @nonobjc
+    func waitUntil(_ seconds: Double = 8, _ condition: @MainActor () -> Bool) async {
+        let deadline = Date().addingTimeInterval(seconds)
+        while !condition(), Date() < deadline { try? await Task.sleep(nanoseconds: 10_000_000) }
+    }
+
+    /// A model signed in to a fake server. `answer` receives the first line of each request ("GET /Items/x HTTP/1.1"); nil:
+    /// an empty list. The server is stopped at the end of the test.
+    @MainActor
+    func connectedModel(_ answer: @escaping @Sendable (String) -> (Int, String)?) async throws -> (AppModel, OSAllocatedUnfairLock<[String]>) {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("jn-model-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let requests = OSAllocatedUnfairLock<[String]>(initialState: [])
+        let server = try await MockHttpServer.start(handler: { request in
+            let line = request.components(separatedBy: "\r\n").first ?? ""
+            requests.withLock { $0.append(line) }
+            return answer(line) ?? (200, #"{"Items":[],"TotalRecordCount":0}"#)
+        })
+        addTeardownBlock {
+            server.stop()
+            try? FileManager.default.removeItem(at: dir)
+        }
+        return (makeLibraryModel(server: server, tempDir: dir), requests)
+    }
+
     /// Creates a model connected to a fake server, with movie / series / audiobook libraries.
     @MainActor
     func makeLibraryModel(server: MockHttpServer, tempDir: URL) -> AppModel {

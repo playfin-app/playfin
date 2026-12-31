@@ -54,6 +54,10 @@ protocol PlayerEngine: AnyObject {
     func setProperty(_ name: String, to value: String)
     /// Adds separate subtitles and shows them at once.
     func show(_ subtitle: ExternalSubtitle)
+    /// Volume change (dB) on top of the volume chosen.
+    func setVolumeGain(_ decibels: Double)
+    /// Starts the item again from its beginning, once it is over.
+    func replay()
     /// Clearer voices and night mode, applied at once.
     func setSound(_ settings: AppSettings)
     /// Picture on screen, at the size of the video.
@@ -65,6 +69,8 @@ protocol PlayerEngine: AnyObject {
 extension PlayerEngine {
     func pause() { togglePause() }
     func show(_ subtitle: ExternalSubtitle) {}
+    func setVolumeGain(_ decibels: Double) {}
+    func replay() {}
     func setSound(_ settings: AppSettings) {}
     func captureFrame(withSubtitles: Bool) async -> CapturedFrame? { nil }
 }

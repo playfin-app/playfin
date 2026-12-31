@@ -52,6 +52,9 @@ struct MusicEngineHost: View {
                 }
                 syncTrackCallbacks(controller)
             }
+            .onChange(of: model.settings.values.sameVolume) { _, _ in
+                controller.engine?.setVolumeGain(model.volumeGain(of: playback.movie))
+            }
             .onChange(of: controller.volume) { _, value in
                 volumeSaveTask?.cancel()
                 volumeSaveTask = Task {
@@ -307,7 +310,8 @@ struct MusicMiniBar: View {
                         onSelect: { item in
                             model.playMusicQueueItem(item)
                             showQueuePopover = false
-                        }
+                        },
+                        options: song.isMusicTrack ? MusicOptions(song: song) : nil
                     )
                     .environment(\.colorScheme, .dark)
                 }
@@ -486,41 +490,18 @@ struct ExpandedMusicPlayerView: View {
                 .ignoresSafeArea()
                 .allowsHitTesting(false)
 
-            // Large centered album / audiobook cover & title.
-            VStack(spacing: 20) {
-                AsyncArtwork(
-                    url: model.imageURL(song, .primary, height: 700),
-                    blurHash: model.blurHash(for: song),
-                    targetBlurHashSize: CGSize(width: 32, height: 32),
-                    contentMode: .fill
-                ) {
-                    Color.white.opacity(0.08).overlay(
-                        Image(systemName: song.isAudioBook ? "headphones" : "music.note")
-                            .font(.system(size: 80))
-                            .foregroundStyle(.white.opacity(0.4))
-                    )
+            // Large album / audiobook cover & title, in the centre or next to the lyrics.
+            HStack(spacing: 56) {
+                cover(of: song, controller: controller)
+                if showsLyrics {
+                    LyricsView(song: song, controller: controller)
+                        .frame(maxWidth: 560)
+                        .transition(.opacity)
                 }
-                .frame(width: 320, height: 320)
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .shadow(color: .black.opacity(0.55), radius: 28, y: 12)
-
-                VStack(spacing: 6) {
-                    Text(song.displayTitle)
-                        .font(.title2.weight(.semibold))
-                        .foregroundStyle(.white)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.center)
-                    if let subtitle = expandedSubtitle(for: song, controller: controller) {
-                        Text(subtitle)
-                            .font(.subheadline)
-                            .foregroundStyle(.white.opacity(0.62))
-                            .lineLimit(1)
-                    }
-                }
-                .frame(maxWidth: 480)
             }
-            .padding(.bottom, 120)
-            .allowsHitTesting(false)
+            .padding(.horizontal, 56)
+            .padding(.bottom, showsLyrics ? 0 : 120)
+            .animation(Theme.Motion.page, value: showsLyrics)
 
             PlayerControlsOverlay(
                 movie: song,
@@ -602,6 +583,44 @@ struct ExpandedMusicPlayerView: View {
             }
             return .handled
         }
+    }
+
+    private var showsLyrics: Bool { model.showsLyrics && playback.movie.isMusicTrack }
+
+    private func cover(of song: Movie, controller: PlayerController) -> some View {
+        VStack(spacing: 20) {
+            AsyncArtwork(
+                url: model.imageURL(song, .primary, height: 700),
+                blurHash: model.blurHash(for: song),
+                targetBlurHashSize: CGSize(width: 32, height: 32),
+                contentMode: .fill
+            ) {
+                Color.white.opacity(0.08).overlay(
+                    Image(systemName: song.isAudioBook ? "headphones" : "music.note")
+                        .font(.system(size: 80))
+                        .foregroundStyle(.white.opacity(0.4))
+                )
+            }
+            .frame(width: 320, height: 320)
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .shadow(color: .black.opacity(0.55), radius: 28, y: 12)
+
+            VStack(spacing: 6) {
+                Text(song.displayTitle)
+                    .font(.title2.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
+                if let subtitle = expandedSubtitle(for: song, controller: controller) {
+                    Text(subtitle)
+                        .font(.subheadline)
+                        .foregroundStyle(.white.opacity(0.62))
+                        .lineLimit(1)
+                }
+            }
+            .frame(maxWidth: 480)
+        }
+        .allowsHitTesting(false)
     }
 
     private func revealControls() {

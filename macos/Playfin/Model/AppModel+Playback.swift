@@ -14,6 +14,8 @@ struct Playback {
     var versionId: String?
     /// Stream converted by the server (`nil`: the file as it is).
     var conversion: Conversion?
+    /// Volume change of a song (dB), to hear them all at the same level.
+    var volumeGain: Double = 0
 
     /// What the reports tell the server: it keeps one position per file, and a conversion alive as long as it is watched.
     var target: PlaybackTarget {
@@ -183,6 +185,7 @@ extension AppModel {
     /// Natural end of a song or audiobook part: advances automatically to the next item in `musicQueue`.
     func musicPlaybackFinished() {
         guard !stopsHere(musicController) else { return }
+        if replaysMusicTrack { musicController.engine?.replay(); return }
         playNextMusicTrack(fromStart: true)
     }
 
@@ -195,8 +198,7 @@ extension AppModel {
                 musicQueue = [song]
             }
         }
-        nextMusicTrack = PlaybackChooser.episode(after: song.id, in: musicQueue)
-        previousMusicTrack = PlaybackChooser.episode(before: song.id, in: musicQueue)
+        findNeighbours(of: song)
     }
 
     /// Looks for the next and previous episodes of the series as soon as a video starts.
@@ -356,12 +358,12 @@ extension AppModel {
             if musicController.isPaused { musicController.togglePlayPause() }
             return
         }
-        defer { prepareMusicQueue(for: song) }
+        prepareMusicQueue(for: song)
         if let path = downloads.localFile(for: song.id) {
             musicPlayback = Playback(
                 movie: song, url: path, httpHeader: "",
                 startSeconds: resolvedStart, subtitles: [],
-                initialTracks: nil
+                initialTracks: nil, volumeGain: volumeGain(of: song)
             )
             return
         }
@@ -372,7 +374,8 @@ extension AppModel {
             httpHeader: header,
             startSeconds: resolvedStart,
             subtitles: [],
-            initialTracks: nil
+            initialTracks: nil,
+            volumeGain: volumeGain(of: song)
         )
     }
 

@@ -88,10 +88,11 @@ final class RealPlayer {
         view.onUnplayable = { [told] problem, _ in told.problems.append(problem); return converts }
     }
 
-    func play(_ file: URL, subtitles: [ExternalSubtitle] = [], tracks: TrackPreference? = nil, movie other: Movie? = nil) {
+    func play(_ file: URL, subtitles: [ExternalSubtitle] = [], tracks: TrackPreference? = nil, movie other: Movie? = nil, volumeGain: Double = 0) {
         let movie = other ?? movie
         let playback = Playback(
-            movie: movie, url: file.path, httpHeader: "", startSeconds: 0, subtitles: subtitles, initialTracks: tracks
+            movie: movie, url: file.path, httpHeader: "", startSeconds: 0, subtitles: subtitles, initialTracks: tracks,
+            volumeGain: volumeGain
         )
         view.play(playback)
         controller.prepare(for: playback)

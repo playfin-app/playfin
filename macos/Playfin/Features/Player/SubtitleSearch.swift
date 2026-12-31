@@ -12,6 +12,8 @@ final class SubtitleSearch {
     }
 
     private(set) var state: State = .idle
+    /// Language of these results.
+    private(set) var language: String?
     /// Subtitles that the server is downloading.
     private(set) var addingId: String?
     /// The server could not add the last ones chosen.
@@ -22,13 +24,23 @@ final class SubtitleSearch {
     @ObservationIgnored var attempts = 20
     @ObservationIgnored var pause: Duration = .seconds(1)
 
-    init(state: State = .idle) { self.state = state }
+    init(state: State = .idle, language: String? = nil) {
+        self.state = state
+        self.language = language
+    }
+
+    /// Opened again: the results are still there.
+    func hasResults(in language: String) -> Bool {
+        guard case .found = state else { return false }
+        return language == self.language
+    }
 
     func search(language: String, for playback: Playback, _ model: AppModel) async {
         guard let client = model.client else { return }
         round += 1
         let round = round
         state = .searching
+        self.language = language
         addingFailed = false
         do {
             let found = try await client.searchOnlineSubtitles(itemId: playback.versionId ?? playback.movie.id, language: language)
@@ -61,11 +73,15 @@ final class SubtitleSearch {
         let list = { try await client.externalSubtitles(itemId: playback.movie.id, sourceId: playback.versionId) }
         do {
             let before = try await list()
+            guard isCurrent() else { return nil }
             try await client.downloadOnlineSubtitle(itemId: playback.versionId ?? playback.movie.id, subtitleId: subtitle.id)
             for _ in 0..<attempts {
                 try await Task.sleep(for: pause)
                 guard isCurrent() else { return nil }
-                if let added = Self.added(in: try await list(), since: before) {
+                let after = try await list()
+                // Also after the answer: the next episode may have started meanwhile.
+                guard isCurrent() else { return nil }
+                if let added = Self.added(in: after, since: before) {
                     model.mediaVersionsCache[playback.movie.id] = nil // described again with them
                     return added
                 }
@@ -114,7 +130,6 @@ struct SubtitleSearchSheet: View {
     let controller: PlayerController
     @State var language: String
     let search: SubtitleSearch
-    @State private var searchedLanguage: String?
     @Environment(AppModel.self) private var model
 
     var body: some View {
@@ -145,11 +160,8 @@ struct SubtitleSearchSheet: View {
         .background(RoundedRectangle(cornerRadius: 16).fill(.regularMaterial).shadow(radius: 30))
         .environment(\.colorScheme, .dark)
         .task(id: language) {
-            // Opened again: the results are still there.
-            if searchedLanguage != language || search.state == .idle { await search.search(language: language, for: playback, model) }
-            searchedLanguage = language
+            if !search.hasResults(in: language) { await search.search(language: language, for: playback, model) }
         }
-        .onAppear { if case .found = search.state { searchedLanguage = language } }
     }
 
     @ViewBuilder

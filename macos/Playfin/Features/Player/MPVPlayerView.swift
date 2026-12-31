@@ -67,6 +67,8 @@ final class MPVNSView: NSView {
     private let mpvLayer: MPVLayer
     private var subtitles: [ExternalSubtitle] = []
     private var addedSubtitles = Set<String>()
+    /// One of `subtitles`, to be shown as soon as the file is open.
+    private var subtitleToShow: String?
     private var isFileLoaded = false
     /// The server was told that this item is being played: only then does a stop report make sense.
     private var isBeingReported = false
@@ -177,11 +179,13 @@ final class MPVNSView: NSView {
         didReportFinished = false
         serverProgressTimer?.invalidate()
         subtitles = playback.subtitles
+        subtitleToShow = nil
         addedSubtitles = Set(playback.subtitles.map(\.url))
         // Made for the channels of the previous file: refused with others, it would leave this one silent.
         if !audioFilterInUse.isEmpty { command(["set", "af", ""]) }
         audioFilterInUse = ""
         audioChannels = ""
+        expectedAudioId = nil
         // Properties (not options): they replace the previous value instead of adding to it.
         mpv_set_property_string(mpv, "http-header-fields", playback.httpHeader)
         mpv_set_property_string(mpv, "start", playback.startSeconds > 0 ? String(playback.startSeconds) : "none")
@@ -213,7 +217,11 @@ final class MPVNSView: NSView {
     func show(_ subtitle: ExternalSubtitle) {
         // Even an address already seen: the server numbers its files again when there is a new one.
         addedSubtitles.insert(subtitle.url)
-        guard isFileLoaded else { subtitles.append(subtitle); return }
+        guard isFileLoaded else {
+            subtitles.append(subtitle)
+            subtitleToShow = subtitle.url
+            return
+        }
         command(["sub-add", subtitle.url, "select", subtitle.title, subtitle.language ?? ""])
         updatePlaybackState()
     }
@@ -294,6 +302,12 @@ final class MPVNSView: NSView {
         reportProgressNow()
     }
 
+    func pause() {
+        command(["set", "pause", "yes"])
+        updatePlaybackState()
+        reportProgressNow()
+    }
+
     /// Sends the position to the server right away (pause, end of a jump), on top of the report every 10 s.
     private func reportProgressNow() {
         guard isBeingReported, !isDestroyed else { return }
@@ -324,6 +338,7 @@ final class MPVNSView: NSView {
         if !audioFilterInUse.isEmpty { command(["set", "af", ""]) }
         audioFilterInUse = ""
         audioChannels = ""
+        expectedAudioId = id
         command(["set", "aid", String(id)])
         updatePlaybackState()
     }
@@ -362,6 +377,9 @@ final class MPVNSView: NSView {
     private var audioFilterInUse = ""
     /// Channels of the sound being decoded ("stereo", "5.1(side)"). mpv has none for an instant after each setting.
     private var audioChannels = ""
+    /// Track just chosen: until mpv has it, the channels that it gives are those of the former one, whose filter would leave
+    /// this one silent.
+    private var expectedAudioId: Int?
 
     func setSound(_ settings: AppSettings) {
         sound = settings
@@ -376,6 +394,12 @@ final class MPVNSView: NSView {
         plain.nightMode = false
         plain.dialogueBoost = "off"
         for option in soundOptions(settings: plain) { mpv_set_property_string(mpv, option.name, option.value) }
+    }
+
+    private func audioIsKnown(track: Int, channels: String) {
+        guard expectedAudioId == nil || expectedAudioId == track else { return }
+        expectedAudioId = nil
+        updateAudioFilter(channels: channels)
     }
 
     /// The filter depends on the channels, only known once the sound is decoded. They change with the track, too.
@@ -524,6 +548,9 @@ final class MPVNSView: NSView {
         }
     }
 
+    /// Times the tracks were read again. For the tests.
+    private(set) var trackReads = 0
+
     private func apply(_ snapshot: MPVSnapshot, isCurrentItem: Bool) {
         guard let controller else { return }
         if cachedPaused != snapshot.paused {
@@ -546,6 +573,7 @@ final class MPVNSView: NSView {
         let audios = snapshot.tracks?.filter { $0.type == "audio" } ?? controller.audioTracks
         let subs = snapshot.tracks?.filter { $0.type == "sub" } ?? controller.subtitleTracks
         let isFresh = snapshot.tracks != nil
+        if isFresh { trackReads += 1 }
         controller.update(
             position: snapshot.position,
             duration: snapshot.duration,
@@ -573,7 +601,7 @@ final class MPVNSView: NSView {
             hwdecCurrent: snapshot.hwdec
         )
         if let chapters = snapshot.chapters { controller.receiveChapters(chapters) }
-        updateAudioFilter(channels: snapshot.audioChannels)
+        audioIsKnown(track: snapshot.audioId, channels: snapshot.audioChannels)
     }
 
     // MARK: - HDR and display
@@ -648,7 +676,9 @@ final class MPVNSView: NSView {
                 // Video format known (or changed): HDR or SDR output for this video on this display.
                 updateDisplayOutput()
             case MPV_EVENT_AUDIO_RECONFIG where isCurrentFile(openedFile):
-                updateAudioFilter(channels: stringProperty("audio-params/hr-channels"))
+                // The track first: if it is the new one, so are its channels.
+                let track = Int(stringProperty("aid")) ?? 0
+                audioIsKnown(track: track, channels: stringProperty("audio-params/hr-channels"))
             case MPV_EVENT_PROPERTY_CHANGE:
                 handlePropertyChange(event)
             case MPV_EVENT_PLAYBACK_RESTART where isCurrentFile(openedFile):
@@ -752,9 +782,10 @@ final class MPVNSView: NSView {
         didReportFinished = false
         if !cachedPaused { beginSleepPrevention() }
         for subtitle in subtitles {
-            command(["sub-add", subtitle.url, "auto", subtitle.title, subtitle.language ?? ""])
+            command(["sub-add", subtitle.url, subtitle.url == subtitleToShow ? "select" : "auto", subtitle.title, subtitle.language ?? ""])
         }
         subtitles = []
+        subtitleToShow = nil
         // A video only counts as started with its first picture: a file given up just before (see `missingTrack`) stayed
         // "being watched" on the server.
         if onUnplayable == nil { beginReports() }
@@ -862,6 +893,8 @@ final class MPVLayer: CAOpenGLLayer, @unchecked Sendable {
     private let glContext: CGLContextObj
     private let lock = NSLock()
     private var forceDraw = true
+    /// Being closed: nothing is drawn any more.
+    private var isDestroyed = false
     /// Window being resized with an animation (picture in picture): mpv no longer draws, Core Animation scales
     /// the last frame instead (smooth; drawing every size in between made the animation jerky).
     private var isRenderingSuspended = false
@@ -1005,7 +1038,7 @@ final class MPVLayer: CAOpenGLLayer, @unchecked Sendable {
     /// A frame is ready (or the size changed): we draw on the render thread.
     func scheduleRender() {
         Self.renderQueue.async { [weak self] in
-            guard let self, self.lock.withLock({ self.renderContext != nil }) else { return }
+            guard let self, self.lock.withLock({ !self.isDestroyed && self.renderContext != nil }) else { return }
             self.display()
         }
     }
@@ -1023,18 +1056,25 @@ final class MPVLayer: CAOpenGLLayer, @unchecked Sendable {
     }
 
     func destroy() {
-        lock.withLock {
-            guard let renderContext else { return }
-            // No more calls from mpv to this layer, then wait for a render possibly in progress.
+        let mustWait = lock.withLock {
+            guard !isDestroyed, let renderContext else { return false }
+            // No more calls from mpv to this layer nor new pictures, then wait for a render possibly in progress.
+            isDestroyed = true
             mpv_render_context_set_update_callback(renderContext, nil, nil)
+            return true
         }
+        guard mustWait else { return }
         Self.renderQueue.sync {}
+        // The context first, then our lock: the order of Core Animation (see `capture`).
+        CGLLockContext(glContext)
         lock.withLock {
             guard let renderContext else { return }
             CGLSetCurrentContext(glContext)
             mpv_render_context_free(renderContext)
             self.renderContext = nil
         }
+        CGLSetCurrentContext(nil)
+        CGLUnlockContext(glContext)
     }
 
     /// Draws the current picture in memory, at any size.
@@ -1203,6 +1243,7 @@ struct MPVSnapshot: Sendable {
     var audioCodecName = ""
     var audioSampleRate = 0
     var audioChannelCount = 0
+    var audioId = 0
     var audioChannels = ""
     var audioFormat = ""
     var audioBitrate = 0.0
@@ -1251,6 +1292,7 @@ struct MPVSnapshot: Sendable {
         s.audioCodecName = string("audio-codec-name").uppercased()
         s.audioSampleRate = int64("audio-params/samplerate")
         s.audioChannelCount = int64("audio-params/channel-count")
+        s.audioId = int64("aid")
         s.audioChannels = string("audio-params/hr-channels")
         s.audioFormat = string("audio-params/format")
         s.audioBitrate = double("audio-bitrate")

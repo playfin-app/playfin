@@ -20,6 +20,8 @@ final class SleepTimer {
     private(set) var endsAt: Date?
     /// Pauses what is playing, the sound going down during these seconds.
     @ObservationIgnored var onEnd: ((_ fade: Double) -> Void)?
+    /// Set again, or switched off, by someone who is there.
+    @ObservationIgnored var onStart: (() -> Void)?
     @ObservationIgnored private var countdown: Task<Void, Never>?
     /// Chapter being listened to, and the last position seen.
     @ObservationIgnored private var chapter: Int?
@@ -27,6 +29,7 @@ final class SleepTimer {
 
     func start(_ choice: Choice) {
         cancel()
+        onStart?()
         self.choice = choice
         guard case .minutes(let minutes) = choice else { return }
         run(for: .seconds(minutes * 60), endsAt: Date().addingTimeInterval(Double(minutes) * 60))

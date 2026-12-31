@@ -36,6 +36,7 @@ struct ChapterItem: Identifiable, Hashable {
 @MainActor
 protocol PlayerEngine: AnyObject {
     func togglePause()
+    func pause()
     func seek(relative seconds: Double)
     func seek(absolute seconds: Double)
     func setVolume(_ volume: Double)
@@ -62,6 +63,7 @@ protocol PlayerEngine: AnyObject {
 }
 
 extension PlayerEngine {
+    func pause() { togglePause() }
     func show(_ subtitle: ExternalSubtitle) {}
     func setSound(_ settings: AppSettings) {}
     func captureFrame(withSubtitles: Bool) async -> CapturedFrame? { nil }
@@ -79,8 +81,7 @@ final class PlayerController {
 
     var volume: Double = 100 {
         didSet {
-            fadeTask?.cancel()
-            fadeTask = nil
+            stopFade()
             engine?.setVolume(volume)
         }
     }
@@ -255,7 +256,7 @@ final class PlayerController {
     }
 
     func togglePlayPause() {
-        cancelFade()
+        stopFade()
         triggerCenterSplash(icon: isPaused ? "play.fill" : "pause.fill")
         engine?.togglePause()
     }
@@ -558,6 +559,7 @@ final class PlayerController {
     }
 
     func jumpToChapter(_ index: Int) {
+        cancelFade()
         // mpv does not know the chapters of a converted video: a jump to their time instead.
         if serverAudioTracks != nil {
             if let chapter = chapters.first(where: { $0.index == index }) { seek(absolute: chapter.timeSeconds) }
@@ -617,6 +619,7 @@ final class PlayerController {
 
     @ObservationIgnored private var isCapturing = false
     @ObservationIgnored private var fadeTask: Task<Void, Never>?
+    @ObservationIgnored private var fadeHasPaused = false
 
     /// End of the sleep timer: the sound goes down slowly, then the playback is paused. The volume chosen by the user does
     /// not change.
@@ -629,12 +632,13 @@ final class PlayerController {
                 guard !Task.isCancelled else { return }
                 engine?.setVolume(volume * (1 - Double(step) / Double(steps)))
             }
-            if !isPaused { engine?.togglePause() }
+            // Not toggled: `isPaused` is a little late, a video just paused would play again.
+            engine?.pause()
+            fadeHasPaused = true
             // Once paused: the sound would come back for an instant.
             try? await Task.sleep(for: .milliseconds(300))
             guard !Task.isCancelled else { return }
-            fadeTask = nil
-            engine?.setVolume(volume)
+            stopFade()
             show(PlayerNotice(text: tr("Paused by the sleep timer"), systemImage: "moon.zzz.fill"))
         }
     }
@@ -642,11 +646,17 @@ final class PlayerController {
     /// The sound is going down: nothing else must start by itself.
     var isFadingOut: Bool { fadeTask != nil }
 
-    /// Someone is there after all.
+    /// Someone is there after all. Too late once the pause is asked for: it goes to its end.
     func cancelFade() {
+        if !fadeHasPaused { stopFade() }
+    }
+
+    /// Whatever its state: something else is played, or the user acts on the playback.
+    func stopFade() {
         guard let fade = fadeTask else { return }
         fade.cancel()
         fadeTask = nil
+        fadeHasPaused = false
         engine?.setVolume(volume)
     }
 
@@ -704,7 +714,7 @@ final class PlayerController {
         showSubtitleSearch = false
         subtitleSearch = SubtitleSearch()
         wantedSecondSubtitle = nil
-        cancelFade()
+        stopFade()
         // mpv keeps the delay from one file to the next: the next episode starts in sync.
         if subtitleDelay != 0 { setSubtitleDelay(0) }
     }

@@ -13,13 +13,15 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CATALOGUE = os.path.join(ROOT, "macos/Playfin/Localizable.xcstrings")
-VALUES = re.compile(r"%(?:(\d+)\$)?[-+ 0#]*\d*(?:\.\d+)?(lld|llu|ld|lu|[@dufs])")
+VALUES = re.compile(r"%(?:(\d+)\$)?[-+ 0#]*\d*(?:\.\d+)?(lld|llu|ld|lu|lf|[@dufs])")
 
 
 def values(text):
     """Kind of each value, by its place: "%2$@ %1$lld" and "%lld %@" have the same ones."""
-    found = VALUES.finditer(text.replace("%%", ""))
-    return {int(match[1] or order): match[2] for order, match in enumerate(found, start=1)}
+    kinds = {}
+    for order, match in enumerate(VALUES.finditer(text.replace("%%", "")), start=1):
+        kinds.setdefault(int(match[1] or order), set()).add(match[2])
+    return kinds
 
 
 def texts_in_code(folder):

@@ -13,18 +13,20 @@ final class LocalizationTests: XCTestCase {
     func testTheTranslationsKeepTheValuesOfTheTexts() throws {
         let french = try texts("fr")
         XCTAssertGreaterThan(french.count, 600)
-        let format = try NSRegularExpression(pattern: "%(?:([0-9]+)\\$)?[-+ 0#]*[0-9]*(?:\\.[0-9]+)?(lld|llu|ld|lu|[@dufs])")
+        let format = try NSRegularExpression(pattern: "%(?:([0-9]+)\\$)?[-+ 0#]*[0-9]*(?:\\.[0-9]+)?(lld|llu|ld|lu|lf|[@dufs])")
         // The kind of each value, by its place: "%2$@ %1$lld" and "%lld %@" have the same ones.
-        func values(_ original: String) -> [Int: String] {
+        func values(_ original: String) -> [Int: Set<String>] {
             let text = original.replacingOccurrences(of: "%%", with: "")
-            var found: [Int: String] = [:]
+            var found: [Int: Set<String>] = [:]
             for (order, match) in format.matches(in: text, range: NSRange(text.startIndex..., in: text)).enumerated() {
                 let place = Range(match.range(at: 1), in: text).flatMap { Int(text[$0]) } ?? order + 1
-                found[place] = Range(match.range(at: 2), in: text).map { String(text[$0]) }
+                if let kind = Range(match.range(at: 2), in: text) { found[place, default: []].insert(String(text[kind])) }
             }
             return found
         }
         XCTAssertEqual(values("%2$@ à %1$lld %%"), values("%lld %% at %@"))
+        XCTAssertNotEqual(values("%1$@ %1$lld"), values("%lld"))
+        XCTAssertNotEqual(values("%@"), values("%lf"))
         for (key, value) in french {
             XCTAssertFalse(value.isEmpty, key)
             XCTAssertEqual(values(key), values(value), key)

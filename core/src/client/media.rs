@@ -219,7 +219,7 @@ impl JellyfinClient {
                     ),
                     title: s.display_title.clone().unwrap_or_else(|| "External".into()),
                     language: s.language.clone(),
-                    path: s.path.clone(),
+                    path: s.path.clone().filter(|p| !p.is_empty()),
                 }
             })
             .collect();

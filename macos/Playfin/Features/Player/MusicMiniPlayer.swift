@@ -459,6 +459,7 @@ struct ExpandedMusicPlayerView: View {
     /// like in the video player.
     @State private var isControlsVisible = true
     @State private var autoHideTask: Task<Void, Never>?
+    @State private var mouse: CGPoint?
     /// Main window: its close / minimise / zoom buttons are hidden while the player is open, as over the video.
     @State private var hostWindow: NSWindow?
     @FocusState private var isFocused: Bool
@@ -576,8 +577,13 @@ struct ExpandedMusicPlayerView: View {
         }
         .onContinuousHover { phase in
             switch phase {
-            case .active: revealControls()
-            case .ended: scheduleAutoHide()
+            case .active(let point):
+                if StillWatching.hasMoved(from: mouse, to: point) { controller.cancelFade() }
+                mouse = point
+                revealControls()
+            case .ended:
+                mouse = nil
+                scheduleAutoHide()
             }
         }
         // Paused: the controls stay. Playing again: they fade out after the usual delay.
@@ -588,6 +594,7 @@ struct ExpandedMusicPlayerView: View {
             return .handled
         }
         .onKeyPress(.escape) {
+            controller.cancelFade()
             if controller.showInfoSheet {
                 controller.showInfoSheet = false
             } else {

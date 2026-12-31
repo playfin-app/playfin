@@ -104,7 +104,7 @@ extension AppModel {
     /// The sleep timer ends with this item, or has just ended: the sound was going down when the item finished.
     private func stopsHere(_ controller: PlayerController?) -> Bool {
         let wasFading = controller?.isFadingOut == true
-        if wasFading { controller?.cancelFade() }
+        if wasFading { controller?.stopFade() }
         return sleepTimer.itemFinished() || wasFading
     }
 
@@ -154,7 +154,9 @@ extension AppModel {
     /// Stops inline audio playback and dismisses the bottom mini bar / expanded audio view.
     func stopMusic() {
         musicPlayback = nil
-        musicController.cancelFade()
+        // Kept for the next music: nothing of this one must show meanwhile.
+        musicController.resetForNewItem()
+        musicController.isPaused = false
         if playback == nil { sleepTimer.cancel() }
         isMusicPlayerExpanded = false
         nextMusicTrack = nil

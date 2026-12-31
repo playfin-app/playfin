@@ -235,6 +235,7 @@ final class AppModel {
     init() {
         setupNetworkMonitor()
         sleepTimer.onEnd = { [weak self] fade in self?.activeController?.fadeOutAndPause(over: fade) }
+        sleepTimer.onStart = { [weak self] in self?.activeController?.cancelFade() }
     }
 
     /// Player of what is being played, video or music.

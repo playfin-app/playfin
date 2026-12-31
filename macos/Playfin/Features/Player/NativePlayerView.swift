@@ -166,7 +166,8 @@ struct NativePlayerView: View {
             }
             if controller.showSubtitleSearch {
                 SubtitleSearchSheet(
-                    playback: playback, controller: controller, language: preferredSubtitleLanguages.first ?? "en", search: controller.subtitleSearch
+                    playback: playback, controller: controller,
+                    language: controller.subtitleSearch.language ?? preferredSubtitleLanguages.first ?? "en", search: controller.subtitleSearch
                 )
                     .transition(Theme.Motion.panelTransition)
             }
@@ -249,6 +250,7 @@ struct NativePlayerView: View {
             nowPlaying.setItem(playback.movie, artworkURL: model.imageURL(playback.movie, .primary, height: 600))
         }
         .onDisappear {
+            controller.stopFade()
             NSCursor.unhide()
             removeKeyMonitor()
             nowPlaying.stop()

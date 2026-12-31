@@ -75,6 +75,40 @@ final class SubtitleSearchTests: AppTestCase {
         XCTAssertNotNil(model.client)
     }
 
+    /// The next episode starts while the server gives its list: the subtitles are not for it.
+    func testALateListIsNotForTheNextVideo() async throws {
+        let latch = AsyncLatch()
+        let reads = OSAllocatedUnfairLock(initialState: 0)
+        let (model, _, stop) = try await makeModel { line in
+            if line.hasPrefix("POST") { return (204, "") }
+            guard line.hasPrefix("GET /Items/film?") else { return nil }
+            guard reads.withLock({ $0 += 1; return $0 }) > 1 else { return (200, Self.item(["French"])) }
+            latch.requestReceived()
+            return (200, Self.item(["French", "New"]))
+        }
+        defer { stop() }
+        model.playback = film()
+        let search = SubtitleSearch()
+        search.pause = .milliseconds(5)
+        let adding = Task { await search.add(found, to: film(), model) }
+        try await latch.waitForRequest()
+        model.playback = Playback(movie: makeItem(id: "next", type: "Episode"), url: "http://localhost/n", httpHeader: "", startSeconds: 0, subtitles: [])
+        latch.unblock()
+        let added = await adding.value
+        XCTAssertNil(added)
+        XCTAssertFalse(search.addingFailed)
+    }
+
+    func testResultsBelongToTheirLanguage() async throws {
+        let (model, _, stop) = try await makeModel { $0.contains("RemoteSearch") ? (200, "[]") : nil }
+        defer { stop() }
+        let search = SubtitleSearch()
+        await search.search(language: "fr", for: film(), model)
+        XCTAssertEqual(search.language, "fr", "the window opens with it the next time")
+        XCTAssertTrue(search.hasResults(in: "fr"))
+        XCTAssertFalse(search.hasResults(in: "en"))
+    }
+
     /// The player is closed, or another profile opened, while the server downloads: nobody waits for them any more.
     func testLeavingTheVideoStopsTheWait() async throws {
         for switchesProfile in [true, false] {

@@ -300,7 +300,7 @@ final class ScreenshotTests: XCTestCase {
                     found("Alone.S03E01.1080p.WEB.H264-GROUP", exact: true, downloads: 12_840),
                     found("Alone 3x01 A New Land (a rather long name that does not fit on one line at all).srt", sdh: true, downloads: 420),
                     found("Alone.S03E01.720p", machine: true, downloads: 9)
-                ])))
+                ]), language: "fr"))
             }.environment(model).environment(\.colorScheme, .dark),
             size: CGSize(width: 700, height: 520), name: "check-subtitle-search", to: dir
         )

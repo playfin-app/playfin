@@ -66,9 +66,11 @@ final class MediaFilterTests: AppTestCase {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
         let state = OSAllocatedUnfairLock(initialState: (count: 0, fails: true))
+        let (latch, waits) = (AsyncLatch(), OSAllocatedUnfairLock(initialState: false))
         let server = try await MockHttpServer.start(handler: { request in
             guard request.contains("fields=MediaSources") else { return (200, #"{"Items":[]}"#) }
             let fails = state.withLock { $0.count += 1; return $0.fails }
+            if waits.withLock({ $0 }) { latch.requestReceived() }
             return fails ? (500, "") : (200, #"{"Items":[{"Id":"a","MediaSources":[{"MediaStreams":[{"Type":"Video","VideoRange":"HDR"}]}]}]}"#)
         })
         defer { server.stop() }
@@ -96,9 +98,12 @@ final class MediaFilterTests: AppTestCase {
         // The profile is closed during the question: its choice is not forgotten, and the next one gets no message.
         model.hdrIdsCache = [:]
         model.offlineAlertMessage = nil
+        state.withLock { $0.fails = true }
+        waits.withLock { $0 = true }
         let asking = Task { await model.hdrIds(for: binding, in: "lib") }
-        await Task.yield()
+        try await latch.waitForRequest()
         model.reset()
+        latch.unblock()
         let late = await asking.value
         XCTAssertNil(late)
         XCTAssertEqual(filters.picture, .hdr)

@@ -5,8 +5,8 @@ import XCTest
 
 /// Small video files made by macOS, for the tests with the real player.
 enum TestVideo {
-    /// `sound`: with a silent AAC track.
-    static func make(seconds: Int, sound: Bool = false, channels: Int = 1) async throws -> Data {
+    /// `sound`: with a silent AAC track. `otherChannels`: and another one, with these channels.
+    static func make(seconds: Int, sound: Bool = false, channels: Int = 1, otherChannels: Int? = nil) async throws -> Data {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("jn-conv-\(UUID().uuidString).mp4")
         defer { try? FileManager.default.removeItem(at: url) }
         let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
@@ -16,14 +16,16 @@ enum TestVideo {
         ])
         let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: nil)
         writer.add(input)
-        let audio = AVAssetWriterInput(mediaType: .audio, outputSettings: [
-            AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 44_100, AVNumberOfChannelsKey: channels, AVEncoderBitRateKey: 64_000 * channels
-        ])
-        if sound { writer.add(audio) }
+        let audios = (sound ? [channels] + [otherChannels].compactMap { $0 } : []).map { count in
+            (count, AVAssetWriterInput(mediaType: .audio, outputSettings: [
+                AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 44_100, AVNumberOfChannelsKey: count, AVEncoderBitRateKey: 64_000 * count
+            ]))
+        }
+        for (_, audio) in audios { writer.add(audio) }
         writer.startWriting()
         writer.startSession(atSourceTime: .zero)
-        if sound {
-            XCTAssertTrue(audio.append(try silence(seconds: seconds, channels: channels)))
+        for (count, audio) in audios {
+            XCTAssertTrue(audio.append(try silence(seconds: seconds, channels: count)))
             audio.markAsFinished()
         }
         var buffer: CVPixelBuffer?

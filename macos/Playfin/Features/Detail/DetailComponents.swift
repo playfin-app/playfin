@@ -647,7 +647,7 @@ enum MediaInfoText {
         switch label {
         case "Stereo": tr("Stereo")
         case "Mono": tr("Mono")
-        default: label
+        default: label.hasSuffix(" ch") ? Int(label.dropLast(3)).map { tr("\($0) channels") } ?? label : label
         }
     }
 

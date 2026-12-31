@@ -307,7 +307,10 @@ extension AppModel {
     private func openSession(_ client: JellyfinClient, chooseAddress: (() async -> Void)? = nil) async {
         self.client = client
         openDownloads(for: client)
-        if let key = activeProfileKey { bookmarks.open(profile: key) }
+        if let key = activeProfileKey {
+            bookmarks.open(profile: key)
+            requests.open(profile: key)
+        }
 
         let cached = await client.cachedHome()
         guard self.client === client else { return } // signed out in the meantime
@@ -373,6 +376,7 @@ extension AppModel {
         loginPrefillServer = nil
         downloads.close()
         bookmarks.close()
+        requests.close()
         latestByLibrary = []
         activeAvatarURL = nil
         isServerUnreachable = false

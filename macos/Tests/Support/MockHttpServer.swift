@@ -31,6 +31,7 @@ final class MockHttpServer: @unchecked Sendable {
         statusCode: Int = 200,
         responseBody: String = "",
         contentType: String = "application/json",
+        cookie: String? = nil,
         file: (@Sendable (String) -> Data?)? = nil
     ) async throws -> MockHttpServer {
         let params = NWParameters.tcp
@@ -79,7 +80,9 @@ final class MockHttpServer: @unchecked Sendable {
                     }
                     let (code, body) = handler?(reqString) ?? (statusCode, responseBody)
                     let bodyData = body.data(using: .utf8) ?? Data()
-                    let header = "HTTP/1.1 \(code) OK\r\nContent-Type: \(contentType)\r\nContent-Length: \(bodyData.count)\r\nConnection: close\r\n\r\n"
+                    let extra = cookie.map { "Set-Cookie: \($0); Path=/; HttpOnly\r\n" } ?? ""
+                    let header = "HTTP/1.1 \(code) OK\r\nContent-Type: \(contentType)\r\n\(extra)"
+                        + "Content-Length: \(bodyData.count)\r\nConnection: close\r\n\r\n"
                     var fullResponse = header.data(using: .utf8) ?? Data()
                     fullResponse.append(bodyData)
                     connection.send(content: fullResponse, completion: .contentProcessed({ _ in

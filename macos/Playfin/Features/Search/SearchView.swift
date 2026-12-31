@@ -61,7 +61,7 @@ struct SearchView: View {
                     Button("Try again") { Task { await runSearch(trimmedQuery) } }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if sections.isEmpty && !isSearching {
+            } else if sections.isEmpty && !isSearching && model.requests.address == nil {
                 ContentUnavailableView.search(text: query)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -198,6 +198,7 @@ struct SearchView: View {
                         }
                     }
                 }
+                if model.requests.address != nil { MissingTitles(query: trimmedQuery, isAlone: sections.isEmpty && !isSearching) }
             }
             .padding(.horizontal, Theme.Spacing.screenMargin)
             .padding(.vertical, Theme.Spacing.lg)

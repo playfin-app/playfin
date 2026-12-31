@@ -22,6 +22,7 @@ struct ProfilesSettingsTab: View {
             ForEach(servers, id: \.id) { server in
                 ServerSection(serverId: server.id, profiles: server.profiles)
             }
+            if model.client != nil { RequestsSection() }
             Section {
                 Button {
                     model.beginAddServer()

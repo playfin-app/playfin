@@ -177,6 +177,8 @@ final class AppModel {
     let musicController = PlayerController()
     /// Ordered tracks for the active music playback (album, artist discography, or shuffled queue).
     var musicQueue: [Movie] = []
+    /// To ask for what the library does not have (see `RequestsModel`).
+    let requests = RequestsModel()
     /// Episode whose next ones were already looked at, and episodes downloaded by themselves (see `AutoDownload`).
     @ObservationIgnored var episodeFollowed: String?
     @ObservationIgnored var autoDownloaded: Set<String> = []

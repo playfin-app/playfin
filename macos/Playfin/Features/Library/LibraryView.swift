@@ -239,12 +239,12 @@ struct LibraryView: View {
             }
         }
         switch section {
-        case .home: return "Home"
-        case .movies: return "Movies"
-        case .library(let libId): return model.libraries.first(where: { $0.id == libId })?.name ?? "Library"
-        case .search: return "Search"
-        case .favorites: return "Favourites"
-        case .downloads: return "Downloads"
+        case .home: return tr("Home")
+        case .movies: return tr("Movies")
+        case .library(let libId): return model.libraries.first(where: { $0.id == libId })?.name ?? tr("Library")
+        case .search: return tr("Search")
+        case .favorites: return tr("Favourites")
+        case .downloads: return tr("Downloads")
         }
     }
 
@@ -468,8 +468,8 @@ struct ItemLoaderView: View {
                 }
             } else if failed {
                 ErrorStateView(
-                    title: "Item not found",
-                    message: "This item is no longer available, or the server is not responding.",
+                    title: tr("Item not found"),
+                    message: tr("This item is no longer available, or the server is not responding."),
                     systemImage: "questionmark.folder",
                     retry: { failed = false; Task { await load() } }
                 )

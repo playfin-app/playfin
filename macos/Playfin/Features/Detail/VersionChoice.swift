@@ -4,7 +4,7 @@ import SwiftUI
 enum VersionText {
     /// "2160p", "Extended": the server's name, otherwise the resolution, otherwise a number.
     static func title(_ version: MediaVersion, position: Int) -> String {
-        version.name ?? resolution(version) ?? "Version \(position + 1)"
+        version.name ?? resolution(version) ?? tr("Version \(position + 1)")
     }
 
     /// "4K UHD · HDR10 · HEVC · 48 GB": what helps to choose.
@@ -85,7 +85,7 @@ struct DetailVersionButton: View {
         if versions.count > 1 {
             DetailCircleButton(
                 systemName: "square.stack.3d.up", tint: selection != nil ? Theme.Colors.accent : Theme.Colors.textPrimary,
-                caption: "Version", help: "Choose the file to play"
+                caption: tr("Version"), help: tr("Choose the file to play")
             ) { isOpen.toggle() }
             .popover(isPresented: $isOpen, arrowEdge: .bottom) {
                 VersionPopover(versions: versions, selectedId: model.playedVersion(of: itemId, chosen: selection) ?? versions.first?.id) { id in

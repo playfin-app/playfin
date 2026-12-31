@@ -5,15 +5,16 @@ struct ShortcutsHelpView: View {
     @Environment(\.dismiss) private var dismiss
 
     private let sections: [(title: String, items: [(keys: String, action: String)])] = [
-        ("Navigation", [
-            ("⌘1", "Home"), ("⌘2", "Library"), ("⌘3", "Downloads"), ("⌘4", "Favourites"), ("⌘F", "Search"), ("⇧⌘A", "Add a server address"),
-            ("⌃⌘1 to ⌃⌘9", "Switch profile"), ("⌘,", "Settings"), ("Space", "Play the selected item"),
-            ("Esc", "Back")
+        (tr("Navigation"), [
+            ("⌘1", tr("Home")), ("⌘2", tr("Library")), ("⌘3", tr("Downloads")), ("⌘4", tr("Favourites")), ("⌘F", tr("Search")),
+            ("⇧⌘A", tr("Add a server address")), (tr("⌃⌘1 to ⌃⌘9"), tr("Switch profile")), ("⌘,", tr("Settings")),
+            (tr("Space"), tr("Play the selected item")), (tr("Esc"), tr("Back"))
         ]),
-        ("Player", [
-            ("Space", "Play / pause"), ("← / →", "Skip back / forward (length set in Settings)"),
-            ("↑ / ↓", "Volume"), ("M", "Mute"), ("C", "Subtitles on / off"), ("[ / ]", "Slower / faster"),
-            ("P / N", "Previous / next episode"), ("S / ⇧S", "Take a picture, with / without subtitles"), ("F", "Full screen"), ("Esc", "Leave full screen")
+        (tr("Player"), [
+            (tr("Space"), tr("Play / pause")), ("← / →", tr("Skip back / forward (length set in Settings)")),
+            ("↑ / ↓", tr("Volume")), ("M", tr("Mute")), ("C", tr("Subtitles on / off")), ("[ / ]", tr("Slower / faster")),
+            ("P / N", tr("Previous / next episode")), ("S / ⇧S", tr("Take a picture, with / without subtitles")),
+            ("F", tr("Full screen")), (tr("Esc"), tr("Leave full screen"))
         ])
     ]
 

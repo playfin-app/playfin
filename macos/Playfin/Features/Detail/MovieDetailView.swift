@@ -114,14 +114,14 @@ struct MovieDetailView: View {
 
     private var buttons: some View {
         HStack(spacing: 14) {
-            PlayButton(title: currentMovie.resumeSeconds > 0 ? "Resume" : "Play") { play(fromStart: false) }
+            PlayButton(title: currentMovie.resumeSeconds > 0 ? tr("Resume") : tr("Play")) { play(fromStart: false) }
                 .keyboardShortcut(.defaultAction) // Return plays
 
             // An episode has no trailer of its own.
             if seriesId == nil { TrailerButton(trailer: related.trailer) }
 
             if currentMovie.resumeSeconds > 0 {
-                DetailCircleButton(systemName: "arrow.counterclockwise", caption: "Restart", help: "Play from the beginning") {
+                DetailCircleButton(systemName: "arrow.counterclockwise", caption: tr("Restart"), help: tr("Play from the beginning")) {
                     play(fromStart: true)
                 }
             }
@@ -133,16 +133,16 @@ struct MovieDetailView: View {
             DetailCircleButton(
                 systemName: currentMovie.isWatched ? "checkmark.circle.fill" : "checkmark",
                 tint: currentMovie.isWatched ? Theme.Colors.watched : .white,
-                caption: "Watched",
-                help: currentMovie.isWatched ? "Mark as unwatched" : "Mark as watched",
+                caption: tr("Watched"),
+                help: currentMovie.isWatched ? tr("Mark as unwatched") : tr("Mark as watched"),
                 action: toggleWatched
             )
 
             DetailCircleButton(
                 systemName: currentMovie.isFavorite ? "heart.fill" : "heart",
                 tint: currentMovie.isFavorite ? Theme.Colors.favorite : .white,
-                caption: "Favourite",
-                help: currentMovie.isFavorite ? "Remove from favourites" : "Add to favourites",
+                caption: tr("Favourite"),
+                help: currentMovie.isFavorite ? tr("Remove from favourites") : tr("Add to favourites"),
                 action: toggleFavorite
             )
 
@@ -158,8 +158,8 @@ struct MovieDetailView: View {
         RouteLink(value: Route.movie(seriesId)) {
             HStack(spacing: 6) {
                 Image(systemName: "rectangle.stack")
-                Text(currentMovie.seriesName ?? "View the series")
-                if let season = currentMovie.seasonName ?? currentMovie.parentIndexNumber.map({ "Season \($0)" }) {
+                Text(currentMovie.seriesName ?? tr("View the series"))
+                if let season = currentMovie.seasonName ?? currentMovie.parentIndexNumber.map({ tr("Season \($0)") }) {
                     Text("·").foregroundStyle(Theme.Colors.textTertiary)
                     Text(season)
                 }

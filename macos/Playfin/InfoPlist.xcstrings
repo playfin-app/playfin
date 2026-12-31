@@ -1,0 +1,13 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "NSLocalNetworkUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Playfin connects to your Jellyfin server on the local network." } },
+        "fr" : { "stringUnit" : { "state" : "translated", "value" : "Playfin se connecte à ton serveur Jellyfin sur le réseau local." } }
+      }
+    }
+  },
+  "version" : "1.0"
+}

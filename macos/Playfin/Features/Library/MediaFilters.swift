@@ -5,7 +5,7 @@ struct MediaFilters: Hashable, Sendable {
     enum Picture: String, Sendable, CaseIterable, Identifiable {
         case uhd, hdr
         var id: String { rawValue }
-        var label: String { self == .uhd ? "4K" : "HDR and Dolby Vision" }
+        var label: String { self == .uhd ? "4K" : tr("HDR and Dolby Vision") }
     }
 
     /// First year of the decade (1990).
@@ -93,7 +93,7 @@ extension AppModel {
         if let ids = await hdrMovieIds(in: libraryId) { return ids }
         guard !Task.isCancelled else { return nil }
         filters.wrappedValue.picture = nil
-        if client != nil, !isServerUnreachable { offlineAlertMessage = "The server could not tell which films are in HDR." }
+        if client != nil, !isServerUnreachable { offlineAlertMessage = tr("The server could not tell which films are in HDR.") }
         return nil
     }
 }

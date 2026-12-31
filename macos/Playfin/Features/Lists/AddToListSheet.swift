@@ -18,7 +18,7 @@ struct AddToListButton: View {
     let item: Movie
 
     var body: some View {
-        DetailCircleButton(systemName: "text.badge.plus", tint: .white, caption: "Add to", help: "Add to a playlist or a collection") {
+        DetailCircleButton(systemName: "text.badge.plus", tint: .white, caption: tr("Add to"), help: tr("Add to a playlist or a collection")) {
             model.addToListRequest = .init(item: item)
         }
         .disabled(!item.canJoinList || model.isServerUnreachable)
@@ -119,7 +119,7 @@ struct AddToListSheet: View {
         let found = await model.lists(kind)
         guard !Task.isCancelled else { return }
         lists = found ?? []
-        if found == nil { message = "The lists could not be read." }
+        if found == nil { message = tr("The lists could not be read.") }
         isLoading = false
     }
 

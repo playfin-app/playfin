@@ -31,14 +31,14 @@ struct RelatedContent: Equatable {
 enum ExtraKind {
     static func label(_ kind: String?) -> String? {
         switch kind {
-        case "Trailer": "Trailer"
-        case "DeletedScene": "Deleted scene"
-        case "BehindTheScenes": "Behind the scenes"
-        case "Interview": "Interview"
-        case "Featurette": "Featurette"
-        case "Short": "Short film"
-        case "Scene": "Scene"
-        case "Clip": "Clip"
+        case "Trailer": tr("Trailer")
+        case "DeletedScene": tr("Deleted scene")
+        case "BehindTheScenes": tr("Behind the scenes")
+        case "Interview": tr("Interview")
+        case "Featurette": tr("Featurette")
+        case "Short": tr("Short film")
+        case "Scene": tr("Scene")
+        case "Clip": tr("Clip")
         default: nil
         }
     }
@@ -79,14 +79,14 @@ struct TrailerButton: View {
 
     private var help: String {
         switch trailer {
-        case .item: "Watch the trailer"
-        case .link(let url): "Watch the trailer in your browser (\(url.host ?? "web"))"
-        case nil: "No trailer for this title"
+        case .item: tr("Watch the trailer")
+        case .link(let url): tr("Watch the trailer in your browser (\(url.host ?? "web"))")
+        case nil: tr("No trailer for this title")
         }
     }
 
     var body: some View {
-        DetailCircleButton(systemName: "movieclapper", tint: .white, caption: "Trailer", help: help) {
+        DetailCircleButton(systemName: "movieclapper", tint: .white, caption: tr("Trailer"), help: help) {
             switch trailer {
             case .item(let movie): model.play(movie, fromStart: true)
             case .link(let url): NSWorkspace.shared.open(url)
@@ -109,12 +109,12 @@ struct RelatedSections: View {
     private var rows: some View {
         VStack(alignment: .leading, spacing: 18) {
             if !content.extras.isEmpty {
-                Shelf(title: "Extras", titleColor: Theme.Colors.textPrimary, isLazy: true) {
+                Shelf(title: tr("Extras"), titleColor: Theme.Colors.textPrimary, isLazy: true) {
                     ForEach(content.extras, id: \.item.id) { ExtraCard(extra: $0) }
                 }
             }
             if !content.similar.isEmpty {
-                Shelf(title: "More like this", titleColor: Theme.Colors.textPrimary, cardWidth: Theme.Layout.posterWidth) {
+                Shelf(title: tr("More like this"), titleColor: Theme.Colors.textPrimary, cardWidth: Theme.Layout.posterWidth) {
                     ForEach(content.similar, id: \.id) { movie in
                         RouteLink(value: Route.movie(movie.id), isSuggestion: true) {
                             ShelfCard(base: Theme.Layout.posterWidth) {

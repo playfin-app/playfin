@@ -15,7 +15,15 @@ struct PersonView: View {
         let movies = items.filter { $0.itemType == "Movie" }
         let series = items.filter(\.isSeries)
         let others = items.filter { $0.itemType != "Movie" && !$0.isSeries }
-        return [("Movies", movies), ("Series", series), ("Other", others)].filter { !$0.1.isEmpty }
+        return [(tr("Movies"), movies), (tr("Series"), series), (tr("Other"), others)].filter { !$0.1.isEmpty }
+    }
+
+    private var countText: LocalizedStringKey {
+        switch items.count {
+        case 0: "Nothing in your libraries"
+        case 1: "1 title in your libraries"
+        default: "\(items.count) titles in your libraries"
+        }
     }
 
     var body: some View {
@@ -32,8 +40,7 @@ struct PersonView: View {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(name).font(Theme.Typography.detail).lineLimit(2)
                         if !isLoading {
-                            Text(items.isEmpty ? "Nothing in your libraries" : "\(items.count) title\(items.count > 1 ? "s" : "") in your libraries")
-                                .foregroundStyle(Theme.Colors.textSecondary)
+                            Text(countText).foregroundStyle(Theme.Colors.textSecondary)
                         }
                     }
                 }
@@ -42,7 +49,7 @@ struct PersonView: View {
                 if isLoading {
                     ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
                 } else if let error {
-                    ErrorStateView(title: "Search failed", message: error, retry: { Task { await load() } })
+                    ErrorStateView(title: tr("Search failed"), message: error, retry: { Task { await load() } })
                         .frame(height: 260)
                 } else {
                     ForEach(sections, id: \.title) { section in

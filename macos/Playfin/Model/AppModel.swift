@@ -390,9 +390,27 @@ final class AppModel {
                  .InvalidInput(let msg),
                  .ServerMismatch(let msg),
                  .Storage(let msg):
-                return msg
+                // The core only speaks English.
+                return InterfaceLanguage.current == "en" ? msg : translated(jErr)
             }
         }
         return error.localizedDescription
+    }
+
+    private func translated(_ error: JellyfinError) -> String {
+        switch error {
+        case .Network: tr("The network does not answer.")
+        case .ServerUnreachable: tr("The server could not be reached.")
+        case .NotLoggedIn: tr("You must sign in first.")
+        case .Unauthorized: tr("Wrong password, or expired session.")
+        case .Forbidden: tr("The server refuses this to your account.")
+        case .ServerError: tr("The server has a problem.")
+        case .NotFound: tr("The server does not have this item any more.")
+        case .UnsupportedServerVersion: tr("This version of the server is too old: 10.9 at least is needed.")
+        case .Decode: tr("The answer of the server could not be read.")
+        case .Cache, .Storage: tr("The files of the app could not be read or written.")
+        case .InvalidInput: tr("This value is not valid.")
+        case .ServerMismatch: tr("This address answers with another server.")
+        }
     }
 }

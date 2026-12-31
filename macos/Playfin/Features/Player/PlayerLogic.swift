@@ -163,9 +163,9 @@ enum SegmentSkip {
             let end = Double(segment.endTicks) / ticksPerSecond
             guard position >= start, position < end - 1 else { continue }
             switch segment.kind {
-            case "Intro": return Offer(title: "Skip intro", targetSeconds: end)
-            case "Outro": return Offer(title: "Skip credits", targetSeconds: end)
-            case "Recap": return Offer(title: "Skip recap", targetSeconds: end)
+            case "Intro": return Offer(title: tr("Skip intro"), targetSeconds: end)
+            case "Outro": return Offer(title: tr("Skip credits"), targetSeconds: end)
+            case "Recap": return Offer(title: tr("Skip recap"), targetSeconds: end)
             default: continue
             }
         }
@@ -224,10 +224,10 @@ enum ScrubberMarks {
 
     static func name(ofSegment kind: String) -> String? {
         switch kind {
-        case "Intro": "Intro"
-        case "Outro": "Credits"
-        case "Recap": "Recap"
-        case "Preview": "Preview"
+        case "Intro": tr("Intro")
+        case "Outro": tr("Credits")
+        case "Recap": tr("Recap")
+        case "Preview": tr("Preview")
         default: nil
         }
     }
@@ -273,6 +273,6 @@ enum HDROutput {
     static func summary(transfer: String, hdr: Bool) -> String {
         guard isHDRVideo(transfer: transfer) else { return "SDR" }
         let kind = transfer == "pq" ? "HDR (PQ)" : "HDR (HLG)"
-        return hdr ? "\(kind), shown in HDR" : "\(kind), converted to SDR"
+        return hdr ? tr("\(kind), shown in HDR") : tr("\(kind), converted to SDR")
     }
 }

@@ -59,7 +59,7 @@ private struct ServerSection: View {
 
     private var addresses: [ServerAddress] { profiles.first?.addresses ?? [] }
     private var forced: String? { profiles.first?.forcedAddress }
-    private var serverName: String { profiles.first?.serverName ?? "Server" }
+    private var serverName: String { profiles.first?.serverName ?? tr("Server") }
 
     var body: some View {
         Section {
@@ -81,8 +81,10 @@ private struct ServerSection: View {
                 }
             }
         } footer: {
-            Text("The app tries the addresses in this order and keeps the first one that answers with the right server. "
-                 + "Add your outside address (e.g. https://jellyfin.example.com) to watch away from home.")
+            Text("""
+                The app tries the addresses in this order and keeps the first one that answers with the right server. \
+                Add your outside address (e.g. https://jellyfin.example.com) to watch away from home.
+                """)
                 .font(.caption).foregroundStyle(.secondary)
         }
 
@@ -190,8 +192,8 @@ private struct ServerSection: View {
                 .padding(.top, 2)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
-                    Text(address.label).bold()
-                    if address.isLocal { badge("local network") }
+                    Text(address.shownLabel).bold()
+                    if address.isLocal { badge(tr("local network")) }
                     if forced == address.url { badge("forced", color: Theme.Colors.warning) }
                 }
                 Text(address.url).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
@@ -219,7 +221,7 @@ private struct ServerSection: View {
             Menu {
                 Button("Edit…") {
                     editing = editing == index ? nil : index
-                    editLabel = address.label
+                    editLabel = address.shownLabel
                     editURL = address.url
                     errorMessage = nil
                 }
@@ -235,7 +237,7 @@ private struct ServerSection: View {
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .fixedSize()
-            .accessibilityLabel("Options for address \(address.label)")
+            .accessibilityLabel("Options for address \(address.shownLabel)")
         }
     }
 
@@ -270,9 +272,9 @@ private struct ServerSection: View {
 
     private func text(for result: AddressTestResult) -> String {
         switch result {
-        case .ok(let ms): return "✓ Answers in \(ms) ms"
-        case .wrongServer: return "Answers, but it is another server"
-        case .unreachable: return "Unreachable from this network"
+        case .ok(let ms): return tr("✓ Answers in \(ms) ms")
+        case .wrongServer: return tr("Answers, but it is another server")
+        case .unreachable: return tr("Unreachable from this network")
         }
     }
 

@@ -147,7 +147,7 @@ struct PosterCard: View {
                 }
             }
             Divider()
-            RouteLink("Details", value: Route.movie(movie.id))
+            RouteLink(tr("Details"), value: Route.movie(movie.id))
         }
     }
 }

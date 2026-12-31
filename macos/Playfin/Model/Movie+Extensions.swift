@@ -78,7 +78,7 @@ extension Movie {
         let remainingSeconds = max(0, totalSeconds - resumeSeconds)
         let minutes = Int((remainingSeconds / 60).rounded(.up))
         guard minutes > 0 else { return nil }
-        return Self.durationText(minutes: minutes).map { "\($0) left" }
+        return Self.durationText(minutes: minutes).map { tr("\($0) left") }
     }
 
     /// Formatted duration, as on Plex: "1 hr 26 min", "2 hr" or "45 min".
@@ -91,7 +91,7 @@ extension Movie {
         guard minutes > 0 else { return nil }
         let h = minutes / 60, m = minutes % 60
         if h == 0 { return "\(m) min" }
-        return m > 0 ? "\(h) hr \(m) min" : "\(h) hr"
+        return m > 0 ? tr("\(h) hr \(m) min") : tr("\(h) hr")
     }
 
     /// Main title: series name for an episode, otherwise the item name.
@@ -116,7 +116,7 @@ extension Movie {
         if let season = parentIndexNumber, let ep = indexNumber {
             parts.append(String(format: "S%d:E%d", season, ep))
         } else if let ep = indexNumber {
-            parts.append(String(format: "Episode %d", ep))
+            parts.append(tr("Episode \(ep)"))
         }
         if !name.isEmpty && name != series {
             parts.append(name)
@@ -158,7 +158,7 @@ extension Movie {
             let iso = ISO8601DateFormatter()
             if let date = iso.date(from: premiereDate) {
                 let df = DateFormatter()
-                // Same language as the rest of the interface ("Apr 25, 2001", never "25 avr. 2001").
+                // Same language as the rest of the interface ("Apr 25, 2001" in English, "25 avr. 2001" in French).
                 df.locale = TrackGrouping.interfaceLocale
                 df.dateStyle = .medium
                 df.timeStyle = .none
@@ -171,6 +171,7 @@ extension Movie {
                 dfInput.dateFormat = "yyyy-MM-dd"
                 if let d = dfInput.date(from: sub) {
                     let dfOutput = DateFormatter()
+                    dfOutput.locale = TrackGrouping.interfaceLocale
                     dfOutput.dateStyle = .medium
                     return dfOutput.string(from: d)
                 }
@@ -224,9 +225,9 @@ extension Movie {
 
     /// Tooltip of the quick play button, depending on what playing will do.
     var playHelp: String {
-        if isSeries { return "Continue the series" }
-        if isContainer { return "Play the content" }
-        return isAudio ? "Listen" : "Play the movie"
+        if isSeries { return tr("Continue the series") }
+        if isContainer { return tr("Play the content") }
+        return isAudio ? tr("Listen") : tr("Play the movie")
     }
 
     /// Text of an episode's play button: "Resume S1:E3" or "Play S1:E3".
@@ -235,9 +236,9 @@ extension Movie {
         if let season = parentIndexNumber, let episode = indexNumber {
             code = " S\(season):E\(episode)"
         } else if let episode = indexNumber {
-            code = " episode \(episode)"
+            code = " " + tr("episode \(episode)")
         }
-        return (resumeSeconds > 0 ? "Resume" : "Play") + code
+        return (resumeSeconds > 0 ? tr("Resume") : tr("Play")) + code
     }
 
     var isSeason: Bool { typeIs(["Season"]) }
@@ -282,13 +283,6 @@ extension Movie {
 
     /// "Alone - S3:E1 - A New Land": title of a picture taken in the player.
     var captureTitle: String { [displayTitle, episodeSubtitle].compactMap { $0 }.joined(separator: " - ") }
-
-    /// What it is, in a sentence.
-    var kindName: String {
-        if itemType == "Episode" { return "episode" }
-        if isMusicTrack { return "song" }
-        return isAudio ? "part" : "video"
-    }
 
     /// List made by a user, of videos as well as songs (see `PlaylistDetailView`).
     var isPlaylist: Bool { typeIs(["Playlist"]) }

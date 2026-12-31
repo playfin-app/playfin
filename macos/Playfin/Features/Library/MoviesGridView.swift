@@ -11,6 +11,19 @@ enum MovieSortOption: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    /// The raw values are saved in the preferences: they do not change with the language.
+    var label: String {
+        switch self {
+        case .titleAsc: tr("Title (A → Z)")
+        case .titleDesc: tr("Title (Z → A)")
+        case .dateAdded: tr("Recently added")
+        case .yearDesc: tr("Year (newest)")
+        case .yearAsc: tr("Year (oldest)")
+        case .ratingDesc: tr("Top rated")
+        case .durationDesc: tr("Longest")
+        }
+    }
+
     var icon: String {
         switch self {
         case .titleAsc, .titleDesc: return "arrow.up.arrow.down"
@@ -44,6 +57,14 @@ enum CardSize: String, CaseIterable, Identifiable {
     case large = "Large"
 
     var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .small: tr("Small")
+        case .medium: tr("Medium")
+        case .large: tr("Large")
+        }
+    }
 
     /// Minimum and maximum width of a column (calibrated to Apple TV macOS grid proportions).
     var columnRange: (min: CGFloat, max: CGFloat) {
@@ -79,6 +100,15 @@ enum WatchFilter: String, CaseIterable, Identifiable {
     case watched = "Watched"
 
     var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .all: tr("All")
+        case .unwatched: tr("Unwatched")
+        case .inProgress: tr("In progress")
+        case .watched: tr("Watched")
+        }
+    }
 
     var icon: String {
         switch self {
@@ -173,7 +203,7 @@ struct MoviesGridView: View {
         ZStack(alignment: .trailing) {
             VStack(spacing: 0) {
                 FilterToolbar(
-                    title: "Movies",
+                    title: tr("Movies"),
                     totalCount: model.movies.count,
                     filteredCount: filteredMovies.count,
                     sortOption: $sortOption,
@@ -198,7 +228,7 @@ struct MoviesGridView: View {
                         search = ""
                     },
                     search: $search,
-                    searchPrompt: "Filter…"
+                    searchPrompt: tr("Filter…")
                 )
 
                 // Still loading with nothing to show: not "No matching movie" for a split second.
@@ -351,14 +381,14 @@ enum LibraryFilterProfile: Equatable {
 
     var statusSectionTitle: String {
         switch self {
-        case .audiobooks: return "Listening status"
-        case .books: return "Reading status"
-        case .video, .music: return "Watch status"
+        case .audiobooks: return tr("Listening status")
+        case .books: return tr("Reading status")
+        case .video, .music: return tr("Watch status")
         }
     }
 
     var sizeSectionTitle: String {
-        self == .video ? "Poster size" : "Cover size"
+        self == .video ? tr("Poster size") : tr("Cover size")
     }
 
     var sortOptions: [MovieSortOption] {
@@ -378,36 +408,36 @@ enum LibraryFilterProfile: Equatable {
         switch self {
         case .audiobooks:
             switch filter {
-            case .all: return "All"
-            case .unwatched: return "Unlistened"
-            case .inProgress: return "In progress"
-            case .watched: return "Listened"
+            case .all: return tr("All")
+            case .unwatched: return tr("Unlistened")
+            case .inProgress: return tr("In progress")
+            case .watched: return tr("Listened")
             }
         case .books:
             switch filter {
-            case .all: return "All"
-            case .unwatched: return "Unread"
-            case .inProgress: return "In progress"
-            case .watched: return "Read"
+            case .all: return tr("All")
+            case .unwatched: return tr("Unread")
+            case .inProgress: return tr("In progress")
+            case .watched: return tr("Read")
             }
         case .video, .music:
-            return filter.rawValue
+            return filter.label
         }
     }
 
     func label(for option: MovieSortOption) -> String {
-        guard self == .music else { return option.rawValue }
+        guard self == .music else { return option.label }
         switch option {
-        case .titleAsc: return "Name (A → Z)"
-        case .titleDesc: return "Name (Z → A)"
-        default: return option.rawValue
+        case .titleAsc: return tr("Name (A → Z)")
+        case .titleDesc: return tr("Name (Z → A)")
+        default: return option.label
         }
     }
 }
 
 /// Minimal Cinema Pure library header: bold title + count on the left, clean monochrome glass filter/sort pills on the right.
 struct FilterToolbar: View {
-    var title: String = "Library"
+    var title: String = tr("Library")
     var filterProfile: LibraryFilterProfile = .video
     let totalCount: Int
     let filteredCount: Int
@@ -436,7 +466,7 @@ struct FilterToolbar: View {
         if filterProfile.showsStatusFilter && (watchFilter == .inProgress || watchFilter == .watched) {
             return filterProfile.label(for: watchFilter)
         }
-        return genres.isEmpty ? "Status" : "Genre"
+        return genres.isEmpty ? tr("Status") : tr("Genre")
     }
 
     private var isGenreOrStatusHighlighted: Bool {
@@ -545,7 +575,7 @@ struct FilterToolbar: View {
                                 cardSizeRaw = size.rawValue
                             } label: {
                                 HStack {
-                                    Text(size.rawValue)
+                                    Text(size.label)
                                     if cardSize == size { Image(systemName: "checkmark") }
                                 }
                             }
@@ -673,11 +703,11 @@ struct FilterToolbar: View {
         switch option {
         case .titleAsc: return "A–Z"
         case .titleDesc: return "Z–A"
-        case .dateAdded: return "Recent"
-        case .yearDesc: return "Newest"
-        case .yearAsc: return "Oldest"
-        case .ratingDesc: return "Top rated"
-        case .durationDesc: return "Longest"
+        case .dateAdded: return tr("Recent")
+        case .yearDesc: return tr("Newest")
+        case .yearAsc: return tr("Oldest")
+        case .ratingDesc: return tr("Top rated")
+        case .durationDesc: return tr("Longest")
         }
     }
 }

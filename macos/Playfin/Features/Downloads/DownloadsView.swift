@@ -30,18 +30,18 @@ struct DownloadsView: View {
 
             if downloads.items.isEmpty {
                 ErrorStateView(
-                    title: "No downloads",
+                    title: tr("No downloads"),
                     message: downloads.canDownload
-                        ? "Download a movie, an episode or a season from its page to watch it without a connection."
-                        : "The server administrator does not allow downloads for this account.",
+                        ? tr("Download a movie, an episode or a season from its page to watch it without a connection.")
+                        : tr("The server administrator does not allow downloads for this account."),
                     systemImage: "arrow.down.circle"
                 )
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 28) {
-                        if !inProgress.isEmpty { section("In progress", items: inProgress) }
-                        if !waiting.isEmpty { section("Waiting", items: waiting, reorderable: true) }
-                        if !failed.isEmpty { section("Failed", items: failed) }
+                        if !inProgress.isEmpty { section(tr("In progress"), items: inProgress) }
+                        if !waiting.isEmpty { section(tr("Waiting"), items: waiting, reorderable: true) }
+                        if !failed.isEmpty { section(tr("Failed"), items: failed) }
                         if !completed.isEmpty { completedSection }
                     }
                     .padding(.horizontal, Theme.Spacing.screenMargin)
@@ -78,7 +78,7 @@ struct DownloadsView: View {
         let downloaded = downloads.downloadedItems()
         let movies = downloaded.filter { !$0.isAudio && $0.itemType != "Episode" }
         let audio = downloaded.filter(\.isAudio)
-        let bySeries = Dictionary(grouping: downloaded.filter { $0.itemType == "Episode" }) { $0.seriesName ?? "Series" }
+        let bySeries = Dictionary(grouping: downloaded.filter { $0.itemType == "Episode" }) { $0.seriesName ?? tr("Series") }
         return VStack(alignment: .leading, spacing: 22) {
             HStack(alignment: .firstTextBaseline) {
                 Text("Available offline").font(.title2.bold())
@@ -86,14 +86,14 @@ struct DownloadsView: View {
                     .foregroundStyle(.secondary)
                 Spacer()
             }
-            if !movies.isEmpty { shelf("Movies", items: movies) }
+            if !movies.isEmpty { shelf(tr("Movies"), items: movies) }
             ForEach(bySeries.keys.sorted(), id: \.self) { series in
                 let episodes = (bySeries[series] ?? []).sorted {
                     ($0.parentIndexNumber ?? 0, $0.indexNumber ?? 0) < ($1.parentIndexNumber ?? 0, $1.indexNumber ?? 0)
                 }
                 shelf(series, items: episodes)
             }
-            if !audio.isEmpty { shelf("Audiobooks", items: audio) }
+            if !audio.isEmpty { shelf(tr("Audiobooks"), items: audio) }
         }
     }
 
@@ -151,18 +151,18 @@ private struct DownloadRow: View {
         let done = ByteCountFormatter.string(fromByteCount: Int64(info.downloadedBytes), countStyle: .file)
         switch info.state {
         case .downloading:
-            var parts = ["\(done) of \(size)"]
+            var parts = [tr("\(done) of \(size)")]
             if info.bytesPerSecond > 0 {
                 parts.append(ByteCountFormatter.string(fromByteCount: Int64(info.bytesPerSecond), countStyle: .file) + "/s")
             }
-            if let eta = info.etaSeconds { parts.append("\(formatDuration(eta)) left") }
+            if let eta = info.etaSeconds { parts.append(tr("\(formatDuration(eta)) left")) }
             parts.append(info.rangesSupported
-                ? "\(info.connections) connection\(info.connections > 1 ? "s" : "")"
-                : "1 connection (the server does not allow splitting)")
+                ? (info.connections > 1 ? tr("\(info.connections) connections") : tr("1 connection"))
+                : tr("1 connection (the server does not allow splitting)"))
             return parts.joined(separator: " · ")
-        case .queued: return info.totalBytes > 0 ? "Waiting · \(done) of \(size)" : "Waiting"
-        case .paused: return "Paused · \(done) of \(size)"
-        case .failed: return info.error ?? "Failed"
+        case .queued: return info.totalBytes > 0 ? tr("Waiting · \(done) of \(size)") : tr("Waiting")
+        case .paused: return tr("Paused · \(done) of \(size)")
+        case .failed: return info.error ?? tr("Failed")
         case .completed: return size
         }
     }
@@ -172,25 +172,25 @@ private struct DownloadRow: View {
         HStack(spacing: 6) {
             switch info.state {
             case .downloading:
-                iconButton("pause.fill", "Pause") { downloads.pause(info.itemId) }
+                iconButton("pause.fill", tr("Pause")) { downloads.pause(info.itemId) }
             case .paused:
-                iconButton("play.fill", "Resume") { downloads.resume(info.itemId) }
+                iconButton("play.fill", tr("Resume")) { downloads.resume(info.itemId) }
             case .failed:
-                iconButton("arrow.clockwise", "Try again") { downloads.retry(info.itemId) }
+                iconButton("arrow.clockwise", tr("Try again")) { downloads.retry(info.itemId) }
             case .queued, .completed:
                 EmptyView()
             }
             if canMoveUp || canMoveDown {
-                iconButton("chevron.up", "Move up in the queue") {
+                iconButton("chevron.up", tr("Move up in the queue")) {
                     moveBy(-1)
                 }
                 .disabled(!canMoveUp)
-                iconButton("chevron.down", "Move down in the queue") {
+                iconButton("chevron.down", tr("Move down in the queue")) {
                     moveBy(1)
                 }
                 .disabled(!canMoveDown)
             }
-            iconButton("xmark", info.state == .completed ? "Delete" : "Cancel") { downloads.remove(info.itemId) }
+            iconButton("xmark", info.state == .completed ? tr("Delete") : tr("Cancel")) { downloads.remove(info.itemId) }
         }
     }
 
@@ -274,8 +274,8 @@ struct DownloadButton: View {
                 DetailCircleButton(
                     systemName: info.state == .completed ? "checkmark.circle.fill" : "arrow.down.circle",
                     tint: info.state == .completed ? Theme.Colors.reachable : .white,
-                    caption: info.state == .completed ? "Downloaded" : "\(Int(info.fraction * 100)) %",
-                    help: info.state == .completed ? "Downloaded — click to delete" : "Download: \(Int(info.fraction * 100))%",
+                    caption: info.state == .completed ? tr("Downloaded") : "\(Int(info.fraction * 100)) %",
+                    help: info.state == .completed ? tr("Downloaded — click to delete") : tr("Download: \(Int(info.fraction * 100))%"),
                     action: activate
                 )
                 // On the circle (at the top), not on circle + word.
@@ -289,8 +289,8 @@ struct DownloadButton: View {
             } else {
                 DetailCircleButton(
                     systemName: "arrow.down.circle",
-                    caption: "Download",
-                    help: downloads.canDownload ? "Download to watch offline" : forbiddenHelp,
+                    caption: tr("Download"),
+                    help: downloads.canDownload ? tr("Download to watch offline") : forbiddenHelp,
                     action: activate
                 )
                 .disabled(!isAvailable)
@@ -315,12 +315,12 @@ struct DownloadButton: View {
     }
 
     private var forbiddenHelp: String {
-        "The server administrator does not allow downloads for this account."
+        tr("The server administrator does not allow downloads for this account.")
     }
 }
 
 func formatDuration(_ seconds: UInt64) -> String {
-    if seconds >= 3600 { return "\(seconds / 3600) h \((seconds % 3600) / 60) min" }
+    if seconds >= 3600 { return tr("\(seconds / 3600) h \((seconds % 3600) / 60) min") }
     if seconds >= 60 { return "\(seconds / 60) min" }
     return "\(seconds) s"
 }

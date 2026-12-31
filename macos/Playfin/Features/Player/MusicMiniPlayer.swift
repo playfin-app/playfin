@@ -173,8 +173,9 @@ struct MusicMiniBar: View {
         }
         if model.musicQueue.count > 1,
            let idx = model.musicQueue.firstIndex(where: { $0.id == song.id }) {
-            let unit = song.isAudioBook ? "Part" : "Track"
-            return "\(unit) \(idx + 1) of \(model.musicQueue.count) · \(elapsed) / \(total)"
+            let place = song.isAudioBook
+                ? tr("Part \(idx + 1) of \(model.musicQueue.count)") : tr("Track \(idx + 1) of \(model.musicQueue.count)")
+            return "\(place) · \(elapsed) / \(total)"
         }
         return "\(elapsed) / \(total)"
     }
@@ -186,7 +187,7 @@ struct MusicMiniBar: View {
 
         HStack(spacing: hasChapters ? 12 : 16) {
             if hasChapters {
-                miniTransportIcon("backward.end.fill", enabled: controller.hasPreviousChapter, help: "Previous chapter") {
+                miniTransportIcon("backward.end.fill", enabled: controller.hasPreviousChapter, help: tr("Previous chapter")) {
                     controller.previousChapter()
                 }
                 skipButton(controller, forward: false)
@@ -196,7 +197,7 @@ struct MusicMiniBar: View {
                 miniTransportIcon(
                     "backward.end.fill",
                     enabled: model.previousMusicTrack != nil,
-                    help: song.isAudioBook ? "Previous part" : "Previous track"
+                    help: song.isAudioBook ? tr("Previous part") : tr("Previous track")
                 ) {
                     model.playPreviousMusicTrack()
                 }
@@ -220,7 +221,7 @@ struct MusicMiniBar: View {
 
             if hasChapters {
                 skipButton(controller, forward: true)
-                miniTransportIcon("forward.end.fill", enabled: controller.hasNextChapter, help: "Next chapter") {
+                miniTransportIcon("forward.end.fill", enabled: controller.hasNextChapter, help: tr("Next chapter")) {
                     controller.nextChapter()
                 }
             } else if isSingleAudiobook {
@@ -229,7 +230,7 @@ struct MusicMiniBar: View {
                 miniTransportIcon(
                     "forward.end.fill",
                     enabled: model.nextMusicTrack != nil,
-                    help: song.isAudioBook ? "Next part" : "Next track"
+                    help: song.isAudioBook ? tr("Next part") : tr("Next track")
                 ) {
                     model.playNextMusicTrack()
                 }
@@ -242,7 +243,7 @@ struct MusicMiniBar: View {
         let seconds = forward ? controller.skipForwardSeconds : controller.skipBackSeconds
         return miniTransportIcon(
             AppSettings.skipIcon(forward: forward, seconds: seconds), enabled: true,
-            help: "Skip \(forward ? "forward" : "back") \(seconds) seconds"
+            help: forward ? tr("Skip forward \(seconds) seconds") : tr("Skip back \(seconds) seconds")
         ) {
             if forward { controller.skipForward() } else { controller.skipBack() }
         }
@@ -288,7 +289,7 @@ struct MusicMiniBar: View {
             .padding(.trailing, 4)
 
             if showsChapters {
-                miniIconButton("list.bullet", isActive: showChaptersPopover, help: "Chapters") {
+                miniIconButton("list.bullet", isActive: showChaptersPopover, help: tr("Chapters")) {
                     showChaptersPopover.toggle()
                 }
                 .popover(isPresented: $showChaptersPopover, arrowEdge: .top) {
@@ -296,7 +297,7 @@ struct MusicMiniBar: View {
                         .environment(\.colorScheme, .dark)
                 }
             } else if model.musicQueue.count > 1 || song.isMusicTrack {
-                miniIconButton("music.note.list", isActive: showQueuePopover, help: "Queue") {
+                miniIconButton("music.note.list", isActive: showQueuePopover, help: tr("Queue")) {
                     showQueuePopover.toggle()
                 }
                 .popover(isPresented: $showQueuePopover, arrowEdge: .top) {
@@ -312,11 +313,11 @@ struct MusicMiniBar: View {
                 }
             }
 
-            miniIconButton("arrow.up.left.and.arrow.down.right", help: "Open full player") {
+            miniIconButton("arrow.up.left.and.arrow.down.right", help: tr("Open full player")) {
                 withAnimation(Theme.Motion.page) { model.isMusicPlayerExpanded = true }
             }
 
-            miniIconButton("xmark", help: "Stop playback") {
+            miniIconButton("xmark", help: tr("Stop playback")) {
                 withAnimation(Theme.Motion.standard) { model.stopMusic() }
             }
         }
@@ -626,8 +627,8 @@ struct ExpandedMusicPlayerView: View {
         }
         if model.musicQueue.count > 1,
            let idx = model.musicQueue.firstIndex(where: { $0.id == song.id }) {
-            let unit = song.isAudioBook ? "Part" : "Track"
-            return "\(unit) \(idx + 1) of \(model.musicQueue.count)"
+            return song.isAudioBook
+                ? tr("Part \(idx + 1) of \(model.musicQueue.count)") : tr("Track \(idx + 1) of \(model.musicQueue.count)")
         }
         return nil
     }
@@ -637,8 +638,8 @@ struct ExpandedMusicPlayerView: View {
             return EpisodeNavigation(
                 hasPrevious: controller.hasPreviousChapter,
                 hasNext: controller.hasNextChapter,
-                previousHelp: "Previous chapter",
-                nextHelp: "Next chapter",
+                previousHelp: tr("Previous chapter"),
+                nextHelp: tr("Next chapter"),
                 onPrevious: { controller.previousChapter() },
                 onNext: { controller.nextChapter() }
             )
@@ -647,8 +648,8 @@ struct ExpandedMusicPlayerView: View {
             return EpisodeNavigation(
                 hasPrevious: model.previousMusicTrack != nil,
                 hasNext: model.nextMusicTrack != nil,
-                previousHelp: song.isAudioBook ? "Previous part" : "Previous track",
-                nextHelp: song.isAudioBook ? "Next part" : "Next track",
+                previousHelp: song.isAudioBook ? tr("Previous part") : tr("Previous track"),
+                nextHelp: song.isAudioBook ? tr("Next part") : tr("Next track"),
                 onPrevious: { model.playPreviousMusicTrack() },
                 onNext: { model.playNextMusicTrack() }
             )

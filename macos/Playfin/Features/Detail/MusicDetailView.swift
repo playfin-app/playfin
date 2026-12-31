@@ -30,8 +30,8 @@ struct MusicArtistDetailView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(EmptyStateText.message(
                             isOffline: model.isServerUnreachable,
-                            offline: "Offline: this artist's albums have not been saved on this Mac.",
-                            online: "No albums or tracks found for this artist."))
+                            offline: tr("Offline: this artist's albums have not been saved on this Mac."),
+                            online: tr("No albums or tracks found for this artist.")))
                             .foregroundStyle(Theme.Colors.textSecondary)
                         Button("Try again") { Task { await loadDiscography() } }
                     }
@@ -109,13 +109,13 @@ struct MusicArtistDetailView: View {
 
             if !allTracks.isEmpty {
                 HStack(spacing: 12) {
-                    PlayButton(title: "Play") {
+                    PlayButton(title: tr("Play")) {
                         model.playAudioQueue(allTracks, startingAt: 0, shuffle: false)
                     }
                     DetailCircleButton(
                         systemName: "shuffle",
-                        caption: "Shuffle",
-                        help: "Shuffle all tracks"
+                        caption: tr("Shuffle"),
+                        help: tr("Shuffle all tracks")
                     ) {
                         model.playAudioQueue(allTracks, startingAt: 0, shuffle: true)
                     }
@@ -127,11 +127,11 @@ struct MusicArtistDetailView: View {
     private var artistSummaryLine: String {
         var parts: [String] = []
         if !albums.isEmpty {
-            parts.append(albums.count == 1 ? "1 album" : "\(albums.count) albums")
+            parts.append(albums.count == 1 ? tr("1 album") : tr("\(albums.count) albums"))
         }
         let count = allTracks.count
         if count > 0 {
-            parts.append(count == 1 ? "1 track" : "\(count) tracks")
+            parts.append(count == 1 ? tr("1 track") : tr("\(count) tracks"))
         }
         parts.append(contentsOf: current.genres.prefix(2))
         return parts.joined(separator: " · ")
@@ -258,7 +258,7 @@ struct AlbumInlineRow: View {
 
                 let metaParts = [
                     album.productionYear.map(String.init),
-                    tracks.isEmpty ? nil : (tracks.count == 1 ? "1 track" : "\(tracks.count) tracks"),
+                    tracks.isEmpty ? nil : (tracks.count == 1 ? tr("1 track") : tr("\(tracks.count) tracks")),
                     totalDurationText
                 ].compactMap { $0 }
                 if !metaParts.isEmpty {
@@ -352,7 +352,7 @@ struct MusicAlbumDetailView: View {
 
                 let metaParts = [
                     current.productionYear.map(String.init),
-                    tracks.isEmpty ? nil : (tracks.count == 1 ? "1 track" : "\(tracks.count) tracks"),
+                    tracks.isEmpty ? nil : (tracks.count == 1 ? tr("1 track") : tr("\(tracks.count) tracks")),
                     AudioDurationFormatter.totalDuration(of: tracks)
                 ].compactMap { $0 }
                 if !metaParts.isEmpty {
@@ -364,12 +364,12 @@ struct MusicAlbumDetailView: View {
 
             if !tracks.isEmpty {
                 HStack(spacing: 12) {
-                    PlayButton(title: "Play") {
+                    PlayButton(title: tr("Play")) {
                         model.playAudioQueue(tracks, startingAt: 0)
                     }
                     DetailCircleButton(
                         systemName: "shuffle",
-                        help: "Shuffle album"
+                        help: tr("Shuffle album")
                     ) {
                         model.playAudioQueue(tracks, startingAt: 0, shuffle: true)
                     }
@@ -387,8 +387,8 @@ struct MusicAlbumDetailView: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text(EmptyStateText.message(
                     isOffline: model.isServerUnreachable,
-                    offline: "Offline: the tracks of this album have not been saved on this Mac.",
-                    online: "This album contains no tracks."))
+                    offline: tr("Offline: the tracks of this album have not been saved on this Mac."),
+                    online: tr("This album contains no tracks.")))
                     .foregroundStyle(Theme.Colors.textSecondary)
                 Button("Try again") { Task { await loadTracks() } }
             }
@@ -519,7 +519,7 @@ struct AudioTrackRow: View {
                 }
             }
             Divider()
-            RouteLink("Details", value: Route.movie(current.id))
+            RouteLink(tr("Details"), value: Route.movie(current.id))
         }
     }
 }

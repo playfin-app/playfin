@@ -157,14 +157,14 @@ extension AppModel {
                     continue // transient network error: try again on the next round
                 default:
                     // Unknown code, access denied, server error, unreadable response: no point continuing.
-                    loginError = "The Quick Connect code is no longer valid. Try again."
+                    loginError = tr("The Quick Connect code is no longer valid. Try again.")
                     return .failed
                 }
             } catch {
                 continue
             }
         }
-        loginError = "The Quick Connect code has expired. Try again."
+        loginError = tr("The Quick Connect code has expired. Try again.")
         return .timedOut
     }
 
@@ -231,11 +231,11 @@ extension AppModel {
             case .Decode:
                 corruptProfileStorageError = true
             default:
-                offlineAlertMessage = "Warning: could not save the profile locally."
+                offlineAlertMessage = tr("Warning: could not save the profile locally.")
             }
         } catch {
             logger.error("Error persisting the user profile: \(error.localizedDescription, privacy: .private)")
-            offlineAlertMessage = "Warning: could not save the profile locally."
+            offlineAlertMessage = tr("Warning: could not save the profile locally.")
         }
     }
 
@@ -442,7 +442,7 @@ extension AppModel {
         screen = .login
     }
 
-    static let sessionExpiredMessage = "Your session has expired. Please sign in again."
+    static let sessionExpiredMessage = tr("Your session has expired. Please sign in again.")
 
     func isSessionExpired(_ error: Error) -> Bool {
         if let jErr = error as? JellyfinError, case .Unauthorized = jErr {

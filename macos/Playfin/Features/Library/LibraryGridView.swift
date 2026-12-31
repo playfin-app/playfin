@@ -76,7 +76,7 @@ struct LibraryGridView: View {
         ZStack(alignment: .trailing) {
             VStack(spacing: 0) {
                 FilterToolbar(
-                    title: library?.name ?? "Library",
+                    title: library?.name ?? tr("Library"),
                     filterProfile: filterProfile,
                     totalCount: Int(model.libraryTotalCount > 0 ? model.libraryTotalCount : UInt32(model.libraryItems.count)),
                     filteredCount: filteredItems.count,
@@ -95,16 +95,16 @@ struct LibraryGridView: View {
                         search = ""
                     },
                     search: $search,
-                    searchPrompt: "Filter…"
+                    searchPrompt: tr("Filter…")
                 )
 
                 if content == nil {
-                    LoadingStateView(message: "Loading the library…")
+                    LoadingStateView(message: tr("Loading the library…"))
                 } else if let error = model.libraryLoadError, model.libraryItems.isEmpty {
                     ErrorStateView(
-                        title: model.isServerUnreachable ? "Library not saved" : "Unable to load",
+                        title: model.isServerUnreachable ? tr("Library not saved") : tr("Unable to load"),
                         message: model.isServerUnreachable
-                            ? "The server is unreachable and this library has not been saved on this Mac yet."
+                            ? tr("The server is unreachable and this library has not been saved on this Mac yet.")
                             : error,
                         systemImage: model.isServerUnreachable ? "wifi.slash" : "exclamationmark.triangle",
                         retry: { Task { await reloadWithSort(force: true) } }

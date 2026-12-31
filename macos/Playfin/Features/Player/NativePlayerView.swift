@@ -263,8 +263,8 @@ struct NativePlayerView: View {
         return EpisodeNavigation(
             hasPrevious: previousEpisode != nil,
             hasNext: nextEpisode != nil,
-            previousHelp: isInList ? "Previous in the list (P)" : "Previous episode (P)",
-            nextHelp: isInList ? "Next in the list (N)" : "Next episode (N)",
+            previousHelp: isInList ? tr("Previous in the list (P)") : tr("Previous episode (P)"),
+            nextHelp: isInList ? tr("Next in the list (N)") : tr("Next episode (N)"),
             onPrevious: onPlayPrevious,
             onNext: onPlayUpNext
         )
@@ -512,15 +512,15 @@ struct PlayerInfoSheet: View {
 
             Divider()
             VStack(alignment: .leading, spacing: 10) {
-                InfoRow(label: "Title", value: movie.displayTitle)
-                InfoRow(label: "Mode", value: Conversion.modeText(conversion))
+                InfoRow(label: tr("Title"), value: movie.displayTitle)
+                InfoRow(label: tr("Mode"), value: Conversion.modeText(conversion))
                 if movie.isAudio {
                     audioDetailRows
                 } else {
                     videoDetailRows
                 }
-                InfoRow(label: "Position", value: "\(formatPlayerTime(controller.currentTime)) / \(formatPlayerTime(controller.duration))")
-                InfoRow(label: "Speed", value: formatPlaybackSpeed(controller.playbackSpeed))
+                InfoRow(label: tr("Position"), value: "\(formatPlayerTime(controller.currentTime)) / \(formatPlayerTime(controller.duration))")
+                InfoRow(label: tr("Speed"), value: formatPlaybackSpeed(controller.playbackSpeed))
             }
         }
         .padding(22)
@@ -535,65 +535,65 @@ struct PlayerInfoSheet: View {
     @ViewBuilder
     private var audioDetailRows: some View {
         if let container = movie.container {
-            InfoRow(label: "Container", value: container.uppercased())
+            InfoRow(label: tr("Container"), value: container.uppercased())
         }
         if let codec = Self.cleanAudioCodec(name: controller.audioCodecName, fallback: controller.audioCodec) {
-            InfoRow(label: "Audio codec", value: codec)
+            InfoRow(label: tr("Audio codec"), value: codec)
         }
         if let bitrate = Self.formatBitrate(controller.audioBitrate) {
-            InfoRow(label: "Bitrate", value: bitrate)
+            InfoRow(label: tr("Bitrate"), value: bitrate)
         }
         if let rate = Self.formatSampleRate(controller.audioSampleRate) {
-            InfoRow(label: "Sample rate", value: rate)
+            InfoRow(label: tr("Sample rate"), value: rate)
         }
         if let channels = Self.formatChannels(layout: controller.audioChannels, count: controller.audioChannelCount) {
-            InfoRow(label: "Channels", value: channels)
+            InfoRow(label: tr("Channels"), value: channels)
         }
         if let format = Self.formatSampleFormat(controller.audioFormat) {
-            InfoRow(label: "Sample format", value: format)
+            InfoRow(label: tr("Sample format"), value: format)
         }
         if let output = Self.formatAudioOutput(controller.audioOutput) {
-            InfoRow(label: "Audio output", value: output)
+            InfoRow(label: tr("Audio output"), value: output)
         }
         if controller.cacheDuration > 0 {
-            InfoRow(label: "RAM cache", value: String(format: "%.1f s ahead", controller.cacheDuration))
+            InfoRow(label: tr("RAM cache"), value: tr("\(String(format: "%.1f", controller.cacheDuration)) s ahead"))
         }
         if !controller.chapters.isEmpty {
-            InfoRow(label: "Chapters", value: "\(controller.chapters.count)")
+            InfoRow(label: tr("Chapters"), value: "\(controller.chapters.count)")
         }
     }
 
     @ViewBuilder
     private var videoDetailRows: some View {
         if !controller.videoResolution.isEmpty {
-            InfoRow(label: "Resolution", value: controller.videoResolution)
+            InfoRow(label: tr("Resolution"), value: controller.videoResolution)
         } else if let badge = movie.resolutionBadge {
-            InfoRow(label: "Resolution", value: badge)
+            InfoRow(label: tr("Resolution"), value: badge)
         }
         if !controller.videoCodec.isEmpty {
-            InfoRow(label: "Video codec", value: controller.videoCodec)
+            InfoRow(label: tr("Video codec"), value: controller.videoCodec)
         }
         InfoRow(
-            label: "Decoding",
+            label: tr("Decoding"),
             value: (controller.hwdecCurrent.isEmpty || controller.hwdecCurrent == "no")
-                ? "Software (CPU)"
-                : "VideoToolbox (Hardware)"
+                ? tr("Software (CPU)")
+                : tr("VideoToolbox (Hardware)")
         )
         if !controller.dynamicRange.isEmpty {
-            InfoRow(label: "Dynamic range", value: controller.dynamicRange)
+            InfoRow(label: tr("Dynamic range"), value: controller.dynamicRange)
         }
         if controller.cacheDuration > 0 {
-            InfoRow(label: "RAM cache", value: String(format: "%.1f s ahead", controller.cacheDuration))
+            InfoRow(label: tr("RAM cache"), value: tr("\(String(format: "%.1f", controller.cacheDuration)) s ahead"))
         }
         if let container = movie.container {
-            InfoRow(label: "Container", value: container.uppercased())
+            InfoRow(label: tr("Container"), value: container.uppercased())
         }
         let codec = Self.cleanAudioCodec(name: controller.audioCodecName, fallback: controller.audioCodec)
         InfoRow(
-            label: "Audio track",
+            label: tr("Audio track"),
             value: codec.map { "\(controller.currentAudioTitle) (\($0))" } ?? controller.currentAudioTitle
         )
-        InfoRow(label: "Subtitles", value: controller.currentSubtitleTitle)
+        InfoRow(label: tr("Subtitles"), value: controller.currentSubtitleTitle)
     }
 
     /// Turns raw mpv codec strings (`"eac3"`, `"FLAC (FREE LOSSLESS AUDIO CODEC)"`) into clean labels.
@@ -641,7 +641,7 @@ struct PlayerInfoSheet: View {
         switch count {
         case 1: return "Mono (1 ch)"
         case 2: return "Stereo (2 ch)"
-        default: return "\(count) channels"
+        default: return tr("\(count) channels")
         }
     }
 
@@ -707,6 +707,13 @@ struct UpNextCard: View {
     let onPlay: () -> Void
     let onDismiss: () -> Void
 
+    private var countdown: String {
+        if episode.itemType == "Episode" {
+            return secondsLeft > 0 ? tr("Next episode in \(secondsLeft) s") : tr("Next episode")
+        }
+        return secondsLeft > 0 ? tr("Up next in \(secondsLeft) s") : tr("Up next")
+    }
+
     var body: some View {
         HStack(spacing: 14) {
             AsyncArtwork(
@@ -719,7 +726,7 @@ struct UpNextCard: View {
             .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.small))
 
             VStack(alignment: .leading, spacing: 6) {
-                Text("\(episode.itemType == "Episode" ? "Next episode" : "Up next")\(secondsLeft > 0 ? " in \(secondsLeft) s" : "")")
+                Text(countdown)
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(Theme.Colors.textSecondary)
                 Text(episode.episodeSubtitle ?? episode.name)

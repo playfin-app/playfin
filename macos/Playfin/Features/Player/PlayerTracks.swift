@@ -61,12 +61,12 @@ enum TrackGrouping {
 
     static func label(for kind: TrackKind, trackType: String) -> String {
         switch kind {
-        case .main: return trackType == "audio" ? "Main" : "Full"
-        case .sdh: return "Deaf and hard of hearing"
-        case .forced: return "Forced"
-        case .commentary: return "Commentary"
-        case .audioDescription: return "Audio description"
-        case .other: return "Other"
+        case .main: return trackType == "audio" ? tr("Main") : tr("Full")
+        case .sdh: return tr("Deaf and hard of hearing")
+        case .forced: return tr("Forced")
+        case .commentary: return tr("Commentary")
+        case .audioDescription: return tr("Audio description")
+        case .other: return tr("Other")
         }
     }
 
@@ -77,7 +77,7 @@ enum TrackGrouping {
         case 2: return "2.0"
         case 6: return "5.1"
         case 8: return "7.1"
-        case .some(let count) where count > 0: return "\(count) channels"
+        case .some(let count) where count > 0: return tr("\(count) channels")
         default: return nil
         }
     }
@@ -95,12 +95,12 @@ enum TrackGrouping {
         return parts.joined(separator: " · ")
     }
 
-    /// Language of the interface (English, decision 0011): track names follow it, not the language of the Mac,
-    /// otherwise an English menu showed "Anglais" on a French Mac.
-    static let interfaceLocale = Locale(identifier: "en_US")
+    /// Language of the interface: track names follow it, not the language of the Mac, otherwise an English menu showed
+    /// "Japonais" on a Mac in a language that the app does not have.
+    static let interfaceLocale = Locale(identifier: InterfaceLanguage.current == "fr" ? "fr_FR" : "en_US")
 
     static func name(forLanguage code: String?, locale: Locale = interfaceLocale) -> String {
-        guard let code else { return "Unknown language" }
+        guard let code else { return tr("Unknown language") }
         return locale.localizedString(forLanguageCode: code)?.capitalized(with: locale) ?? code.uppercased()
     }
 

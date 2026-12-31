@@ -21,7 +21,7 @@ extension AppModel {
     func playList(_ items: [Movie], startingAt index: Int = 0, shuffle: Bool = false) {
         let playable = items.enumerated().filter { $0.element.isDirectlyPlayable }
         guard let first = shuffle ? playable.randomElement() : playable.first(where: { $0.offset >= index }) else {
-            offlineAlertMessage = "Nothing to play in this list."
+            offlineAlertMessage = tr("Nothing to play in this list.")
             return
         }
         let queue = ListOrder.queue(playable.filter { $0.element.isAudio == first.element.isAudio }.map { ($0.offset, $0.element) }, from: first.offset)
@@ -79,7 +79,7 @@ extension AppModel {
 
     /// Applies a change on the server. Returns the message to show if it failed.
     func changeList(_ kind: ListKind, _ change: @MainActor (JellyfinClient) async throws -> Void) async -> String? {
-        guard let client, !isServerUnreachable else { return "Changing a list requires a connection to the Jellyfin server." }
+        guard let client, !isServerUnreachable else { return tr("Changing a list requires a connection to the Jellyfin server.") }
         do {
             try await change(client)
         } catch {
@@ -107,12 +107,18 @@ extension AppModel {
     }
 
     static func listMessage(for error: Error, kind: ListKind) -> String {
-        let name = kind == .playlist ? "playlist" : "collection"
-        return switch error as? JellyfinError {
-        case .Forbidden: "You are not allowed to change this \(name)."
-        case .NotFound: "This \(name) no longer exists."
-        case .Network, .ServerUnreachable: "The server could not be reached."
-        default: "The \(name) could not be changed."
+        let reason = error as? JellyfinError
+        switch reason {
+        case .Network, .ServerUnreachable: return tr("The server could not be reached.")
+        default: break
+        }
+        switch (kind, reason) {
+        case (.playlist, .Forbidden): return tr("You are not allowed to change this playlist.")
+        case (.playlist, .NotFound): return tr("This playlist no longer exists.")
+        case (.playlist, _): return tr("The playlist could not be changed.")
+        case (.collection, .Forbidden): return tr("You are not allowed to change this collection.")
+        case (.collection, .NotFound): return tr("This collection no longer exists.")
+        case (.collection, _): return tr("The collection could not be changed.")
         }
     }
 

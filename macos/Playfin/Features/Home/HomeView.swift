@@ -12,12 +12,11 @@ struct HomeView: View {
         Group {
             if model.heroMovies.isEmpty && !model.isChoosingFeatured {
                 ErrorStateView(
-                    title: model.isServerUnreachable ? "No saved content" : "Nothing to show yet",
+                    title: model.isServerUnreachable ? tr("No saved content") : tr("Nothing to show yet"),
                     message: EmptyStateText.message(
                         isOffline: model.isServerUnreachable,
-                        offline: "The server is unreachable. Downloaded items remain available in "
-                            + "Downloads.",
-                        online: "Add movies or series to your Jellyfin library, then refresh."),
+                        offline: tr("The server is unreachable. Downloaded items remain available in Downloads."),
+                        online: tr("Add movies or series to your Jellyfin library, then refresh.")),
                     systemImage: model.isServerUnreachable ? "wifi.slash" : "film",
                     retry: { Task { await model.retryConnection() } })
             } else {
@@ -63,13 +62,13 @@ struct HomeView: View {
     private var rows: some View {
         VStack(alignment: .leading, spacing: 28) {
             if !model.resume.isEmpty {
-                continueRow("Continue watching", items: model.resume)
+                continueRow(tr("Continue watching"), items: model.resume)
             }
             if model.latestByLibrary.isEmpty {
-                if !model.latest.isEmpty { posterRow("Recently added", items: model.latest, opensSeries: true) }
+                if !model.latest.isEmpty { posterRow(tr("Recently added"), items: model.latest, opensSeries: true) }
             } else {
                 ForEach(model.latestByLibrary, id: \.library.id) { row in
-                    posterRow("Recently added in \(row.library.name)", items: row.items, opensSeries: true,
+                    posterRow(tr("Recently added in \(row.library.name)"), items: row.items, opensSeries: true,
                               isMusicLibrary: row.library.collectionType?.lowercased() == "music")
                 }
             }
@@ -144,10 +143,10 @@ struct Shelf<Content: View>: View {
                     }
                     Spacer()
                     HStack(spacing: 6) {
-                        arrowButton(systemName: "chevron.left", enabled: scroller.canScrollBack, help: "Previous") {
+                        arrowButton(systemName: "chevron.left", enabled: scroller.canScrollBack, help: tr("Previous")) {
                             scroller.scroll(by: -1)
                         }
-                        arrowButton(systemName: "chevron.right", enabled: scroller.canScrollForward, help: "Next") {
+                        arrowButton(systemName: "chevron.right", enabled: scroller.canScrollForward, help: tr("Next")) {
                             scroller.scroll(by: 1)
                         }
                     }
@@ -564,7 +563,7 @@ struct HeroBanner: View {
                         .foregroundStyle(Theme.Colors.textSecondary)
                         .lineLimit(1)
                     HStack(spacing: 12) {
-                        PlayButton(title: movie.resumeSeconds > 0 ? "Resume" : "Play") {
+                        PlayButton(title: movie.resumeSeconds > 0 ? tr("Resume") : tr("Play")) {
                             model.play(movie, fromStart: false)
                         }
                         RouteLink(value: Route.movie(movie.id)) {
@@ -614,9 +613,9 @@ struct HeroBanner: View {
             .overlay {
                 if movies.count > 1 {
                     HStack {
-                        heroArrow("chevron.left", help: "Previous") { step(by: -1) }
+                        heroArrow("chevron.left", help: tr("Previous")) { step(by: -1) }
                         Spacer()
-                        heroArrow("chevron.right", help: "Next") { step(by: 1) }
+                        heroArrow("chevron.right", help: tr("Next")) { step(by: 1) }
                     }
                     .padding(.horizontal, 12)
                     .padding(.leading, margins.leading)
@@ -747,7 +746,7 @@ struct ContinueCard: View {
             WatchedMenuItems(movie: movie)
             AddToListMenuItem(movie: movie)
             Divider()
-            RouteLink("Details", value: Route.movie(movie.id))
+            RouteLink(tr("Details"), value: Route.movie(movie.id))
         }
     }
 }

@@ -5,8 +5,8 @@ import SwiftUI
 struct EpisodeNavigation {
     let hasPrevious: Bool
     let hasNext: Bool
-    var previousHelp: String = "Previous episode (P)"
-    var nextHelp: String = "Next episode (N)"
+    var previousHelp: String = tr("Previous episode (P)")
+    var nextHelp: String = tr("Next episode (N)")
     let onPrevious: () -> Void
     let onNext: () -> Void
 }
@@ -101,8 +101,8 @@ struct PlayerControlsOverlay: View {
             Spacer()
 
             HStack(spacing: 10) {
-                PlayerIconButton(systemImage: "pip.enter", help: "Picture in picture", action: onToggleMiniPlayer)
-                PlayerIconButton(systemImage: "arrow.up.left.and.arrow.down.right", help: "Full screen (F)", action: onToggleFullScreen)
+                PlayerIconButton(systemImage: "pip.enter", help: tr("Picture in picture"), action: onToggleMiniPlayer)
+                PlayerIconButton(systemImage: "arrow.up.left.and.arrow.down.right", help: tr("Full screen (F)"), action: onToggleFullScreen)
             }
         }
         .padding(.horizontal, 24)
@@ -175,7 +175,7 @@ struct PlayerControlsOverlay: View {
                     }
                     transportButton(
                         AppSettings.skipIcon(forward: false, seconds: controller.skipBackSeconds), size: 20,
-                        help: "Skip back \(controller.skipBackSeconds) seconds (←)"
+                        help: tr("Skip back \(controller.skipBackSeconds) seconds (←)")
                     ) { controller.skipBack() }
 
                     Button {
@@ -196,7 +196,7 @@ struct PlayerControlsOverlay: View {
 
                     transportButton(
                         AppSettings.skipIcon(forward: true, seconds: controller.skipForwardSeconds), size: 20,
-                        help: "Skip forward \(controller.skipForwardSeconds) seconds (→)"
+                        help: tr("Skip forward \(controller.skipForwardSeconds) seconds (→)")
                     ) { controller.skipForward() }
                     if let nav = episodeNavigation {
                         transportButton("forward.end.fill", size: 15, help: nav.nextHelp, action: nav.onNext)
@@ -227,14 +227,14 @@ struct PlayerControlsOverlay: View {
             if movie.isAudio {
                 if movie.isAudioBook || !controller.chapters.isEmpty {
                     PlayerDockPopoverButton(
-                        systemImage: "list.bullet", help: "Chapters", kind: .chapters, openPopover: $openPopover
+                        systemImage: "list.bullet", help: tr("Chapters"), kind: .chapters, openPopover: $openPopover
                     ) {
                         ChaptersPopover(controller: controller, close: { openPopover = nil })
                     }
                 }
                 if movie.isMusicTrack || playbackQueue.count > 1 {
                     PlayerDockPopoverButton(
-                        systemImage: "music.note.list", help: "Queue", kind: .queue, openPopover: $openPopover
+                        systemImage: "music.note.list", help: tr("Queue"), kind: .queue, openPopover: $openPopover
                     ) {
                         QueuePopover(
                             items: playbackQueue.isEmpty ? [movie] : playbackQueue,
@@ -248,7 +248,7 @@ struct PlayerControlsOverlay: View {
                 }
             } else {
                 PlayerDockPopoverButton(
-                    systemImage: "waveform", help: "Audio track", kind: .audio, openPopover: $openPopover
+                    systemImage: "waveform", help: tr("Audio track"), kind: .audio, openPopover: $openPopover
                 ) {
                     VStack(spacing: 0) {
                         TrackPopover(kind: .audio, groups: controller.audioGroups, isActive: true,
@@ -258,7 +258,7 @@ struct PlayerControlsOverlay: View {
                 }
                 PlayerDockPopoverButton(
                     systemImage: controller.selectedSubtitleId != nil ? "captions.bubble.fill" : "captions.bubble",
-                    help: "Subtitles", kind: .subtitles, openPopover: $openPopover
+                    help: tr("Subtitles"), kind: .subtitles, openPopover: $openPopover
                 ) {
                     VStack(spacing: 0) {
                         TrackPopover(kind: .subtitles, groups: controller.subtitleGroups,
@@ -289,7 +289,7 @@ struct PlayerControlsOverlay: View {
                     }
                 }
             }
-            PlayerDockPopoverButton(systemImage: "ellipsis", help: "Options", kind: .options, openPopover: $openPopover) {
+            PlayerDockPopoverButton(systemImage: "ellipsis", help: tr("Options"), kind: .options, openPopover: $openPopover) {
                 OptionsPopover(controller: controller, movie: movie, isAudio: movie.isAudio, quality: quality, onSelectQuality: { value in
                     openPopover = nil
                     onSelectQuality(value)
@@ -735,7 +735,7 @@ struct TrackPopover: View {
             .padding(.horizontal, 12)
             .padding(.bottom, 6)
             if let onDisable {
-                row(title: "Off", selected: !isActive, trailingChevron: false) { onDisable() }
+                row(title: tr("Off"), selected: !isActive, trailingChevron: false) { onDisable() }
             }
             if groups.isEmpty {
                 Text(kind == .audio ? "No audio track" : "No subtitles")
@@ -746,7 +746,7 @@ struct TrackPopover: View {
                 ForEach(groups) { group in
                     row(
                         title: group.name,
-                        detail: group.choices.count > 1 ? "\(group.choices.count) tracks" : group.choices.first?.label ?? "",
+                        detail: group.choices.count > 1 ? tr("\(group.choices.count) tracks") : group.choices.first?.label ?? "",
                         selected: group.choices.contains(where: \.isSelected),
                         trailingChevron: true
                     ) { languageId = group.id }
@@ -848,17 +848,17 @@ struct SubtitleSettingsSheet: View {
                 .help("Close (Esc)")
             }
             Divider()
-            section("Size") {
+            section(tr("Size")) {
                 Picker("Size", selection: $settings.values.subtitleSize) {
                     Text("Extra small").tag("xsmall"); Text("Small").tag("small"); Text("Medium").tag("medium"); Text("Large").tag("large")
                 }
             }
-            section("Colour") {
+            section(tr("Colour")) {
                 Picker("Colour", selection: $settings.values.subtitleColor) {
                     Text("White").tag("white"); Text("Yellow").tag("yellow"); Text("Green").tag("green")
                 }
             }
-            section("Background") {
+            section(tr("Background")) {
                 Picker("Background", selection: $settings.values.subtitleBackground) {
                     Text("None").tag("none"); Text("Translucent").tag("translucent"); Text("Black").tag("black")
                 }
@@ -1064,7 +1064,7 @@ struct OptionsPopover: View {
     @Environment(AppModel.self) private var model: AppModel?
 
     private static let aspectOptions: [(label: String, value: String)] = [
-        ("Original", "-1"), ("16:9", "16:9"), ("2.35:1", "2.35:1"), ("Fill", "zoom")
+        (tr("Original"), "-1"), ("16:9", "16:9"), ("2.35:1", "2.35:1"), (tr("Fill"), "zoom")
     ]
 
     var body: some View {
@@ -1115,8 +1115,7 @@ struct OptionsPopover: View {
             }
             if let model, let movie {
                 SleepTimerSection(
-                    timer: model.sleepTimer, itemName: movie.isAudioBook && controller.chapters.count > 1 ? "chapter" : movie.kindName,
-                    hasChapters: movie.isAudioBook && controller.chapters.count > 1
+                    timer: model.sleepTimer, movie: movie, hasChapters: movie.isAudioBook && controller.chapters.count > 1
                 )
             }
             if !isAudio && !controller.chapters.isEmpty {
@@ -1152,12 +1151,12 @@ struct OptionsPopover: View {
             Divider().overlay(Theme.Colors.hairline)
             VStack(alignment: .leading, spacing: 8) {
                 if !isAudio, let movie {
-                    actionRow("Take a picture of the video (S)", systemImage: "camera") {
+                    actionRow(tr("Take a picture of the video (S)"), systemImage: "camera") {
                         controller.capture(title: movie.captureTitle, withSubtitles: true)
                         close()
                     }
                 }
-                actionRow("Stream details", systemImage: "info.circle") {
+                actionRow(tr("Stream details"), systemImage: "info.circle") {
                     controller.showInfoSheet.toggle()
                     close()
                 }
@@ -1209,8 +1208,8 @@ struct SoundOptions: View {
 
 /// Texts of the sound settings, the same in the player and in the settings window.
 enum SoundText {
-    static let boosts: [(label: String, value: String)] = [("As mixed", "off"), ("Clearer", "light"), ("Much clearer", "strong")]
-    static let nightMode = "Loud scenes and bass quieter. Works best with Dolby Digital sound."
+    static let boosts: [(label: String, value: String)] = [(tr("As mixed"), "off"), (tr("Clearer"), "light"), (tr("Much clearer"), "strong")]
+    static let nightMode = tr("Loud scenes and bass quieter. Works best with Dolby Digital sound.")
 }
 
 /// Under the subtitles: other ones to show at the same time, at the top of the picture.
@@ -1302,9 +1301,9 @@ struct MiniPlayerControls: View {
             Color.black.opacity(0.35).allowsHitTesting(false)
             VStack {
                 HStack {
-                    PlayerIconButton(systemImage: "xmark", help: "Close the player", action: onClose)
+                    PlayerIconButton(systemImage: "xmark", help: tr("Close the player"), action: onClose)
                     Spacer()
-                    PlayerIconButton(systemImage: "pip.exit", help: "Back to the big player", action: onExit)
+                    PlayerIconButton(systemImage: "pip.exit", help: tr("Back to the big player"), action: onExit)
                 }
                 Spacer()
                 PlayerScrubber(controller: controller)

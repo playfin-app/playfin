@@ -44,22 +44,22 @@ extension AppModel {
                 return .terminal
             case .ServerMismatch(let msg):
                 logger.error("Unexpected server (mismatch): \(msg, privacy: .private)")
-                offlineAlertMessage = "Warning: the detected server does not match the configured server."
+                offlineAlertMessage = tr("Warning: the detected server does not match the configured server.")
                 return .terminal
             case .ServerError(let msg):
                 logger.error("Server error: \(msg, privacy: .private)")
-                offlineAlertMessage = "Server error: the server encountered an error."
+                offlineAlertMessage = tr("Server error: the server encountered an error.")
                 return .terminal
             case .Decode(let msg):
                 logger.error("Data decoding error: \(msg, privacy: .private)")
-                offlineAlertMessage = "Format error in the data received from the server."
+                offlineAlertMessage = tr("Format error in the data received from the server.")
                 return .terminal
             default:
                 break
             }
         }
         logger.error("Unexpected error: \(error.localizedDescription, privacy: .private)")
-        offlineAlertMessage = "Unexpected error: \(message(for: error))"
+        offlineAlertMessage = tr("Unexpected error: \(message(for: error))")
         return .terminal
     }
 

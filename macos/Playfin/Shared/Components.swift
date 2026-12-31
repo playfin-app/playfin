@@ -144,7 +144,7 @@ struct PlayButton: View {
             }
         }
         .buttonStyle(PressableButtonStyle())
-        .help(model.isServerUnreachable ? "Server unreachable — streaming requires a connection" : title)
+        .help(model.isServerUnreachable ? tr("Server unreachable — streaming requires a connection") : title)
         .accessibilityLabel(title)
     }
 }
@@ -168,8 +168,8 @@ struct PlayOverlayButton: View {
                 .shadow(color: .black.opacity(0.45), radius: 8, y: 3)
         }
         .buttonStyle(PressableButtonStyle())
-        .help(model.isServerUnreachable ? "Server unreachable — streaming requires a connection"
-              : (item.resumeSeconds > 0 ? "Resume playback" : item.playHelp))
+        .help(model.isServerUnreachable ? tr("Server unreachable — streaming requires a connection")
+              : (item.resumeSeconds > 0 ? tr("Resume playback") : item.playHelp))
         .accessibilityLabel(item.resumeSeconds > 0 ? "Resume \(item.name)" : "Play \(item.name)")
     }
 }

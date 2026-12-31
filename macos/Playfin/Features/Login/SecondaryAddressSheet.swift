@@ -22,12 +22,13 @@ struct SecondaryAddressSheet: View {
                 }
             }
 
-            Text(
-                "You are signed in. If your server also has a remote address (HTTPS) " +
-                "or a local address (local IP), you can save it right now.\n\n" +
-                "Playfin will automatically probe your addresses to use the ultra-fast local network " +
-                "at home and remote access when you are away."
-            )
+            Text("""
+                You are signed in. If your server also has a remote address (HTTPS) or a local address (local IP), \
+                you can save it right now.
+
+                Playfin will automatically probe your addresses to use the ultra-fast local network at home and remote \
+                access when you are away.
+                """)
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
 

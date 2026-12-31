@@ -165,11 +165,11 @@ final class PlayerController {
     }
 
     var currentAudioTitle: String {
-        TrackGrouping.activeSummary(audioGroups) ?? "Default track"
+        TrackGrouping.activeSummary(audioGroups) ?? tr("Default track")
     }
 
     var currentSubtitleTitle: String {
-        TrackGrouping.activeSummary(subtitleGroups) ?? "Off"
+        TrackGrouping.activeSummary(subtitleGroups) ?? tr("Off")
     }
 
     func update(
@@ -603,8 +603,8 @@ final class PlayerController {
                 return try? CaptureFile.save(image, name: CaptureFile.name(title: title, seconds: seconds))
             }.value
             show(file == nil
-                ? PlayerNotice(text: "The picture could not be saved.", systemImage: "exclamationmark.triangle")
-                : PlayerNotice(text: "Picture saved in Pictures ▸ Playfin", systemImage: "camera", file: file))
+                ? PlayerNotice(text: tr("The picture could not be saved."), systemImage: "exclamationmark.triangle")
+                : PlayerNotice(text: tr("Picture saved in Pictures ▸ Playfin"), systemImage: "camera", file: file))
         }
     }
 
@@ -626,7 +626,7 @@ final class PlayerController {
             // Once paused: the sound would come back for an instant.
             try? await Task.sleep(for: .milliseconds(300))
             engine?.setVolume(volume)
-            show(PlayerNotice(text: "Paused by the sleep timer", systemImage: "moon.zzz.fill"))
+            show(PlayerNotice(text: tr("Paused by the sleep timer"), systemImage: "moon.zzz.fill"))
         }
     }
 

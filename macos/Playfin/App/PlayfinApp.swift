@@ -159,7 +159,7 @@ struct ContentView: View {
                 do {
                     try model.repairCorruptProfileStorage()
                 } catch {
-                    model.offlineAlertMessage = "Repair failed: \(error.localizedDescription)"
+                    model.offlineAlertMessage = tr("Repair failed: \(error.localizedDescription)")
                 }
             }
             Button("Cancel", role: .cancel) {

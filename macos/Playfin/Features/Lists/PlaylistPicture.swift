@@ -133,7 +133,7 @@ extension AppModel {
     /// show if it failed.
     func setPhoto(_ data: Data, of playlistId: String) async -> String? {
         guard let client, let owner = photoOwner else { return nil }
-        guard let jpeg = await Task.detached(operation: { PlaylistPhoto.prepare(data) }).value else { return "This file is not a readable image." }
+        guard let jpeg = await Task.detached(operation: { PlaylistPhoto.prepare(data) }).value else { return tr("This file is not a readable image.") }
         await loadListRights()
         // Another profile was opened meanwhile: this photo is not for its playlists.
         guard self.client === client else { return nil }
@@ -142,7 +142,7 @@ extension AppModel {
             do {
                 try PlaylistPhotoStore.save(jpeg, for: playlistId, owner: owner)
             } catch {
-                return "The photo could not be saved on this Mac."
+                return tr("The photo could not be saved on this Mac.")
             }
             playlistPhotos[playlistId] = nil
             listsRevision &+= 1
@@ -153,7 +153,7 @@ extension AppModel {
     }
 
     /// Not known: neither kept on this Mac by mistake, nor sent.
-    private static let unknownRights = "The server could not be reached."
+    private static let unknownRights = tr("The server could not be reached.")
 
     /// Back to the covers.
     func removePhoto(of playlistId: String) async -> String? {

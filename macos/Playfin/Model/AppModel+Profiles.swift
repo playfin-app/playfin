@@ -43,7 +43,7 @@ extension AppModel {
     /// Label of the address currently in use ("Home", "Remote"…).
     var activeAddressLabel: String? {
         guard let url = client?.serverUrl() else { return nil }
-        return activeProfile?.addresses.first { Self.normalizeURL($0.url) == Self.normalizeURL(url) }?.label
+        return activeProfile?.addresses.first { Self.normalizeURL($0.url) == Self.normalizeURL(url) }?.shownLabel
     }
 
     func refreshProfiles() {
@@ -109,7 +109,7 @@ extension AppModel {
                     guard let best = try? await selectBestAddress(
                         addresses: first.usableAddresses, expectedServerId: serverId
                     ) else { return (serverId, .unreachable) }
-                    return (serverId, .reachable(addressLabel: best.label))
+                    return (serverId, .reachable(addressLabel: best.shownLabel))
                 }
             }
             for await (serverId, status) in group {
@@ -191,7 +191,7 @@ extension AppModel {
         let clean = Self.normalizeURL(url)
         if Self.normalizeURL(list[index].url) != clean {
             let info = try await validateServer(url: clean)
-            guard info.id == serverId else { throw JellyfinError.ServerMismatch(message: "This address answers with another server.") }
+            guard info.id == serverId else { throw JellyfinError.ServerMismatch(message: tr("This address answers with another server.")) }
         }
         list[index] = ServerAddress(
             url: clean, label: label.isEmpty ? list[index].label : label,

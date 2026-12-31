@@ -43,9 +43,9 @@ final class SubtitleSearch {
 
     static func message(for error: Error) -> String {
         switch error as? JellyfinError {
-        case .Forbidden: "The server does not allow this account to look for subtitles."
-        case .Network, .ServerUnreachable: "The server could not be reached, or the search took too long."
-        default: "The search failed on the server."
+        case .Forbidden: tr("The server does not allow this account to look for subtitles.")
+        case .Network, .ServerUnreachable: tr("The server could not be reached, or the search took too long.")
+        default: tr("The search failed on the server.")
         }
     }
 
@@ -89,9 +89,9 @@ final class SubtitleSearch {
 enum OnlineSubtitleText {
     static func badges(_ subtitle: OnlineSubtitle) -> [String] {
         [
-            subtitle.isExactMatch ? "Made for this file" : nil,
-            subtitle.isMachineTranslated ? "Machine translation" : nil,
-            subtitle.isForced ? "Forced" : nil,
+            subtitle.isExactMatch ? tr("Made for this file") : nil,
+            subtitle.isMachineTranslated ? tr("Machine translation") : nil,
+            subtitle.isForced ? tr("Forced") : nil,
             subtitle.isHearingImpaired ? "SDH" : nil
         ].compactMap { $0 }
     }
@@ -99,7 +99,7 @@ enum OnlineSubtitleText {
     static func details(_ subtitle: OnlineSubtitle) -> String {
         [
             subtitle.provider, subtitle.format?.uppercased(),
-            subtitle.downloads.map { "\($0.formatted()) downloads" }, subtitle.rating.map { "★ \(String(format: "%.1f", $0))" }
+            subtitle.downloads.map { tr("\($0.formatted()) downloads") }, subtitle.rating.map { "★ " + String(format: "%.1f", $0) }
         ].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 }
@@ -155,7 +155,7 @@ struct SubtitleSearchSheet: View {
         case .failed(let message):
             notice(message, systemImage: "exclamationmark.triangle")
         case .found(let list) where list.isEmpty:
-            notice("Nothing found in this language. The server needs a plugin for this, such as Open Subtitles.", systemImage: "captions.bubble")
+            notice(tr("Nothing found in this language. The server needs a plugin for this, such as Open Subtitles."), systemImage: "captions.bubble")
         case .found(let list):
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
@@ -211,7 +211,7 @@ struct SubtitleSearchSheet: View {
             guard let added = await search.add(subtitle, to: playback, model), model.playback?.url == url else { return }
             controller.engine?.show(added)
             controller.showSubtitleSearch = false
-            controller.show(PlayerNotice(text: "Subtitles added", systemImage: "captions.bubble"))
+            controller.show(PlayerNotice(text: tr("Subtitles added"), systemImage: "captions.bubble"))
         }
     }
 }

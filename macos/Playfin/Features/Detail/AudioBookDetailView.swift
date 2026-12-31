@@ -26,7 +26,7 @@ struct AudioBookDetailView: View {
                 }
 
                 if chapters.count > 1 {
-                    AudiobookListSection(title: "Chapters", count: chapters.count) {
+                    AudiobookListSection(title: tr("Chapters"), count: chapters.count) {
                         AudiobookChapterList(book: current, chapters: chapters, maxHeight: nil)
                     }
                 }
@@ -99,7 +99,7 @@ struct AudioBookDetailView: View {
         if let fraction = current.playbackFraction, current.resumeSeconds > 0 {
             VStack(alignment: .leading, spacing: 6) {
                 ProgressBar(fraction: fraction).frame(width: 320)
-                Text("Resume at \(Self.clock(current.resumeSeconds)) · \(Int(fraction * 100))% listened")
+                Text(tr("Resume at \(Self.clock(current.resumeSeconds)) · \(Int(fraction * 100))% listened"))
                     .font(.caption)
                     .foregroundStyle(Theme.Colors.textSecondary)
             }
@@ -108,11 +108,11 @@ struct AudioBookDetailView: View {
 
     private var actions: some View {
         HStack(spacing: 14) {
-            PlayButton(title: current.resumeSeconds > 0 ? "Resume" : "Listen") { play(fromStart: false) }
+            PlayButton(title: current.resumeSeconds > 0 ? tr("Resume") : tr("Listen")) { play(fromStart: false) }
                 .keyboardShortcut(.defaultAction) // Return plays
 
             if current.resumeSeconds > 0 {
-                DetailCircleButton(systemName: "arrow.counterclockwise", caption: "Restart", help: "Listen from the beginning") {
+                DetailCircleButton(systemName: "arrow.counterclockwise", caption: tr("Restart"), help: tr("Listen from the beginning")) {
                     play(fromStart: true)
                 }
             }
@@ -120,8 +120,8 @@ struct AudioBookDetailView: View {
             DetailCircleButton(
                 systemName: current.isWatched ? "checkmark.circle.fill" : "checkmark",
                 tint: current.isWatched ? Theme.Colors.watched : .white,
-                caption: "Listened",
-                help: current.isWatched ? "Mark as not listened" : "Mark as listened",
+                caption: tr("Listened"),
+                help: current.isWatched ? tr("Mark as not listened") : tr("Mark as listened"),
                 action: toggleWatched
             )
 
@@ -186,7 +186,7 @@ struct FolderDetailView: View {
                 } else if let shelf = audiobookShelf {
                     audiobookAuthorBody(shelf)
                 } else {
-                    folderHeader(subtitle: children.count > 1 ? "\(children.count) items" : "1 item")
+                    folderHeader(subtitle: children.count > 1 ? tr("\(children.count) items") : tr("1 item"))
                     genericPosterGrid
                 }
             }
@@ -224,8 +224,8 @@ struct FolderDetailView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(EmptyStateText.message(
                 isOffline: model.isServerUnreachable,
-                offline: "Offline: the content of this folder has not been saved on this Mac.",
-                online: "This folder is empty."))
+                offline: tr("Offline: the content of this folder has not been saved on this Mac."),
+                online: tr("This folder is empty.")))
                 .foregroundStyle(Theme.Colors.textSecondary)
             Button("Try again") { Task { await reloadChildren() } }
         }
@@ -326,7 +326,7 @@ struct FolderDetailView: View {
 
     private func collectionFilterBar(_ shelf: AudiobookShelf) -> some View {
         FlowLayout(spacing: 8) {
-            collectionPill(title: "All (\(shelf.books.count))", isSelected: selectedCollectionId == nil) {
+            collectionPill(title: tr("All (\(shelf.books.count))"), isSelected: selectedCollectionId == nil) {
                 withAnimation(Theme.Motion.standard) { selectedCollectionId = nil }
             }
             ForEach(shelf.collections) { collection in
@@ -338,7 +338,7 @@ struct FolderDetailView: View {
             let standaloneCount = shelf.books.filter { $0.collectionId == nil }.count
             if standaloneCount > 0 {
                 collectionPill(
-                    title: "Standalone (\(standaloneCount))",
+                    title: tr("Standalone (\(standaloneCount))"),
                     isSelected: selectedCollectionId == AudiobookShelf.standaloneFilterId
                 ) {
                     withAnimation(Theme.Motion.standard) { selectedCollectionId = AudiobookShelf.standaloneFilterId }
@@ -455,11 +455,11 @@ private struct MultiPartAudiobookView: View {
                 }
 
                 if let file = singleFile, embeddedChapters.count > 1 {
-                    AudiobookListSection(title: "Chapters", count: embeddedChapters.count) {
+                    AudiobookListSection(title: tr("Chapters"), count: embeddedChapters.count) {
                         AudiobookChapterList(book: file, chapters: embeddedChapters, maxHeight: nil)
                     }
                 } else if currentParts.count > 1 {
-                    AudiobookListSection(title: "Parts", count: currentParts.count) {
+                    AudiobookListSection(title: tr("Parts"), count: currentParts.count) {
                         AudioTrackList(tracks: currentParts, maxHeight: nil, showProgress: true)
                     }
                 }
@@ -504,7 +504,7 @@ private struct MultiPartAudiobookView: View {
             if let fraction = progressFraction, fraction > 0 {
                 VStack(alignment: .leading, spacing: 6) {
                     ProgressBar(fraction: fraction).frame(width: 320)
-                    Text("\(Int((fraction * 100).rounded()))% listened")
+                    Text(tr("\(Int((fraction * 100).rounded()))% listened"))
                         .font(.caption)
                         .foregroundStyle(Theme.Colors.textSecondary)
                 }
@@ -518,10 +518,10 @@ private struct MultiPartAudiobookView: View {
     /// "Audiobook · 2019 · 21 hr 5 min · 3 parts · Science Fiction", as on the one-file page.
     private var metaLine: some View {
         let countLabel = embeddedChapters.count > 1
-            ? "\(embeddedChapters.count) chapters"
-            : (currentParts.count == 1 ? nil : "\(currentParts.count) parts")
+            ? tr("\(embeddedChapters.count) chapters")
+            : (currentParts.count == 1 ? nil : tr("\(currentParts.count) parts"))
         let genres = book.genres.isEmpty ? (firstPart?.genres ?? []) : book.genres
-        let items = ["Audiobook", (book.productionYear ?? firstPart?.productionYear).map(String.init),
+        let items = [tr("Audiobook"), (book.productionYear ?? firstPart?.productionYear).map(String.init),
                      AudioDurationFormatter.totalDuration(of: currentParts), countLabel]
             .compactMap { $0 } + genres.prefix(2)
         return HStack(spacing: 8) {
@@ -536,11 +536,11 @@ private struct MultiPartAudiobookView: View {
 
     private var actions: some View {
         HStack(spacing: 14) {
-            PlayButton(title: hasStarted ? "Resume" : "Listen") { play(fromStart: false) }
+            PlayButton(title: hasStarted ? tr("Resume") : tr("Listen")) { play(fromStart: false) }
                 .keyboardShortcut(.defaultAction) // Return plays
 
             if hasStarted {
-                DetailCircleButton(systemName: "arrow.counterclockwise", caption: "Restart", help: "Listen from the beginning") {
+                DetailCircleButton(systemName: "arrow.counterclockwise", caption: tr("Restart"), help: tr("Listen from the beginning")) {
                     play(fromStart: true)
                 }
             }
@@ -548,8 +548,8 @@ private struct MultiPartAudiobookView: View {
             DetailCircleButton(
                 systemName: isListened ? "checkmark.circle.fill" : "checkmark",
                 tint: isListened ? Theme.Colors.watched : .white,
-                caption: "Listened",
-                help: isListened ? "Mark as not listened" : "Mark as listened",
+                caption: tr("Listened"),
+                help: isListened ? tr("Mark as not listened") : tr("Mark as listened"),
                 action: toggleListened
             )
 
@@ -596,8 +596,8 @@ private struct PartsDownloadButton: View {
         DetailCircleButton(
             systemName: isComplete ? "checkmark.circle.fill" : "arrow.down.circle",
             tint: isComplete ? Theme.Colors.reachable : .white,
-            caption: isComplete ? "Downloaded" : (isInProgress ? "\(Int(fraction * 100)) %" : "Download"),
-            help: isComplete ? "Downloaded — click to delete" : "Download to listen offline",
+            caption: isComplete ? tr("Downloaded") : (isInProgress ? "\(Int(fraction * 100)) %" : tr("Download")),
+            help: isComplete ? tr("Downloaded — click to delete") : tr("Download to listen offline"),
             action: activate
         )
         .overlay(alignment: .top) {
@@ -852,9 +852,9 @@ private struct AudiobookInlineCard: View {
             }
 
             let structureLabel: String? = if currentParts.count > 1 {
-                "\(currentParts.count) parts"
+                tr("\(currentParts.count) parts")
             } else if chapters.count > 1 {
-                "\(chapters.count) chapters"
+                tr("\(chapters.count) chapters")
             } else {
                 (singlePlayableFile ?? currentBook).container?.uppercased()
             }
@@ -889,7 +889,7 @@ private struct AudiobookInlineCard: View {
             }
 
             HStack(spacing: 10) {
-                PlayButton(title: hasStarted ? "Resume" : "Listen", action: playBook)
+                PlayButton(title: hasStarted ? tr("Resume") : tr("Listen"), action: playBook)
 
                 if hasStarted {
                     Button {
@@ -910,9 +910,9 @@ private struct AudiobookInlineCard: View {
                 }
 
                 if currentParts.count > 1 {
-                    expandToggleButton(label: "Parts (\(currentParts.count))")
+                    expandToggleButton(label: tr("Parts (\(currentParts.count))"))
                 } else if chapters.count > 1 {
-                    expandToggleButton(label: "Chapters (\(chapters.count))")
+                    expandToggleButton(label: tr("Chapters (\(chapters.count))"))
                 }
                 // Every book has its page, whether it is one file or several parts.
                 detailsPillButton
@@ -1124,13 +1124,13 @@ struct AudiobookShelf: Equatable {
     var summaryLine: String {
         var parts: [String] = []
         if !collections.isEmpty {
-            parts.append(collections.count == 1 ? "1 collection" : "\(collections.count) collections")
+            parts.append(collections.count == 1 ? tr("1 collection") : tr("\(collections.count) collections"))
         }
         if !books.isEmpty {
-            parts.append(books.count == 1 ? "1 audiobook" : "\(books.count) audiobooks")
+            parts.append(books.count == 1 ? tr("1 audiobook") : tr("\(books.count) audiobooks"))
         }
         if !ebooks.isEmpty {
-            parts.append(ebooks.count == 1 ? "1 book" : "\(ebooks.count) books")
+            parts.append(ebooks.count == 1 ? tr("1 book") : tr("\(ebooks.count) books"))
         }
         return parts.joined(separator: " · ")
     }

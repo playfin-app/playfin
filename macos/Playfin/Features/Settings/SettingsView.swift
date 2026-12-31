@@ -31,6 +31,9 @@ struct SettingsView: View {
 
 struct GeneralSettingsTab: View {
     @Environment(AppModel.self) private var model
+    @State private var language = InterfaceLanguage.chosen()
+    private static let languageAtLaunch = InterfaceLanguage.chosen()
+    private var openedWith: InterfaceLanguage { Self.languageAtLaunch }
 
     var body: some View {
         Form {
@@ -47,6 +50,16 @@ struct GeneralSettingsTab: View {
                 Text("Switches browsing, libraries, details, and settings immediately. The video and audio player stays dark for viewing comfort.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+            }
+            Section {
+                Picker("Language", selection: $language) {
+                    ForEach(InterfaceLanguage.allCases) { Text($0.label).tag($0) }
+                }
+                .onChange(of: language) { _, value in value.save() }
+            } footer: {
+                if language != openedWith {
+                    Text("Quit Playfin and open it again to change its language.").font(.caption).foregroundStyle(Theme.Colors.warning)
+                }
             }
         }
         .formStyle(.grouped)
@@ -121,11 +134,9 @@ struct GeneralSettingsTab: View {
 
 /// Languages offered for the sound and the subtitles.
 enum LanguageChoices {
-    static let all: [(code: String, name: String)] = [
-        ("", "System language"), ("fr", "French"), ("en", "English"), ("es", "Spanish"), ("de", "German"),
-        ("it", "Italian"), ("pt", "Portuguese"), ("ja", "Japanese"), ("ko", "Korean"), ("zh", "Chinese"),
-        ("ar", "Arabic"), ("ru", "Russian"), ("tr", "Turkish")
-    ]
+    private static let codes = ["fr", "en", "es", "de", "it", "pt", "ja", "ko", "zh", "ar", "ru", "tr"]
+    static let all: [(code: String, name: String)] =
+        [("", tr("System language"))] + codes.map { ($0, TrackGrouping.name(forLanguage: $0)) }
 
     /// The languages of this list, after those the user prefers (which may not be in it).
     static func named(including preferred: [String]) -> [(code: String, name: String)] {
@@ -169,12 +180,13 @@ struct PlaybackSettingsTab: View {
                 Picker("HDR", selection: $settings.values.hdrMode) {
                     Text("Automatic").tag("auto"); Text("Always convert to SDR").tag("off")
                 }
-                Text("Automatic: HDR10 and HLG videos are shown in real HDR on a display that supports it "
-                     + "(MacBook Pro, Pro Display XDR, HDR monitors), and converted to SDR elsewhere.")
+                Text("""
+                    Automatic: HDR10 and HLG videos are shown in real HDR on a display that supports it \
+                    (MacBook Pro, Pro Display XDR, HDR monitors), and converted to SDR elsewhere.
+                    """)
                     .font(.caption).foregroundStyle(.secondary)
                 Toggle("Smooth motion", isOn: $settings.values.smoothMotion)
-                Text("Times the frames on the display: fewer small jerks in 24 fps films on a 60 Hz screen. "
-                     + "Uses a little more energy.")
+                Text("Times the frames on the display: fewer small jerks in 24 fps films on a 60 Hz screen. Uses a little more energy.")
                     .font(.caption).foregroundStyle(.secondary)
                 Text("Applies at the next playback.").font(.caption).foregroundStyle(.secondary)
             }
@@ -186,13 +198,14 @@ struct PlaybackSettingsTab: View {
                     ForEach(SoundText.boosts, id: \.value) { Text($0.label).tag($0.value) }
                 }
                 Toggle("Night mode", isOn: $settings.values.nightMode)
-                Text(SoundText.nightMode + " Both can also be changed in the player, in the audio menu.")
+                Text("\(SoundText.nightMode) Both can also be changed in the player, in the audio menu.")
                     .font(.caption).foregroundStyle(.secondary)
                 Toggle("Send Dolby and DTS to the amplifier (passthrough)", isOn: $settings.values.audioPassthrough)
-                Text("For a receiver connected by HDMI or optical cable: it decodes Dolby Digital, Dolby Digital+ "
-                     + "and DTS itself. Dolby Atmos is played as its 7.1 base: macOS cannot pass TrueHD / Atmos "
-                     + "through. Clearer voices and night mode need the sound to be decoded by the Mac: they replace it. "
-                     + "Applies at the next playback.")
+                Text("""
+                    For a receiver connected by HDMI or optical cable: it decodes Dolby Digital, Dolby Digital+ and DTS itself. \
+                    Dolby Atmos is played as its 7.1 base: macOS cannot pass TrueHD / Atmos through. Clearer voices and night \
+                    mode need the sound to be decoded by the Mac: they replace it. Applies at the next playback.
+                    """)
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Subtitle style") {
@@ -219,7 +232,7 @@ struct PlayerCacheSettingsTab: View {
     @State private var showsAdvanced = false
 
     private let presets: [(id: String, name: String)] = [
-        ("low", "Low"), ("normal", "Normal"), ("high", "High"), ("custom", "Custom")
+        ("low", tr("Low")), ("normal", tr("Normal")), ("high", tr("High")), ("custom", tr("Custom"))
     ]
 
     var body: some View {
@@ -237,23 +250,22 @@ struct PlayerCacheSettingsTab: View {
             } header: {
                 Text("Playback cache")
             } footer: {
-                Text("More cache = fewer interruptions on a slow connection, but more memory used. "
-                     + "Applies at the next playback.")
+                Text("More cache = fewer interruptions on a slow connection, but more memory used. Applies at the next playback.")
                     .font(.caption).foregroundStyle(.secondary)
             }
 
             if settings.values.cachePreset == "custom" {
                 Section("Custom setting") {
                     CacheSlider(
-                        title: "Memory ahead", value: $settings.values.customCacheMaxMib,
+                        title: tr("Memory ahead"), value: $settings.values.customCacheMaxMib,
                         range: 16...4096, step: 16, unit: "MiB"
                     )
                     CacheSlider(
-                        title: "Memory behind (quick rewind)", value: $settings.values.customCacheBackMib,
+                        title: tr("Memory behind (quick rewind)"), value: $settings.values.customCacheBackMib,
                         range: 8...2048, step: 8, unit: "MiB"
                     )
                     CacheSlider(
-                        title: "Time kept ahead", value: $settings.values.customCacheSecs,
+                        title: tr("Time kept ahead"), value: $settings.values.customCacheSecs,
                         range: 10...3600, step: 10, unit: "s"
                     )
                     DisclosureGroup("Advanced mpv options", isExpanded: $showsAdvanced) {
@@ -313,7 +325,7 @@ private struct CacheSlider: View {
     private var formatted: String {
         if unit == "s", value >= 60 {
             let minutes = value / 60, seconds = value % 60
-            return seconds == 0 ? "\(minutes) min" : "\(minutes) min \(seconds) s"
+            return seconds == 0 ? "\(minutes) min" : tr("\(minutes) min \(seconds) s")
         }
         if unit == "MiB", value >= 1024 {
             return String(format: "%.1f GiB", Double(value) / 1024)
@@ -413,7 +425,7 @@ struct DownloadsSettingsTab: View {
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.canCreateDirectories = true
-        panel.prompt = "Choose"
+        panel.prompt = tr("Choose")
         if panel.runModal() == .OK, let url = panel.url {
             model.settings.values.downloadFolder = url.path
         }
@@ -440,7 +452,7 @@ struct StorageSettingsTab: View {
                 Button("Clear the image cache") {
                     ImageCache.shared.clearDiskCache()
                     refresh()
-                    confirmation = "Image cache cleared."
+                    confirmation = tr("Image cache cleared.")
                 }
             }
             Section("Downloads") {
@@ -457,7 +469,7 @@ struct StorageSettingsTab: View {
                     .font(.caption).foregroundStyle(.secondary)
                 Button("Clear the metadata cache") {
                     model.clearMetadataCache()
-                    confirmation = "Metadata cache cleared. It will be rebuilt at the next connection to the server."
+                    confirmation = tr("Metadata cache cleared. It will be rebuilt at the next connection to the server.")
                 }
                 .disabled(model.client == nil)
             }
@@ -491,8 +503,7 @@ struct AdvancedSettingsTab: View {
                     Text("Errors").tag("error"); Text("Warnings").tag("warning")
                     Text("Information").tag("info"); Text("Debug").tag("debug")
                 }
-                Text("Applies to the player at the next playback. The \"Debug\" level writes more detail: "
-                    + "only enable it for a diagnosis.")
+                Text("Applies to the player at the next playback. The “Debug” level writes more detail: only enable it for a diagnosis.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Diagnostics") {
@@ -511,9 +522,9 @@ struct AdvancedSettingsTab: View {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
             try model.diagnosticsReport().write(to: url, atomically: true, encoding: .utf8)
-            exportMessage = "Diagnostics saved."
+            exportMessage = tr("Diagnostics saved.")
         } catch {
-            exportMessage = "Could not save: \(error.localizedDescription)"
+            exportMessage = tr("Could not save: \(error.localizedDescription)")
         }
     }
 }

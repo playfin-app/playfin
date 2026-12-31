@@ -8,7 +8,7 @@ enum StreamingQuality: String, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
-        case .original: "Original"
+        case .original: tr("Original")
         case .high: "1080p"
         case .medium: "720p"
         case .low: "480p"
@@ -35,9 +35,9 @@ enum StreamingQuality: String, CaseIterable, Identifiable {
 
     /// Line under the choice in the player.
     var explanation: String {
-        guard let maxBitrate else { return "The file as it is, without a limit." }
+        guard let maxBitrate else { return tr("The file as it is, without a limit.") }
         let megabits = String(format: "%g", Double(maxBitrate) / 1_000_000)
-        return "Up to \(megabits) Mbps: converted by the server if the file is heavier. For this video only."
+        return tr("Up to \(megabits) Mbps: converted by the server if the file is heavier. For this video only.")
     }
 }
 
@@ -57,9 +57,9 @@ struct Conversion: Equatable {
     /// "Stream details" line.
     static func modeText(_ conversion: Conversion?) -> String {
         switch conversion?.method {
-        case .none, .directPlay: "Direct play (raw stream, no conversion)"
-        case .directStream: "Repackaged by the server (same picture)"
-        case .transcode: "Converted by the server"
+        case .none, .directPlay: tr("Direct play (raw stream, no conversion)")
+        case .directStream: tr("Repackaged by the server (same picture)")
+        case .transcode: tr("Converted by the server")
         }
     }
 }
@@ -90,7 +90,7 @@ enum ConversionTracks {
         chapters.enumerated().map { index, chapter in
             let name = chapter.name?.trimmingCharacters(in: .whitespaces) ?? ""
             return ChapterItem(
-                index: index, title: name.isEmpty ? "Chapter \(index + 1)" : name, timeSeconds: Double(chapter.startPositionTicks) / ticksPerSecond
+                index: index, title: name.isEmpty ? tr("Chapter \(index + 1)") : name, timeSeconds: Double(chapter.startPositionTicks) / ticksPerSecond
             )
         }
     }
@@ -219,9 +219,9 @@ extension AppModel {
 
     static func conversionMessage(for error: Error) -> String {
         switch error as? JellyfinError {
-        case .Forbidden: "The server does not allow this account to convert videos."
-        case .Network, .ServerUnreachable: "The server could not be reached."
-        default: "This video could not be played, and the server has no other version of it to offer."
+        case .Forbidden: tr("The server does not allow this account to convert videos.")
+        case .Network, .ServerUnreachable: tr("The server could not be reached.")
+        default: tr("This video could not be played, and the server has no other version of it to offer.")
         }
     }
 

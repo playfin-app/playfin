@@ -12,6 +12,7 @@ struct LoginView: View {
         case credentials = "Password"
         case quickConnect = "Quick Connect"
         var id: String { rawValue }
+        var label: String { self == .credentials ? tr("Password") : tr("Quick Connect") }
     }
 
     // Step 1: Choosing the server
@@ -214,7 +215,7 @@ struct LoginView: View {
             // Method picker: Password or Quick Connect
             Picker("Sign-in method", selection: $authMode) {
                 ForEach(AuthMode.allCases) { mode in
-                    Text(mode.rawValue).tag(mode)
+                    Text(mode.label).tag(mode)
                 }
             }
             .pickerStyle(.segmented)
@@ -356,7 +357,7 @@ struct LoginView: View {
                 validatedServer = info
                 AppModel.rememberServer(clean)
             } catch {
-                serverValidationError = "Server unreachable or not supported: \(model.message(for: error))"
+                serverValidationError = tr("Server unreachable or not supported: \(model.message(for: error))")
             }
         }
     }
@@ -383,7 +384,7 @@ struct LoginView: View {
             self.quickConnectClient = client
             self.quickConnectState = state
         } catch {
-            model.loginError = "Quick Connect is unavailable on this server: \(model.message(for: error))"
+            model.loginError = tr("Quick Connect is unavailable on this server: \(model.message(for: error))")
         }
     }
 

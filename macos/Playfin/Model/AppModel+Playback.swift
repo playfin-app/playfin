@@ -51,7 +51,7 @@ extension AppModel {
             return
         }
         if isServerUnreachable {
-            offlineAlertMessage = "This media is not downloaded. Streaming requires a connection to the Jellyfin server."
+            offlineAlertMessage = tr("This media is not downloaded. Streaming requires a connection to the Jellyfin server.")
             return
         }
         if item.isDirectlyPlayable {
@@ -70,7 +70,7 @@ extension AppModel {
                 guard request == playRequest else { return }
                 isResolvingPlayback = false
                 guard let items = entries?.map(\.item) else {
-                    offlineAlertMessage = "The content of \"\(item.name)\" could not be read."
+                    offlineAlertMessage = tr("The content of \"\(item.name)\" could not be read.")
                     return
                 }
                 // In its order, and one after the other: from the item in progress, otherwise the first unwatched.
@@ -85,7 +85,7 @@ extension AppModel {
                 videoQueue = []
                 startPlayback(target, fromStart: fromStart, startSeconds: startSeconds, tracks: tracks)
             } else {
-                offlineAlertMessage = "Nothing to play in \"\(item.name)\"."
+                offlineAlertMessage = tr("Nothing to play in \"\(item.name)\".")
             }
         }
     }

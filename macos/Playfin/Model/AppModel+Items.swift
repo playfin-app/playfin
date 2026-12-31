@@ -170,7 +170,7 @@ extension AppModel {
 
     /// Search across all libraries via the server; offline, in the movies already saved.
     func search(_ term: String) async -> SearchOutcome {
-        guard let client else { return .failed("No server connected.") }
+        guard let client else { return .failed(tr("No server connected.")) }
         if isServerUnreachable { return .localOnly(await localSearch(term, client: client)) }
         do {
             let found = try await client.search(term: term, limit: 60)
@@ -397,7 +397,7 @@ struct AudiobookChapter: Identifiable, Equatable, Hashable {
         guard !items.isEmpty else { return [] }
         return items.enumerated().map { idx, chapter in
             let trimmed = chapter.title.trimmingCharacters(in: .whitespacesAndNewlines)
-            let title = trimmed.isEmpty ? "Chapter \(idx + 1)" : trimmed
+            let title = trimmed.isEmpty ? tr("Chapter \(idx + 1)") : trimmed
             let start = max(0, chapter.timeSeconds)
             let end: Double? = (idx + 1 < items.count) ? max(0, items[idx + 1].timeSeconds) : totalDurationSeconds
             let duration = end.flatMap { $0 > start ? $0 - start : nil }

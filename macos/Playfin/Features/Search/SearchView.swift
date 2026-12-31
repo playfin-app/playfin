@@ -11,10 +11,10 @@ struct SearchSection: Identifiable {
 enum SearchGrouping {
     static func sections(from items: [Movie]) -> [SearchSection] {
         let groups: [(title: String, types: [String])] = [
-            ("Movies", ["Movie"]), ("Series", ["Series"]), ("Episodes", ["Episode"]),
-            ("Audiobooks", ["AudioBook"]), ("Books", ["Book"]),
-            ("Music", ["Audio", "MusicAlbum", "MusicArtist"]), ("Collections", ["BoxSet"]),
-            ("Playlists", ["Playlist"])
+            (tr("Movies"), ["Movie"]), (tr("Series"), ["Series"]), (tr("Episodes"), ["Episode"]),
+            (tr("Audiobooks"), ["AudioBook"]), (tr("Books"), ["Book"]),
+            (tr("Music"), ["Audio", "MusicAlbum", "MusicArtist"]), (tr("Collections"), ["BoxSet"]),
+            (tr("Playlists"), ["Playlist"])
         ]
         var used = Set<String>()
         var result: [SearchSection] = []
@@ -26,7 +26,7 @@ enum SearchGrouping {
             if !matching.isEmpty { result.append(SearchSection(title: group.title, items: matching)) }
         }
         let others = items.filter { !used.contains($0.id) }
-        if !others.isEmpty { result.append(SearchSection(title: "Other", items: others)) }
+        if !others.isEmpty { result.append(SearchSection(title: tr("Other"), items: others)) }
         return result
     }
 }
@@ -144,7 +144,7 @@ struct SearchView: View {
                     ForEach(model.latestByLibrary, id: \.library.id) { row in
                         let ratio = Movie.commonCardAspectRatio(of: row.items)
                         let isMusic = row.library.collectionType?.lowercased() == "music"
-                        Shelf(title: "Recently added in \(row.library.name)", cardWidth: Theme.Layout.posterWidth) {
+                        Shelf(title: tr("Recently added in \(row.library.name)"), cardWidth: Theme.Layout.posterWidth) {
                             ForEach(row.items, id: \.id) { movie in
                                 RouteLink(value: Route.browse(movie, inMusicLibrary: isMusic)) {
                                     ShelfCard(base: Theme.Layout.posterWidth) {
@@ -158,7 +158,7 @@ struct SearchView: View {
                 } else if !model.latest.isEmpty {
                     let recentItems = Array(model.latest.prefix(12))
                     let ratio = Movie.commonCardAspectRatio(of: recentItems)
-                    Shelf(title: "Recently added", cardWidth: Theme.Layout.posterWidth) {
+                    Shelf(title: tr("Recently added"), cardWidth: Theme.Layout.posterWidth) {
                         ForEach(recentItems, id: \.id) { movie in
                             RouteLink(value: Route.movie(movie.seriesPageId)) {
                                 ShelfCard(base: Theme.Layout.posterWidth) {
@@ -185,7 +185,7 @@ struct SearchView: View {
                 ForEach(sections) { section in
                     VStack(alignment: .leading, spacing: 14) {
                         Text("\(section.title) (\(section.items.count))").font(.title2.bold())
-                        if section.title == "Episodes" {
+                        if section.title == tr("Episodes") {
                             ForEach(section.items, id: \.id) { episode in
                                 RouteLink(value: Route.movie(episode.id)) {
                                     OverviewResultRow(movie: episode, highlight: trimmedQuery)

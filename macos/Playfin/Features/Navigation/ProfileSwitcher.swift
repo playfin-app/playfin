@@ -47,9 +47,9 @@ struct StatusDot: View {
 
     private var helpText: String {
         switch status {
-        case .reachable(let label): return "Reachable (\(label))"
-        case .unreachable: return "Unreachable"
-        default: return "Checking…"
+        case .reachable(let label): return tr("Reachable (\(label))")
+        case .unreachable: return tr("Unreachable")
+        default: return tr("Checking…")
         }
     }
 }

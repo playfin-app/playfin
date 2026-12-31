@@ -64,7 +64,7 @@ struct CastCrewSection: View {
 
     var body: some View {
         if !movie.starringActors.isEmpty {
-            Shelf(title: "Cast & Crew", titleColor: Theme.Colors.textPrimary, isLazy: true) {
+            Shelf(title: tr("Cast & Crew"), titleColor: Theme.Colors.textPrimary, isLazy: true) {
                 ForEach(movie.starringActors, id: \.castId) { person in
                     CastAvatar(person: person)
                 }
@@ -315,7 +315,7 @@ struct DetailInfoLine: View {
                 }
                 // Picture and sound of the file, as on the box: "Dolby Vision", "Dolby Atmos · 7.1".
                 if let quality = MediaInfoText.quality(info) {
-                    FormatBadge(text: quality, help: info.videoBitDepth.map { "\($0)-bit colour" })
+                    FormatBadge(text: quality, help: info.videoBitDepth.map { tr("\($0)-bit colour") })
                 }
                 if let audio = MediaInfoText.mainAudio(info) {
                     FormatBadge(text: audio)
@@ -425,7 +425,7 @@ struct DetailTrackButtons: View {
         HStack(spacing: 14) {
             DetailCircleButton(
                 systemName: "waveform", tint: selection.audioId != nil ? Theme.Colors.accent : Theme.Colors.textPrimary,
-                caption: "Audio", help: "Audio track"
+                caption: tr("Audio"), help: tr("Audio track")
             ) { toggle(.audio) }
             .disabled(audioTracks.isEmpty)
             .popover(isPresented: isOpen(.audio), arrowEdge: .bottom) {
@@ -442,7 +442,7 @@ struct DetailTrackButtons: View {
             DetailCircleButton(
                 systemName: selection.subtitleId != nil ? "captions.bubble.fill" : "captions.bubble",
                 tint: selection.subtitleId != nil || selection.subtitlesOff ? Theme.Colors.accent : Theme.Colors.textPrimary,
-                caption: "Subtitles", help: "Subtitles"
+                caption: tr("Subtitles"), help: tr("Subtitles")
             ) { toggle(.subtitles) }
             .disabled(subtitleTracks.isEmpty)
             .popover(isPresented: isOpen(.subtitles), arrowEdge: .bottom) {
@@ -510,9 +510,9 @@ struct DetailAboutSection: View {
 
     var body: some View {
         let columns = [
-            AboutColumn(title: "Information", rows: informationRows),
-            AboutColumn(title: "File", rows: fileRows),
-            AboutColumn(title: "Languages", rows: languageRows)
+            AboutColumn(title: tr("Information"), rows: informationRows),
+            AboutColumn(title: tr("File"), rows: fileRows),
+            AboutColumn(title: tr("Languages"), rows: languageRows)
         ].filter { !$0.rows.isEmpty }
 
         Group {
@@ -582,32 +582,32 @@ struct DetailAboutSection: View {
 
     private var informationRows: [AboutRow] {
         var rows: [AboutRow] = []
-        if !item.formattedReleaseDate.isEmpty { rows.append(AboutRow(label: "Released", value: item.formattedReleaseDate)) }
-        if let duration = item.formattedDuration { rows.append(AboutRow(label: "Duration", value: duration)) }
-        if let rating = item.officialRating, !rating.isEmpty { rows.append(AboutRow(label: "Rating", value: rating)) }
-        if !item.genres.isEmpty { rows.append(AboutRow(label: "Genres", value: item.genres.joined(separator: ", "))) }
+        if !item.formattedReleaseDate.isEmpty { rows.append(AboutRow(label: tr("Released"), value: item.formattedReleaseDate)) }
+        if let duration = item.formattedDuration { rows.append(AboutRow(label: tr("Duration"), value: duration)) }
+        if let rating = item.officialRating, !rating.isEmpty { rows.append(AboutRow(label: tr("Rating"), value: rating)) }
+        if !item.genres.isEmpty { rows.append(AboutRow(label: tr("Genres"), value: item.genres.joined(separator: ", "))) }
         return rows
     }
 
     private var fileRows: [AboutRow] {
         guard let info else { return [] }
         var rows: [AboutRow] = []
-        if let container = info.container, !container.isEmpty { rows.append(AboutRow(label: "Container", value: container.uppercased())) }
+        if let container = info.container, !container.isEmpty { rows.append(AboutRow(label: tr("Container"), value: container.uppercased())) }
         let video = [
             info.videoCodec?.uppercased(),
             formatResolutionTier(width: info.width.map { Int($0) }, height: info.height.map { Int($0) }),
             MediaInfoText.quality(info)
         ].compactMap { $0 }.filter { !$0.isEmpty }
-        if !video.isEmpty { rows.append(AboutRow(label: "Video", value: video.joined(separator: " · "))) }
-        if let sound = MediaInfoText.audioFormats(info) { rows.append(AboutRow(label: "Sound", value: sound)) }
+        if !video.isEmpty { rows.append(AboutRow(label: tr("Video"), value: video.joined(separator: " · "))) }
+        if let sound = MediaInfoText.audioFormats(info) { rows.append(AboutRow(label: tr("Sound"), value: sound)) }
         return rows
     }
 
     private var languageRows: [AboutRow] {
         guard let info else { return [] }
         var rows: [AboutRow] = []
-        if let audio = MediaInfoText.languages(info.audio) { rows.append(AboutRow(label: "Audio", value: audio)) }
-        if let subtitles = MediaInfoText.languages(info.subtitles) { rows.append(AboutRow(label: "Subtitles", value: subtitles)) }
+        if let audio = MediaInfoText.languages(info.audio) { rows.append(AboutRow(label: tr("Audio"), value: audio)) }
+        if let subtitles = MediaInfoText.languages(info.subtitles) { rows.append(AboutRow(label: tr("Subtitles"), value: subtitles)) }
         return rows
     }
 }

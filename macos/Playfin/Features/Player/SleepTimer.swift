@@ -78,8 +78,8 @@ final class SleepTimer {
     func remaining(at date: Date = Date()) -> String? {
         switch choice {
         case .off: nil
-        case .endOfItem, .endOfChapter: "End"
-        case .minutes: endsAt.map { "\(max(1, Int(($0.timeIntervalSince(date) / 60).rounded(.up)))) min" }
+        case .endOfItem, .endOfChapter: tr("End")
+        case .minutes: endsAt.map { tr("\(max(1, Int(($0.timeIntervalSince(date) / 60).rounded(.up)))) min") }
         }
     }
 }
@@ -115,8 +115,7 @@ struct SleepTimerSync: View {
 /// "Sleep timer" part of the options.
 struct SleepTimerSection: View {
     let timer: SleepTimer
-    /// "episode", "film", "chapter"…: what "End" means.
-    let itemName: String
+    let movie: Movie
     let hasChapters: Bool
 
     var body: some View {
@@ -135,14 +134,22 @@ struct SleepTimerSection: View {
     }
 
     private var options: [(label: String, value: SleepTimer.Choice)] {
-        [("Off", .off)] + SleepTimer.durations.map { ("\($0) min", .minutes($0)) } + [("End", hasChapters ? .endOfChapter : .endOfItem)]
+        [(tr("Off"), .off)] + SleepTimer.durations.map { ("\($0) min", .minutes($0)) } + [(tr("End"), hasChapters ? .endOfChapter : .endOfItem)]
+    }
+
+    /// What "End" means here.
+    private var endExplanation: String {
+        if hasChapters { return tr("Pauses at the end of this chapter.") }
+        if movie.itemType == "Episode" { return tr("Pauses at the end of this episode.") }
+        if movie.isMusicTrack { return tr("Pauses at the end of this song.") }
+        return movie.isAudio ? tr("Pauses at the end of this part.") : tr("Pauses at the end of this video.")
     }
 
     private var explanation: String? {
         switch timer.choice {
         case .off: nil
-        case .endOfItem, .endOfChapter: "Pauses at the end of this \(itemName)."
-        case .minutes: timer.endsAt.map { "Pauses at \($0.formatted(date: .omitted, time: .shortened)), the sound going down slowly." }
+        case .endOfItem, .endOfChapter: endExplanation
+        case .minutes: timer.endsAt.map { tr("Pauses at \($0.formatted(date: .omitted, time: .shortened)), the sound going down slowly.") }
         }
     }
 }

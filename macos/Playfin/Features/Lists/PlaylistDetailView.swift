@@ -98,21 +98,21 @@ struct PlaylistDetailView: View {
             Spacer(minLength: 16)
             HStack(spacing: 12) {
                 if !rows.isEmpty {
-                    PlayButton(title: "Play") { model.playList(items) }
-                    DetailCircleButton(systemName: "shuffle", caption: "Shuffle", help: "Play in a random order") {
+                    PlayButton(title: tr("Play")) { model.playList(items) }
+                    DetailCircleButton(systemName: "shuffle", caption: tr("Shuffle"), help: tr("Play in a random order")) {
                         model.playList(items, shuffle: true)
                     }
                 }
                 if isEditable {
-                    DetailCircleButton(systemName: "photo", caption: "Picture", help: "Choose the picture of the playlist") {
+                    DetailCircleButton(systemName: "photo", caption: tr("Picture"), help: tr("Choose the picture of the playlist")) {
                         isChoosingPicture = true
                     }
                     .disabled(isSavingPhoto)
-                    DetailCircleButton(systemName: "pencil", caption: "Rename", help: "Rename the playlist") {
+                    DetailCircleButton(systemName: "pencil", caption: tr("Rename"), help: tr("Rename the playlist")) {
                         typedName = name
                         isRenaming = true
                     }
-                    DetailCircleButton(systemName: "trash", caption: "Delete", help: "Delete the playlist") { isConfirmingDeletion = true }
+                    DetailCircleButton(systemName: "trash", caption: tr("Delete"), help: tr("Delete the playlist")) { isConfirmingDeletion = true }
                 }
             }
             .fixedSize()
@@ -172,7 +172,7 @@ struct PlaylistDetailView: View {
             Button("Remove from the playlist", systemImage: "minus.circle") { list.remove(row, model) }
         }
         Divider()
-        RouteLink("Details", value: Route.movie(row.entry.item.id))
+        RouteLink(tr("Details"), value: Route.movie(row.entry.item.id))
     }
 
     // MARK: Actions
@@ -193,7 +193,7 @@ struct PlaylistDetailView: View {
                 defer { if isScoped { url.stopAccessingSecurityScopedResource() } }
                 return try? Data(contentsOf: url)
             }.value
-            guard let data else { model.offlineAlertMessage = "This file could not be read."; return }
+            guard let data else { model.offlineAlertMessage = tr("This file could not be read."); return }
             if let failure = await model.setPhoto(data, of: playlist.id) { model.offlineAlertMessage = failure }
         }
     }
@@ -234,7 +234,7 @@ struct PlaylistDetailView: View {
 enum PlaylistText {
     /// "12 items · 18 hr 25 min".
     static func summary(of items: [Movie]) -> String {
-        [items.count == 1 ? "1 item" : "\(items.count) items", AudioDurationFormatter.totalDuration(of: items)]
+        [items.count == 1 ? tr("1 item") : tr("\(items.count) items"), AudioDurationFormatter.totalDuration(of: items)]
             .compactMap { $0 }.joined(separator: " · ")
     }
 

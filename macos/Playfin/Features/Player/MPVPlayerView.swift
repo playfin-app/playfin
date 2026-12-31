@@ -467,7 +467,7 @@ final class MPVNSView: NSView {
             var time: Double = 0
             mpv_get_property(mpv, "chapter-list/\(i)/time", MPV_FORMAT_DOUBLE, &time)
 
-            var title = "Chapter \(i + 1)"
+            var title = tr("Chapter \(i + 1)")
             if let titlePtr = mpv_get_property_string(mpv, "chapter-list/\(i)/title") {
                 title = String(cString: titlePtr)
                 mpv_free(titlePtr)
@@ -647,7 +647,7 @@ final class MPVNSView: NSView {
                             abandonFile()
                             break
                         }
-                        onFailure?("This file could not be played: unsupported format or unreachable server.")
+                        onFailure?(tr("This file could not be played: unsupported format or unreachable server."))
                         onClose?()
                     } else if endEvent.reason == MPV_END_FILE_REASON_EOF {
                         onFinished?()

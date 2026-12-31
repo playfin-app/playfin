@@ -57,9 +57,9 @@ struct SeriesDetailView: View {
 
     /// "Season 1 · 10 episodes" (a single title above the episodes).
     private var episodesTitle: String {
-        let name = selectedSeason?.name ?? "Episodes"
+        let name = selectedSeason?.name ?? tr("Episodes")
         guard !episodesList.isEmpty else { return name }
-        return "\(name) · \(episodesList.count) episode\(episodesList.count > 1 ? "s" : "")"
+        return "\(name) · " + (episodesList.count > 1 ? tr("\(episodesList.count) episodes") : tr("1 episode"))
     }
 
     private var selectedSeason: Movie? {
@@ -145,7 +145,7 @@ struct SeriesDetailView: View {
         var parts: [String] = []
         if let year = currentSeries.productionYear { parts.append(String(year)) }
         if !seasonsList.isEmpty {
-            parts.append(seasonsList.count > 1 ? "\(seasonsList.count) Seasons" : "1 Season")
+            parts.append(seasonsList.count > 1 ? tr("\(seasonsList.count) Seasons") : tr("1 Season"))
         }
         if let genre = currentSeries.genres.first { parts.append(genre) }
         if let badge = nextEpisode?.resolutionBadge { parts.append(badge) }
@@ -182,7 +182,7 @@ struct SeriesDetailView: View {
                 TrailerButton(trailer: related.trailer)
 
                 if nextEp.resumeSeconds > 0 {
-                    DetailCircleButton(systemName: "arrow.counterclockwise", caption: "Restart", help: "Play from the beginning") {
+                    DetailCircleButton(systemName: "arrow.counterclockwise", caption: tr("Restart"), help: tr("Play from the beginning")) {
                         play(nextEp, fromStart: true)
                     }
                 }
@@ -197,16 +197,16 @@ struct SeriesDetailView: View {
             DetailCircleButton(
                 systemName: currentSeries.isWatched ? "checkmark.circle.fill" : "checkmark",
                 tint: currentSeries.isWatched ? Theme.Colors.watched : .white,
-                caption: "Watched",
-                help: currentSeries.isWatched ? "Mark the series as unwatched" : "Mark the series as watched",
+                caption: tr("Watched"),
+                help: currentSeries.isWatched ? tr("Mark the series as unwatched") : tr("Mark the series as watched"),
                 action: toggleWatched
             )
 
             DetailCircleButton(
                 systemName: currentSeries.isFavorite ? "heart.fill" : "heart",
                 tint: currentSeries.isFavorite ? Theme.Colors.favorite : .white,
-                caption: "Favourite",
-                help: currentSeries.isFavorite ? "Remove from favourites" : "Add to favourites",
+                caption: tr("Favourite"),
+                help: currentSeries.isFavorite ? tr("Remove from favourites") : tr("Add to favourites"),
                 action: toggleFavorite
             )
 
@@ -248,7 +248,7 @@ struct SeriesDetailView: View {
             }
             Spacer(minLength: 12)
             if !episodesList.isEmpty {
-                Text("\(episodesList.count) Episode\(episodesList.count > 1 ? "s" : "")")
+                Text(episodesList.count > 1 ? "\(episodesList.count) episodes" : "1 episode")
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.Colors.textSecondary)
                     .fixedSize()
@@ -271,8 +271,8 @@ struct SeriesDetailView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(EmptyStateText.message(
                         isOffline: model.isServerUnreachable,
-                        offline: "Offline: the episodes of this season have not been saved on this Mac.",
-                        online: "No episode available for this season."))
+                        offline: tr("Offline: the episodes of this season have not been saved on this Mac."),
+                        online: tr("No episode available for this season.")))
                         .foregroundStyle(Theme.Colors.textSecondary)
                     Button("Try again") {
                         if let id = selectedSeasonId {

@@ -42,17 +42,17 @@ struct FloatingNavBar: View {
 
     private var navigationPill: some View {
         HStack(spacing: 2) {
-            navTab("Home", section: .home)
+            navTab(tr("Home"), section: .home)
 
             if model.libraries.isEmpty {
-                navTab("Movies", section: .movies)
+                navTab(tr("Movies"), section: .movies)
             } else {
                 ForEach(model.libraries, id: \.id) { lib in
                     navTab(lib.name, section: .library(lib.id))
                 }
             }
 
-            navTab("Search", section: .search)
+            navTab(tr("Search"), section: .search)
         }
         .padding(4)
         .background(CinemaGlassCapsule(borderOpacity: 0.28, shadowRadius: 20))
@@ -117,7 +117,7 @@ struct FloatingNavBar: View {
                 }
                 .buttonStyle(PressableButtonStyle())
                 .help(model.downloads.activeCount > 0
-                      ? "Downloads (\(model.downloads.activeCount) in progress)"
+                      ? tr("Downloads (\(model.downloads.activeCount) in progress)")
                       : "Downloads (⌘3)")
                 .accessibilityLabel("Downloads")
                 .transition(.opacity.combined(with: .scale(scale: 0.9)))
@@ -182,7 +182,7 @@ struct FloatingNavBar: View {
                             .fill(model.isServerUnreachable ? Theme.Colors.unreachable : Theme.Colors.reachable)
                             .frame(width: 6, height: 6)
                         Text(model.serverHost.isEmpty
-                             ? (model.isServerUnreachable ? "Offline" : "Connected")
+                             ? (model.isServerUnreachable ? tr("Offline") : tr("Connected"))
                              : model.serverHost)
                             .font(.caption)
                             .foregroundStyle(Theme.Colors.textSecondary)
@@ -218,13 +218,13 @@ struct FloatingNavBar: View {
 
             Divider().overlay(Theme.Colors.hairline)
 
-            popoverRow(title: "Favourites", systemImage: "heart", isSelected: activeSection == .favorites, shortcut: "⌘4") {
+            popoverRow(title: tr("Favourites"), systemImage: "heart", isSelected: activeSection == .favorites, shortcut: "⌘4") {
                 showProfilePopover = false
                 model.showSection(.favorites)
             }
 
             popoverRow(
-                title: model.downloads.activeCount > 0 ? "Downloads (\(model.downloads.activeCount))" : "Downloads",
+                title: model.downloads.activeCount > 0 ? tr("Downloads (\(model.downloads.activeCount))") : tr("Downloads"),
                 systemImage: "arrow.down.circle",
                 isSelected: activeSection == .downloads,
                 shortcut: "⌘3"
@@ -255,24 +255,24 @@ struct FloatingNavBar: View {
 
             Divider().overlay(Theme.Colors.hairline)
 
-            popoverRow(title: "Add a server…", systemImage: "plus") {
+            popoverRow(title: tr("Add a server…"), systemImage: "plus") {
                 showProfilePopover = false
                 model.beginAddServer()
             }
 
-            popoverRow(title: "Settings…", systemImage: "gearshape", shortcut: "⌘,") {
+            popoverRow(title: tr("Settings…"), systemImage: "gearshape", shortcut: "⌘,") {
                 showProfilePopover = false
                 openSettings()
             }
 
-            popoverRow(title: "Keyboard shortcuts", systemImage: "keyboard", shortcut: "⇧⌘/") {
+            popoverRow(title: tr("Keyboard shortcuts"), systemImage: "keyboard", shortcut: "⇧⌘/") {
                 showProfilePopover = false
                 model.showShortcutsHelp = true
             }
 
             Divider().overlay(Theme.Colors.hairline)
 
-            popoverRow(title: "Sign out", systemImage: "rectangle.portrait.and.arrow.right", isDestructive: true) {
+            popoverRow(title: tr("Sign out"), systemImage: "rectangle.portrait.and.arrow.right", isDestructive: true) {
                 showProfilePopover = false
                 confirmSignOut = true
             }
@@ -326,13 +326,13 @@ struct StandardWindowButtons: NSViewRepresentable {
         if let close = NSWindow.standardWindowButton(.closeButton, for: Self.style) {
             close.target = coordinator
             close.action = #selector(Coordinator.close(_:))
-            close.toolTip = "Close the window"
+            close.toolTip = tr("Close the window")
             buttons.append(close)
         }
         if let zoom = NSWindow.standardWindowButton(.zoomButton, for: Self.style) {
             zoom.target = coordinator
             zoom.action = #selector(Coordinator.leaveFullScreen(_:))
-            zoom.toolTip = "Leave full screen"
+            zoom.toolTip = tr("Leave full screen")
             buttons.append(zoom)
         }
         let stack = NSStackView(views: buttons)

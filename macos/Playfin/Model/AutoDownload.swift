@@ -13,10 +13,10 @@ enum AutoDownload {
         private var last = 0.0
         private(set) var seconds = 0.0
 
-        /// `position`: given every 10 seconds, and after a jump.
-        mutating func add(_ id: String, at position: Double) {
+        /// `position`: given every 10 seconds, and after a jump. Twice as fast, it moves twice as much.
+        mutating func add(_ id: String, at position: Double, speed: Double) {
             if id != self.id { self = Watched(id: id, last: position) }
-            if (0...15).contains(position - last) { seconds += position - last }
+            if (0...15 * max(speed, 1)).contains(position - last) { seconds += position - last }
             last = position
         }
     }
@@ -45,7 +45,7 @@ extension AppModel {
         hasRoom: (URL) -> Bool = AutoDownload.hasRoom
     ) {
         let id = playback.movie.id
-        watched.add(id, at: seconds)
+        watched.add(id, at: seconds, speed: videoController?.playbackSpeed ?? 1)
         let count = Int(settings.values.downloadNextEpisodes)
         guard count > 0, watched.seconds >= AutoDownload.delay, episodeFollowed != id,
               playback.movie.itemType == "Episode", let seriesId = playback.movie.seriesId, let client,

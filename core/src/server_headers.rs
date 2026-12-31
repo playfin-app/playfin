@@ -137,7 +137,12 @@ pub fn set_server_headers(all: Vec<ServerHeaders>) {
             }
         }
     }
-    *rules().write().unwrap_or_else(|e| e.into_inner()) = fresh;
+    let mut table = rules().write().unwrap_or_else(|e| e.into_inner());
+    // A place whose headers were removed keeps an empty entry: a request made just before may still carry them.
+    for place in table.keys() {
+        fresh.entry(place.clone()).or_default();
+    }
+    *table = fresh;
 }
 
 /// Headers to send with a request to this address.
@@ -187,14 +192,29 @@ pub(crate) fn as_player_fields(url: &str) -> String {
         .collect()
 }
 
-/// Redirections: as usual, except from an address with secrets to another place, or to one that is not encrypted.
-pub(crate) fn redirect_policy() -> reqwest::redirect::Policy {
-    reqwest::redirect::Policy::custom(|attempt| {
+/// Has this place been given headers since the launch of the app?
+fn has_had_secrets(url: &reqwest::Url) -> bool {
+    let table = rules().read().unwrap_or_else(|e| e.into_inner());
+    place(url).is_some_and(|place| table.contains_key(&place))
+}
+
+/// Which redirections are followed to another place, or to one that is not encrypted.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Redirections {
+    /// None: for the questions asked of the server. What another one answers (the sign-in page of a gate or of a hotel
+    /// Wi-Fi) is not an answer, and would pass for a success.
+    SameServer,
+    /// Those of a server without secret headers: some keep their files elsewhere.
+    Files,
+}
+
+pub(crate) fn redirect_policy(allowed: Redirections) -> reqwest::redirect::Policy {
+    reqwest::redirect::Policy::custom(move |attempt| {
         let leaves = attempt.previous().last().is_some_and(|from| {
-            let has_secrets = !for_url(from.as_str()).is_empty();
             let same = place(from) == place(attempt.url());
             let loses_encryption = from.scheme() == "https" && attempt.url().scheme() == "http";
-            has_secrets && (!same || loses_encryption)
+            (!same || loses_encryption)
+                && (allowed == Redirections::SameServer || has_had_secrets(from))
         });
         if attempt.previous().len() > 10 {
             attempt.error("too many redirections")

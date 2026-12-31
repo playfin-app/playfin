@@ -1823,6 +1823,37 @@ async fn a_group_is_told_what_each_player_does() {
 
 // ── Servers behind a gate ──
 
+/// A hotel Wi-Fi, or a gate without its headers, sends to its sign-in page: what was asked for was not done.
+#[tokio::test]
+async fn the_page_of_another_server_is_not_a_success() {
+    use wiremock::matchers::path;
+    use wiremock::{Mock, ResponseTemplate};
+    let server = wiremock::MockServer::start().await;
+    let portal = wiremock::MockServer::start().await;
+    mount_get(&portal, "/sign-in", 200, r#"{"Items":[]}"#).await;
+    let answer = |to: String| ResponseTemplate::new(302).insert_header("Location", to.as_str());
+    Mock::given(path("/Items/x"))
+        .respond_with(answer(format!("{}/sign-in", portal.uri())))
+        .mount(&server)
+        .await;
+    Mock::given(path("/Moved"))
+        .respond_with(answer("/Here".into()))
+        .mount(&server)
+        .await;
+    mount_get(&server, "/Here", 200, "{}").await;
+    let (client, dir) = client_of(&server);
+    let written = client.post("/Items/x", serde_json::json!({})).await;
+    assert!(
+        matches!(written, Err(JellyfinError::ServerError { code: 302, .. })),
+        "{written:?}"
+    );
+    assert!(portal.received_requests().await.unwrap().is_empty());
+    // On the same server, as usual.
+    let read: serde_json::Value = client.get_json("/Moved", &[]).await.unwrap();
+    assert_eq!(read, serde_json::json!({}));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// The gate only opens with its header, and the header does not go to another server.
 #[tokio::test]
 async fn the_headers_of_a_server_go_with_every_request_but_not_elsewhere() {

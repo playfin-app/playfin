@@ -133,7 +133,9 @@ impl JellyfinClient {
             http: reqwest::Client::builder()
                 .connect_timeout(Duration::from_secs(3))
                 .timeout(Duration::from_secs(20))
-                .redirect(crate::server_headers::redirect_policy())
+                .redirect(crate::server_headers::redirect_policy(
+                    crate::server_headers::Redirections::SameServer,
+                ))
                 .build()
                 .map_err(|e| e.to_string()),
             server_url: Mutex::new(server_url.trim_end_matches('/').to_string()),

@@ -41,6 +41,8 @@ final class WatchTogether {
     /// Replaced in the tests.
     @ObservationIgnored var makeConnection: (JellyfinClient) throws -> SyncConnection = { try SyncSocket($0.socketRequest()) }
     @ObservationIgnored var reconnectionDelays: [Double] = [1, 2, 4, 8, 15, 30]
+    /// Seconds given to a connection to say its first word.
+    @ObservationIgnored var connectionLimit = 10.0
     /// The player waits for the network for this long before the others are asked to wait.
     @ObservationIgnored var patience = 2
 
@@ -48,6 +50,8 @@ final class WatchTogether {
     @ObservationIgnored private var connection: SyncConnection?
     @ObservationIgnored private var failures = 0
     @ObservationIgnored private var hasSpoken = false
+    /// The server was asked to put this account in a group, and not to take it out yet.
+    @ObservationIgnored private var mustLeave = false
     @ObservationIgnored private var clock = ClockSample(offsetMs: 0, roundTripMs: 0)
     @ObservationIgnored private var listenTask: Task<Void, Never>?
     @ObservationIgnored private var clockTask: Task<Void, Never>?
@@ -97,10 +101,11 @@ final class WatchTogether {
             groups = found
             listProblem = nil
         } catch {
-            guard model?.client === client, !Task.isCancelled else { return }
+            guard model?.client === client else { return }
+            signOutIfExpired(error, client) // even once the window is closed
+            guard !Task.isCancelled, model?.client === client else { return }
             groups = []
             listProblem = Self.message(for: error)
-            signOutIfExpired(error, client)
         }
     }
 
@@ -130,12 +135,13 @@ final class WatchTogether {
             isFollowing = false
             problem = Self.message(for: error)
             signOutIfExpired(error, client)
+            doNotWaitForMe()
         }
     }
 
     private func enter(sharing: (movie: Movie, seconds: Double)?, _ request: (JellyfinClient) async throws -> Void) async {
         guard !isBusy, let client = model?.client else { return }
-        let former = group != nil ? self.client : nil
+        let former = clientToLeaveWith()
         end(because: nil)
         let round = round
         isBusy = true
@@ -146,7 +152,10 @@ final class WatchTogether {
         do {
             try await connect(client, round: round)
             guard round == self.round else { return }
+            mustLeave = true
             try await request(client)
+            // Given up meanwhile: what was sent to leave the group may have arrived before this.
+            if round != self.round, !mustLeave { try? await client.syncLeaveGroup() }
         } catch {
             guard round == self.round else { return }
             end(because: Self.message(for: error))
@@ -158,26 +167,32 @@ final class WatchTogether {
             try? await Task.sleep(for: .seconds(15))
             guard round == self.round, group == nil else { return }
             end(because: tr("The server could not be reached."))
-            try? await client.syncLeaveGroup()
         }
     }
 
     /// The user leaves the group: their player stays open, and is theirs again.
     func leave() {
-        guard let client, group != nil else { return }
-        Task { try? await client.syncLeaveGroup() }
+        guard group != nil else { return }
         end(because: nil)
     }
 
     /// Another profile is opened.
     func reset() {
-        if group != nil { leave() } else { end(because: nil) }
+        end(because: nil)
         groups = []
         (problem, listProblem) = (nil, nil)
     }
 
-    /// Everything goes back as it was before the group.
+    /// The client that must still tell the server that it leaves. Only given once.
+    private func clientToLeaveWith() -> JellyfinClient? {
+        defer { mustLeave = false }
+        return mustLeave ? client : nil
+    }
+
+    /// Everything goes back as it was before the group. This account must not stay in it on the server: the others would
+    /// wait for it.
     private func end(because reason: String?) {
+        if let former = clientToLeaveWith() { Task { try? await former.syncLeaveGroup() } }
         let wasIn = group != nil
         round += 1
         for task in [listenTask, clockTask, keepAliveTask, playTask, stallTask, openTask, commandTask] { task?.cancel() }
@@ -227,6 +242,7 @@ final class WatchTogether {
         await readClock(client, count: 5)
         await waitForConnection()
         guard round == self.round else { return }
+        guard hasSpoken else { throw JellyfinError.ServerUnreachable(message: "web socket") }
         clockTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(30))
@@ -249,8 +265,8 @@ final class WatchTogether {
 
     /// The server speaks first. What it says to someone who is not listening yet is lost.
     private func waitForConnection() async {
-        let connection = connection
-        for _ in 0..<60 where !hasSpoken && connection === self.connection { try? await Task.sleep(for: .milliseconds(50)) }
+        let (connection, limit) = (connection, Date().addingTimeInterval(connectionLimit))
+        while !hasSpoken, connection === self.connection, Date() < limit { try? await Task.sleep(for: .milliseconds(50)) }
     }
 
     private func listen(on connection: SyncConnection) {
@@ -288,6 +304,8 @@ final class WatchTogether {
             Task {
                 await waitForConnection()
                 guard connection === self.connection else { return }
+                // Its end starts the next attempt.
+                guard hasSpoken else { connection.close(); return }
                 do { try await client.syncJoinGroup(groupId: group.id) } catch {
                     guard round == self.round else { return }
                     if case JellyfinError.NotFound = error { end(because: Self.message(for: error)) }
@@ -327,7 +345,9 @@ final class WatchTogether {
             }
             if let client { Task { try? await client.syncPing(oneWayMs: UInt32(min(max(clock.roundTripMs / 2, 0), 10_000))) } }
         case .left:
-            if group != nil { end(because: tr("You are no longer in the group.")) }
+            guard group != nil else { return }
+            mustLeave = false
+            end(because: tr("You are no longer in the group."))
         case .personJoined(let name):
             group?.participants.append(name)
             notify(tr("\(name) has joined the group"), "person.fill.badge.plus")
@@ -350,7 +370,7 @@ final class WatchTogether {
                 open(entry, at: Double(startTicks) / ticksPerSecond)
             } else if isNew {
                 // Said again after a lost connection, to someone who has closed this video.
-                request { try await $0.syncIgnoreWait(ignore: true) }
+                doNotWaitForMe()
             }
         case .command(let kind, let entryId, let positionTicks, let whenMs, let emittedMs):
             // Two of them can cross on the way: the last one sent counts.
@@ -422,7 +442,8 @@ final class WatchTogether {
             guard round == self.round, !Task.isCancelled else { return }
             if !isFollowing { await ask { try await $0.syncIgnoreWait(ignore: false) } }
             guard round == self.round, !Task.isCancelled else { return }
-            await ask { try await $0.syncSetQueue(itemIds: ids, index: 0, startTicks: ticks(seconds)) }
+            let isDone = await ask { try await $0.syncSetQueue(itemIds: ids, index: 0, startTicks: ticks(seconds)) }
+            if !isDone, round == self.round, !isFollowing { doNotWaitForMe() }
         }
     }
 
@@ -440,20 +461,29 @@ final class WatchTogether {
         engine?.setSpeed(1)
         updateControls()
         if let reason { complain(reason) }
-        request { try await $0.syncIgnoreWait(ignore: true) }
+        doNotWaitForMe()
     }
+
+    /// Nothing of the group is open here: the others go on without this player.
+    private func doNotWaitForMe() { request { try await $0.syncIgnoreWait(ignore: true) } }
 
     private func request(_ body: @escaping @Sendable (JellyfinClient) async throws -> Void) {
         Task { await ask(body) }
     }
 
-    private func ask(_ body: (JellyfinClient) async throws -> Void) async {
-        guard let client else { return }
+    /// False when the server did not do it.
+    @discardableResult
+    private func ask(_ body: (JellyfinClient) async throws -> Void) async -> Bool {
+        guard let client else { return false }
         let round = round
-        do { try await body(client) } catch {
-            guard round == self.round, group != nil else { return }
+        do {
+            try await body(client)
+            return true
+        } catch {
+            guard round == self.round, group != nil else { return false }
             complain(Self.message(for: error))
             signOutIfExpired(error, client)
+            return false
         }
     }
 

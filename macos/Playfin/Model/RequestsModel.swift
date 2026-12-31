@@ -17,7 +17,9 @@ final class RequestsModel {
         case signedIn
         /// This request server, or the Jellyfin server, does not take the sign-in with a code.
         case needsPassword
-        /// Another profile was opened meanwhile.
+        /// The session of Jellyfin is over: it is its user who must sign in again.
+        case jellyfinSessionExpired
+        /// Another profile was opened meanwhile, or the user gave up.
         case abandoned
     }
 
@@ -69,7 +71,7 @@ final class RequestsModel {
         let profile = profile
         let candidate = try RequestClient(address: address, session: nil)
         try await candidate.check()
-        guard profile == self.profile else { return .abandoned }
+        guard isWanted(by: profile) else { return .abandoned }
         let started: RequestSignIn
         do {
             started = try await candidate.beginSignIn()
@@ -77,20 +79,23 @@ final class RequestsModel {
             return try Self.outcome(of: error)
         }
         // The account is only given to the server of the profile that asked for it.
-        guard profile == self.profile else { return .abandoned }
+        guard isWanted(by: profile) else { return .abandoned }
         do {
             try await jellyfin.quickConnectApprove(code: started.code)
         } catch JellyfinError.Unauthorized {
             // Also the answer of a Jellyfin server without Quick Connect: is the session still good?
-            _ = try await jellyfin.canDownload()
+            do { _ = try await jellyfin.canDownload() } catch JellyfinError.Unauthorized { return .jellyfinSessionExpired }
             return .needsPassword
         } catch {
             return try Self.outcome(of: error)
         }
-        guard profile == self.profile else { return .abandoned }
+        guard isWanted(by: profile) else { return .abandoned }
         try await candidate.finishSignIn(secret: started.secret)
         return try await keep(candidate, for: profile)
     }
+
+    /// The task is cancelled when the user goes elsewhere, or types another address.
+    private func isWanted(by profile: String?) -> Bool { profile == self.profile && !Task.isCancelled }
 
     /// A server that does not know the code, or refuses it, may take a password. One that does not answer, or sends
     /// elsewhere, must not be given any.
@@ -109,7 +114,7 @@ final class RequestsModel {
     }
 
     private func keep(_ candidate: RequestClient, for profile: String?) async throws -> Outcome {
-        guard let profile, profile == self.profile else {
+        guard let profile, isWanted(by: profile) else {
             await candidate.signOut() // a session that nobody would ever close
             return .abandoned
         }

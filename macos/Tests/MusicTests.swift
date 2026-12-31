@@ -85,6 +85,46 @@ final class MusicTests: AppTestCase {
         XCTAssertEqual(player.told.starts, 1)
     }
 
+    /// The page of a song or of an audiobook that is over: "Play" plays it again, from the beginning.
+    func testAnItemThatIsOverIsPlayedAgain() async throws {
+        let (model, _) = try await connectedModel { _ in nil }
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("jn-song-\(UUID().uuidString).mp4")
+        try await TestVideo.make(seconds: 30, sound: true).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let player = RealPlayer(movie: song("a"))
+        defer { player.close() }
+        model.play(song("a"))
+        XCTAssertNotNil(model.musicPlayback)
+        model.musicController.engine = player.view
+        player.play(file)
+        // Chosen while the file is still opening.
+        model.play(song("a"), startSeconds: 28)
+        await waitUntil { player.view.mpvProperty("eof-reached") == "yes" && player.view.mpvProperty("pause") == "yes" }
+        XCTAssertGreaterThan(Double(player.view.mpvProperty("time-pos")) ?? 0, 27)
+        try await Task.sleep(nanoseconds: 200_000_000)
+        let started = Date()
+        model.play(song("a"))
+        await waitUntil { player.view.mpvProperty("pause") == "no" && player.view.mpvProperty("eof-reached") == "no" }
+        XCTAssertEqual(player.view.mpvProperty("pause"), "no")
+        XCTAssertLessThan(Double(player.view.mpvProperty("time-pos")) ?? 99, Date().timeIntervalSince(started) + 1)
+
+        // The same with the button of the player.
+        player.view.seek(absolute: 29)
+        await waitUntil { player.view.mpvProperty("eof-reached") == "yes" && player.view.mpvProperty("pause") == "yes" }
+        try await Task.sleep(nanoseconds: 200_000_000)
+        model.musicController.togglePlayPause()
+        await waitUntil { player.view.mpvProperty("pause") == "no" && player.view.mpvProperty("eof-reached") == "no" }
+        XCTAssertEqual(player.view.mpvProperty("pause"), "no")
+
+        // Only paused: it goes on from there.
+        player.view.seek(absolute: 12)
+        player.view.pause()
+        await waitUntil { player.view.mpvProperty("pause") == "yes" && (Double(player.view.mpvProperty("time-pos")) ?? 0) > 11.9 }
+        model.play(song("a"))
+        await waitUntil { player.view.mpvProperty("pause") == "no" }
+        XCTAssertGreaterThan(Double(player.view.mpvProperty("time-pos")) ?? 0, 11.9)
+    }
+
     /// The address is the same: the player must not think that there is nothing to do.
     func testAMixMadeFromTheSongBeingPlayedStartsItAgain() async throws {
         let (model, _) = try await connectedModel { line in

@@ -67,7 +67,7 @@ final class ServerHeaderTests: AppTestCase {
         func after(_ address: String) throws -> String? {
             var next = request
             next.url = try XCTUnwrap(URL(string: address))
-            return RedirectGuard.cleaned(next, after: request).value(forHTTPHeaderField: secret.name)
+            return RedirectGuard.cleaned(next).value(forHTTPHeaderField: secret.name)
         }
         XCTAssertNil(try after("https://cdn.example.net/a.jpg"))
         XCTAssertEqual(try after("https://jellyfin.example.com/b.jpg"), secret.value)
@@ -75,6 +75,39 @@ final class ServerHeaderTests: AppTestCase {
         // Removed by the user while the request was on its way.
         XCTAssertTrue(HeaderStore.save([], for: "https://jellyfin.example.com"))
         XCTAssertNil(try after("https://cdn.example.net/a.jpg"))
+    }
+
+    /// From a server without headers to one that has some, then to a third one: each only gets its own.
+    func testSeveralRedirectionsInARow() async throws {
+        let asked = OSAllocatedUnfairLock<[Int: String]>(initialState: [:])
+        func server(_ number: Int, sendsTo next: MockHttpServer?) async throws -> MockHttpServer {
+            let port = next?.port
+            return try await MockHttpServer.start(handler: { request in
+                asked.withLock { $0[number] = request.lowercased() }
+                return port.map { (302, "http://127.0.0.1:\($0)/next") } ?? (200, "")
+            })
+        }
+        let third = try await server(3, sendsTo: nil)
+        let second = try await server(2, sendsTo: third)
+        let first = try await server(1, sendsTo: second)
+        defer { for server in [first, second, third] { server.stop() } }
+        XCTAssertTrue(HeaderStore.save([secret], for: "http://127.0.0.1:\(second.port)"))
+        let session = URLSession(configuration: .ephemeral, delegate: RedirectGuard(), delegateQueue: nil)
+        defer { session.invalidateAndCancel() }
+        let url = try XCTUnwrap(URL(string: "http://127.0.0.1:\(first.port)/a.jpg"))
+        _ = try await session.data(for: URLRequest(toServer: url))
+        XCTAssertEqual(asked.withLock { $0.mapValues { $0.contains("s3cret") } }, [1: false, 2: true, 3: false])
+    }
+
+    /// The end of a session can take a long time: headers typed again meanwhile are not those of the former one.
+    func testHeadersTypedAgainStay() throws {
+        XCTAssertTrue(HeaderStore.save([secret], for: "https://jellyfin.example.com"))
+        XCTAssertTrue(HeaderStore.save([secret], for: "https://other.example.com"))
+        let signedOut = HeaderStore.changes
+        XCTAssertTrue(HeaderStore.save([secret], for: "https://jellyfin.example.com"))
+        HeaderStore.forget(["https://jellyfin.example.com", "https://other.example.com"], unlessIn: [], asOf: signedOut)
+        XCTAssertEqual(names("https://jellyfin.example.com"), ["cf-access-client-secret"])
+        XCTAssertEqual(names("https://other.example.com"), [])
     }
 
     /// Pages, pictures and the player: everything that goes to the server has them.

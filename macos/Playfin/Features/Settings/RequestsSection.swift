@@ -92,6 +92,7 @@ struct RequestsSection: View {
             } catch {
                 result = .failure(error)
             }
+            if case .success(.jellyfinSessionExpired) = result { model.fail(JellyfinError.Unauthorized(message: ""), for: client) }
             guard !Task.isCancelled else { return }
             connecting = nil
             switch result {
@@ -99,8 +100,7 @@ struct RequestsSection: View {
                 needsPassword = outcome == .needsPassword
                 if outcome == .signedIn { (username, password) = ("", "") }
             case .failure(JellyfinError.Unauthorized) where !usesPassword:
-                // The one of Jellyfin: the request server has not been given any password yet.
-                model.fail(JellyfinError.Unauthorized(message: ""), for: client)
+                problem = tr("The request server refuses the connection. If it is behind a gate, add its headers.")
             case .failure(let error):
                 problem = Self.message(for: error)
             }

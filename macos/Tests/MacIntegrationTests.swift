@@ -129,6 +129,17 @@ final class MacIntegrationTests: AppTestCase {
         XCTAssertNil(model.pendingSpotlightItem)
     }
 
+    /// Its session turns out to have expired: the title must not come back for the profile that is opened next.
+    func testAChosenTitleIsGivenUpWithItsSession() async throws {
+        let (model, _, profile, _) = try await signedIn()
+        model.screen = .loading
+        model.openFromSpotlight(SpotlightItem(profile: profile, itemId: "m9").identifier)
+        XCTAssertNotNil(model.pendingSpotlightItem)
+        model.fail(JellyfinError.Unauthorized(message: ""), for: try XCTUnwrap(model.client))
+        XCTAssertEqual(model.screen, .login)
+        XCTAssertNil(model.pendingSpotlightItem)
+    }
+
     // MARK: Menu bar
 
     func testTheMenuBarPlayerIsThereWithTheMusicOnly() async throws {

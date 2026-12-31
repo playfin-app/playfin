@@ -70,6 +70,8 @@ final class MPVNSView: NSView {
     /// One of `subtitles`, to be shown as soon as the file is open.
     private var subtitleToShow: String?
     private var isFileLoaded = false
+    /// Asked for while the file was still opening (a chapter, a bookmark).
+    private var placeToReach: Double?
     /// The server was told that this item is being played: only then does a stop report make sense.
     private var isBeingReported = false
     /// mpv numbers the files in the order they are asked for: the last one asked for, and the last one it began to open.
@@ -169,6 +171,7 @@ final class MPVNSView: NSView {
         isVideoItem = !playback.movie.isAudio
         if !isVideoItem { playSoundAsItIs() }
         isFileLoaded = false
+        placeToReach = nil
         isBeingReported = false
         askedFile += 1
         loadGeneration &+= 1
@@ -301,6 +304,8 @@ final class MPVNSView: NSView {
     }
 
     func togglePause() {
+        // Over: "Play" starts again from the beginning, mpv alone would stay at the end.
+        if isAtEnd { replay(from: 0); return }
         command(["cycle", "pause"])
         updatePlaybackState()
         reportProgressNow()
@@ -339,8 +344,13 @@ final class MPVNSView: NSView {
         }
     }
 
-    func replay(from seconds: Double) {
-        guard isFileLoaded, !isDestroyed else { return }
+    func replay(from seconds: Double?) {
+        guard !isDestroyed else { return }
+        if !isFileLoaded { placeToReach = seconds ?? placeToReach }
+        guard isFileLoaded, let seconds = seconds ?? (isAtEnd ? 0 : nil) else {
+            play()
+            return
+        }
         command(["seek", String(max(seconds, 0)), "absolute"])
         // At the end, mpv would pause again at once: played once it has left it (see `handlePropertyChange`).
         if isAtEnd { isReplaying = true } else { command(["set", "pause", "no"]) }
@@ -824,6 +834,11 @@ final class MPVNSView: NSView {
     private func fileLoaded() {
         isFileLoaded = true
         didReportFinished = false
+        if let placeToReach {
+            command(["seek", String(max(placeToReach, 0)), "absolute"])
+            lastKnownPosition = placeToReach
+        }
+        placeToReach = nil
         if !cachedPaused { beginSleepPrevention() }
         for subtitle in subtitles {
             command(["sub-add", subtitle.url, subtitle.url == subtitleToShow ? "select" : "auto", subtitle.title, subtitle.language ?? ""])

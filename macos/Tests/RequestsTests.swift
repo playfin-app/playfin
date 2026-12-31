@@ -10,6 +10,10 @@ final class RequestsTests: AppTestCase {
         var codeAnswer: Int?
         /// The logout came with the header of the gate.
         var gateAtLogout: Bool?
+        /// Answers of a proxy in front of the server, of the server that does not take the account, and of Jellyfin.
+        var statusAnswer = 200
+        var signInAnswer = 200
+        var isJellyfinSessionValid = true
         var isSessionValid = true
         var mayRequest = true
         var log: [String] = []
@@ -31,15 +35,16 @@ final class RequestsTests: AppTestCase {
                 state.log.append(line)
                 func allowed(_ answer: String) -> (Int, String) { hasCookie && state.isSessionValid ? (200, answer) : (403, "{}") }
                 switch line.components(separatedBy: "?")[0] {
-                case "GET /api/v1/status": return (200, #"{"version":"3.1.0"}"#)
+                case "GET /api/v1/status": return (state.statusAnswer, #"{"version":"3.1.0"}"#)
                 case "POST /api/v1/auth/logout":
                     state.gateAtLogout = request.lowercased().contains("x-gate: open")
                     return (200, "{}")
                 case "POST /api/v1/auth/jellyfin/quickconnect/initiate":
                     if let code = state.codeAnswer { return (code, "{}") }
                     return state.takesCodes ? (200, #"{"code":"123456","secret":"s"}"#) : (404, "{}")
-                case "POST /QuickConnect/Authorize": return (200, "true")
-                case "POST /api/v1/auth/jellyfin/quickconnect/authenticate": return (200, "{}")
+                case "POST /QuickConnect/Authorize": return state.isJellyfinSessionValid ? (200, "true") : (401, "")
+                case "POST /api/v1/auth/jellyfin/quickconnect/authenticate": return (state.signInAnswer, "{}")
+                case "GET /Users/Me" where !state.isJellyfinSessionValid: return (401, "")
                 case "POST /api/v1/auth/jellyfin": return request.contains("right") ? (200, "{}") : (401, "{}")
                 case "GET /api/v1/auth/me": return allowed("{}")
                 case "GET /api/v1/search":
@@ -149,6 +154,38 @@ final class RequestsTests: AppTestCase {
             XCTFail("this would sign the user out")
         } catch {}
         XCTAssertFalse(model.requests.isSignedIn)
+    }
+
+    /// "Unauthorized" said by the request server, or by what is in front of it, is not the end of the Jellyfin session.
+    func testWhoseSessionIsOver() async throws {
+        let (model, address, state) = try await start()
+        let client = try XCTUnwrap(model.client)
+        for refusal in [Fake(statusAnswer: 401), Fake(signInAnswer: 401)] {
+            state.withLock { $0 = refusal }
+            do {
+                _ = try await model.requests.connect(to: address, approvedBy: client)
+                XCTFail("refused")
+            } catch JellyfinError.Unauthorized {}
+            XCTAssertFalse(model.requests.isSignedIn)
+        }
+        state.withLock { $0 = Fake(isJellyfinSessionValid: false) }
+        let outcome = try await model.requests.connect(to: address, approvedBy: client)
+        XCTAssertEqual(outcome, .jellyfinSessionExpired)
+    }
+
+    /// The settings were closed, or another address typed.
+    func testGivingUpBeforeTheAccountIsGiven() async throws {
+        let gate = AsyncLatch()
+        let (model, address, state) = try await start(gate: gate)
+        let client = try XCTUnwrap(model.client)
+        let connecting = Task { try await model.requests.connect(to: address, approvedBy: client) }
+        try await gate.waitForRequest()
+        connecting.cancel()
+        gate.unblock()
+        let outcome = try await connecting.value
+        XCTAssertEqual(outcome, .abandoned)
+        XCTAssertFalse(state.withLock { $0.log.contains { $0.contains("/QuickConnect/") } })
+        XCTAssertEqual(RequestsModel.savedAddresses, [])
     }
 
     /// The headers of the gate are needed to end the session: they go away after it, not before.

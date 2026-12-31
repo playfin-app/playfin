@@ -80,7 +80,9 @@ final class MockHttpServer: @unchecked Sendable {
                     }
                     let (code, body) = handler?(reqString) ?? (statusCode, responseBody)
                     let bodyData = body.data(using: .utf8) ?? Data()
-                    let extra = cookie.map { "Set-Cookie: \($0); Path=/; HttpOnly\r\n" } ?? ""
+                    var extra = cookie.map { "Set-Cookie: \($0); Path=/; HttpOnly\r\n" } ?? ""
+                    // A redirection: its body is the address.
+                    if code == 302 { extra += "Location: \(body)\r\n" }
                     let header = "HTTP/1.1 \(code) OK\r\nContent-Type: \(contentType)\r\n\(extra)"
                         + "Content-Length: \(bodyData.count)\r\nConnection: close\r\n\r\n"
                     var fullResponse = header.data(using: .utf8) ?? Data()

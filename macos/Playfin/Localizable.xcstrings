@@ -6768,6 +6768,16 @@
         }
       }
     },
+    "The request server refuses the connection. If it is behind a gate, add its headers." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le serveur de demandes refuse la connexion. S’il est derrière un portail, ajoute ses en-têtes."
+          }
+        }
+      }
+    },
     "The search failed on the server." : {
       "localizations" : {
         "fr" : {

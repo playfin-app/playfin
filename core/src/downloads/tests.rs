@@ -959,6 +959,57 @@ async fn an_existing_file_is_not_overwritten() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// Some servers keep their files elsewhere, and a gate sends to its sign-in page: not the same thing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_download_is_followed_to_a_file_but_not_to_a_page() {
+    let _table = crate::server_headers::TABLE_IN_USE.lock().await;
+    let elsewhere = MockServer::start().await;
+    let file = FileResponder::new(data(MIB), "\"v1\"");
+    Mock::given(path_regex("^/file$"))
+        .respond_with(file)
+        .mount(&elsewhere)
+        .await;
+    Mock::given(path_regex("^/sign-in$"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw("<html>Sign in</html>", "text/html"))
+        .mount(&elsewhere)
+        .await;
+    for (to, state) in [
+        ("/file", DownloadState::Completed),
+        ("/sign-in", DownloadState::Failed),
+    ] {
+        let server = MockServer::start().await;
+        let target = format!("{}{to}", elsewhere.uri());
+        Mock::given(path_regex("^/Items/.*/Download$"))
+            .respond_with(ResponseTemplate::new(302).insert_header("Location", target.as_str()))
+            .mount(&server)
+            .await;
+        let dir = temp("elsewhere");
+        let manager = manager(&server, &dir, settings(&dir, 1));
+        manager.clone().enqueue(vec![movie("a")]).await.unwrap();
+        wait_for(&manager, "a", state).await;
+
+        // Even removed while a request is on its way: it still carries them.
+        let headers = vec![crate::ServerHeader {
+            name: "X-Gate".into(),
+            value: "s3cret".into(),
+        }];
+        crate::set_server_headers(vec![crate::ServerHeaders {
+            address: server.uri(),
+            headers,
+        }]);
+        crate::set_server_headers(Vec::new());
+        let before = elsewhere.received_requests().await.unwrap().len();
+        let url = format!("{}/Items/b/Download", server.uri());
+        assert!(manager.request(&url, None).await.is_err());
+        assert_eq!(
+            elsewhere.received_requests().await.unwrap().len(),
+            before,
+            "the headers would have gone there too"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
 /// A busy server is tried again; its error page is never saved as the movie.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_error_page_is_never_saved_as_the_movie() {

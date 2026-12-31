@@ -26,6 +26,17 @@ final class AutoDownloadTests: AppTestCase {
         XCTAssertEqual(AutoDownload.hasRoom(at: folder.appendingPathComponent("not/there/yet")), AutoDownload.hasRoom(at: folder))
     }
 
+    func testTimeWatchedAtAnySpeed() {
+        for (speed, seconds) in [(1.0, 60.0), (0.5, 60), (1.5, 60), (2, 60)] {
+            var watched = AutoDownload.Watched()
+            // A little late, as timers are.
+            for tick in 0...6 { watched.add("1", at: Double(tick) * 10.2 * speed, speed: speed) }
+            XCTAssertEqual(watched.seconds, seconds * 1.02 * speed, accuracy: 0.01, "\(speed)")
+            watched.add("1", at: 1000, speed: speed)
+            XCTAssertEqual(watched.seconds, seconds * 1.02 * speed, accuracy: 0.01, "a jump")
+        }
+    }
+
     func testTheNextEpisodesAreAskedForAfterTwoMinutes() async throws {
         let isBroken = OSAllocatedUnfairLock(initialState: true)
         let (model, requests) = try await connectedModel { line in

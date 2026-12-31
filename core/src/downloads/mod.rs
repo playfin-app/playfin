@@ -218,7 +218,9 @@ impl DownloadManager {
         let http = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(5))
             .read_timeout(Duration::from_secs(30))
-            .redirect(crate::server_headers::redirect_policy())
+            .redirect(crate::server_headers::redirect_policy(
+                crate::server_headers::Redirections::Files,
+            ))
             .build()
             .map_err(|e| JellyfinError::Network(e.to_string()))?;
         let rate = settings.bandwidth_limit_kbps as u64 * 1024;
@@ -368,11 +370,15 @@ impl DownloadManager {
         let response = request.send().await?;
         let status = response.status();
         // Nothing but a success holds the file: the text of an error page must never be saved as the movie.
-        if status.is_success() {
-            Ok(response)
-        } else {
-            Err(JellyfinError::from_status(status, "download".into()))
+        if !status.is_success() {
+            return Err(JellyfinError::from_status(status, "download".into()));
         }
+        // Nor the sign-in page of a gate or of a hotel Wi-Fi, which is one: the server was not reached.
+        let kind = response.headers().get(reqwest::header::CONTENT_TYPE);
+        if kind.is_some_and(|kind| kind.as_bytes().starts_with(b"text/html")) {
+            return Err(JellyfinError::Network("a page instead of the file".into()));
+        }
+        Ok(response)
     }
 
     /// Attempts with increasing wait. Definitive errors (rights, not found) are not retried.

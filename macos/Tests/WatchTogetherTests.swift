@@ -66,11 +66,14 @@ final class WatchTogetherTests: AppTestCase {
     }
 
     private var log = OSAllocatedUnfairLock<[(line: String, body: String)]>(initialState: [])
+    /// Actions that the server refuses.
+    private let refused = OSAllocatedUnfairLock<Set<String>>(initialState: [])
 
     /// `video`: file given for every item.
     private func start(people: Int = 1, video: Data? = nil) async throws -> [Person] {
         let log = OSAllocatedUnfairLock<[(line: String, body: String)]>(initialState: [])
         self.log = log
+        let refused = refused
         let server = try await MockHttpServer.start(handler: { request in
             let line = request.components(separatedBy: " HTTP/").first ?? ""
             log.withLock { $0.append((line, request.components(separatedBy: "\r\n\r\n").dropFirst().joined())) }
@@ -87,6 +90,7 @@ final class WatchTogetherTests: AppTestCase {
             if line.contains("ids="), let id = line.components(separatedBy: "ids=").last?.components(separatedBy: "&").first {
                 return (200, #"{"Items":[{"Id":"\#(id)","Name":"\#(id)","Type":"Movie"}],"TotalRecordCount":1}"#)
             }
+            if refused.withLock({ $0.contains(line) }) { return (500, "") }
             return line.hasPrefix("POST") ? (204, "") : (200, #"{"Items":[],"TotalRecordCount":0}"#)
         }, file: { request in request.hasPrefix("GET /Videos/") && !request.contains("Trickplay") ? video : nil })
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("jn-together-\(UUID().uuidString)")
@@ -549,12 +553,91 @@ final class WatchTogetherTests: AppTestCase {
         XCTAssertEqual(posts("Join").count, 0)
         await together.refreshGroups()
         XCTAssertNotNil(together.problem, "still there to be read once the list is")
+
+        // The same, without even an end.
+        together.connectionLimit = 0.2
+        together.makeConnection = { _ in FakeConnection() }
+        await together.create(name: "Friday")
+        XCTAssertFalse(together.isBusy)
+        XCTAssertNotNil(together.problem)
+        XCTAssertEqual(posts("New").count, 0)
+        XCTAssertEqual(posts("Leave").count, 0, "no group was entered")
+    }
+
+    /// The connection drops just after the group was asked for: this account must not stay in it on the server.
+    func testAGroupThatNeverCameIsLeft() async throws {
+        let person = try await start()[0]
+        let together = person.model.together
+        await together.join(SyncGroup(id: "g", name: "Friday", participants: []))
+        XCTAssertTrue(together.isBusy)
+        XCTAssertEqual(posts("Join").count, 1)
+        person.connections[0].drop()
+        await waitUntil { self.posts("Leave").count == 1 }
+        XCTAssertEqual(posts("Leave").count, 1)
+        XCTAssertFalse(together.isBusy)
+        XCTAssertNotNil(together.problem)
+
+        // Put out of a group by the server: nothing to say to it.
+        await join(person)
+        together.receive(.left)
+        XCTAssertNil(together.group)
+        await join(person)
+        await join(person)
+        await waitUntil { self.posts("Join").count == 4 }
+        XCTAssertEqual(posts("Leave").count, 2, "only the group that was left for another one")
+    }
+
+    /// A new connection that stays silent is given up for another one.
+    func testASilentConnectionIsReplaced() async throws {
+        let person = try await start()[0]
+        let together = person.model.together
+        await join(person)
+        together.connectionLimit = 0.2
+        let speaks = together.makeConnection
+        var silent: [FakeConnection] = []
+        together.makeConnection = { client in
+            guard silent.isEmpty else { return try speaks(client) }
+            silent.append(FakeConnection())
+            return silent[0]
+        }
+        person.connections[0].drop()
+        await waitUntil { person.connections.count == 2 && self.posts("Join").count == 2 }
+        XCTAssertEqual(silent.map(\.isClosed), [true])
+        XCTAssertEqual(posts("Join").count, 2, "not asked while nobody was listening")
+        XCTAssertNotNil(together.group)
+    }
+
+    /// Nothing opens here after a refusal: the others must not wait for this player.
+    func testARefusalDoesNotHoldBackTheOthers() async throws {
+        let person = try await start()[0]
+        let (controller, _) = openFake(person)
+        defer { withExtendedLifetime(controller) {} }
+        let (model, together) = (person.model, person.model.together)
+        await join(person)
+        together.receive(queue(["film"]))
+        await waitUntil { model.playback != nil }
+        model.playback = nil
+        await waitUntil { self.posts("SetIgnoreWait").count == 1 }
+
+        refused.withLock { $0 = ["POST /SyncPlay/Join", "POST /SyncPlay/SetNewQueue"] }
+        await together.followAgain()
+        XCTAssertFalse(together.isFollowing)
+        await waitUntil { self.posts("SetIgnoreWait").count == 3 }
+        XCTAssertEqual(posts("SetIgnoreWait").last, #"{"IgnoreWait":true}"#)
+        together.play(makeItem(id: "other", type: "Movie"), at: 0)
+        await waitUntil { self.posts("SetIgnoreWait").count == 5 }
+        XCTAssertEqual(posts("SetIgnoreWait").suffix(2), [#"{"IgnoreWait":false}"#, #"{"IgnoreWait":true}"#])
+        XCTAssertNil(model.playback)
     }
 
     func testAnExpiredSessionIsNotIgnored() async throws {
-        let (model, _) = try await connectedModel { $0.contains("/SyncPlay/") ? (401, "") : nil }
-        await model.together.refreshGroups()
-        XCTAssertNil(model.client, "back to the sign-in screen")
+        for isClosed in [false, true] {
+            let (model, _) = try await connectedModel { $0.contains("/SyncPlay/") ? (401, "") : nil }
+            let refresh = Task { await model.together.refreshGroups() }
+            if isClosed { refresh.cancel() } // the window that lists the groups
+            await refresh.value
+            XCTAssertNil(model.client, "back to the sign-in screen")
+        }
     }
 
     // MARK: Web socket

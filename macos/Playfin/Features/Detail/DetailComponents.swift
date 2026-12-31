@@ -311,7 +311,7 @@ struct DetailInfoLine: View {
                 } else {
                     Text("Conversion needed")
                         .foregroundStyle(Theme.Colors.error)
-                        .help(support.notes.joined(separator: "\n"))
+                        .help(MediaInfoText.notes(support).joined(separator: "\n"))
                 }
                 // Picture and sound of the file, as on the box: "Dolby Vision", "Dolby Atmos · 7.1".
                 if let quality = MediaInfoText.quality(info) {
@@ -324,8 +324,8 @@ struct DetailInfoLine: View {
                 if support.directPlay, !support.notes.isEmpty {
                     Image(systemName: "info.circle")
                         .foregroundStyle(Theme.Colors.textSecondary)
-                        .help(support.notes.joined(separator: "\n"))
-                        .accessibilityLabel(support.notes.joined(separator: ". "))
+                        .help(MediaInfoText.notes(support).joined(separator: "\n"))
+                        .accessibilityLabel(MediaInfoText.notes(support).joined(separator: ". "))
                 }
             }
         }
@@ -639,7 +639,31 @@ enum MediaInfoText {
 
     /// "Dolby Atmos · 7.1", "AAC · Stereo".
     static func audio(_ track: StreamInfo) -> String {
-        [audioFormatLabel(stream: track), audioChannelsLabel(stream: track)].compactMap { $0 }.joined(separator: " · ")
+        [audioFormatLabel(stream: track), audioChannelsLabel(stream: track).map(channels)].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// "Stereo", "Mono" and "4 ch" are words of the core: "5.1" is the same in every language.
+    private static func channels(_ label: String) -> String {
+        switch label {
+        case "Stereo": tr("Stereo")
+        case "Mono": tr("Mono")
+        default: label
+        }
+    }
+
+    /// What to know about how the file will play.
+    static func notes(_ support: PlaybackSupport) -> [String] {
+        support.notes.map { note in
+            switch note {
+            case .unknownVideo(let codec): tr("Unsupported video codec: \(codec)")
+            case .noPlayableSound: tr("No playable audio track")
+            case .unknownSubtitles(1): tr("1 subtitle track in an unsupported format")
+            case .unknownSubtitles(let count): tr("\(count) subtitle tracks in an unsupported format")
+            case .av1: tr("AV1: hardware decoding only on M3 chips and newer")
+            case .dolbyVisionOnly: tr("Dolby Vision profile 5 (no HDR10 base): the colours may look wrong with this player")
+            case .dolbyVisionBase: tr("Dolby Vision: played as its HDR10 / HLG / SDR base")
+            }
+        }
     }
 
     /// Every sound format of the file, without repeats: "Dolby Atmos · 7.1, AAC · Stereo".

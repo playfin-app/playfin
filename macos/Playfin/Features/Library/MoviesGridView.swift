@@ -106,7 +106,7 @@ enum WatchFilter: String, CaseIterable, Identifiable {
         case .all: tr("All")
         case .unwatched: tr("Unwatched")
         case .inProgress: tr("In progress")
-        case .watched: tr("Watched")
+        case .watched: tr("Watched (titles)")
         }
     }
 
@@ -411,7 +411,7 @@ enum LibraryFilterProfile: Equatable {
             case .all: return tr("All")
             case .unwatched: return tr("Unlistened")
             case .inProgress: return tr("In progress")
-            case .watched: return tr("Listened")
+            case .watched: return tr("Listened (titles)")
             }
         case .books:
             switch filter {
@@ -496,9 +496,13 @@ struct FilterToolbar: View {
 
             HStack(spacing: 8) {
                 if filterProfile.showsStatusFilter {
-                    quickPill(filterProfile.label(for: .all), isSelected: watchFilter == .all && selectedGenre == nil) {
+                    quickPill(
+                        filterProfile.label(for: .all),
+                        isSelected: watchFilter == .all && selectedGenre == nil && media?.wrappedValue.isActive != true
+                    ) {
                         watchFilter = .all
                         selectedGenre = nil
+                        media?.wrappedValue = MediaFilters()
                     }
 
                     quickPill(filterProfile.label(for: .unwatched), isSelected: watchFilter == .unwatched) {

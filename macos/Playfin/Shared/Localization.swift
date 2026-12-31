@@ -25,7 +25,7 @@ enum InterfaceLanguage: String, CaseIterable, Identifiable {
     /// macOS reads this preference of the app before anything else, at launch.
     private static let key = "AppleLanguages"
 
-    static func chosen(in defaults: UserDefaults = AppPaths.defaults, domain: String = Bundle.main.bundleIdentifier ?? "") -> InterfaceLanguage {
+    static func chosen(in defaults: UserDefaults = AppPaths.defaults, domain: String = AppPaths.defaultsDomain) -> InterfaceLanguage {
         // Only the app's own preference: read normally, it would be the list of the Mac.
         let own = (defaults.persistentDomain(forName: domain)?[key] as? [String])?.first ?? ""
         return InterfaceLanguage(rawValue: String(own.prefix(2))) ?? .system

@@ -264,7 +264,7 @@ final class ScreenshotTests: XCTestCase {
             HStack(alignment: .top, spacing: 20) {
                 VStack(spacing: 0) {
                     TrackPopover(kind: .audio, groups: controller.audioGroups, isActive: true, onSelect: { _ in }, onDisable: nil)
-                    SoundOptions(controller: controller, settings: model.settings)
+                    SoundOptions(settings: model.settings)
                 }.background(Color(white: 0.16))
                 VStack(spacing: 0) {
                     TrackPopover(kind: .subtitles, groups: controller.subtitleGroups, isActive: true, onSelect: { _ in }, onDisable: {}, onSettings: {})

@@ -106,6 +106,12 @@ impl JellyfinClient {
         last: &str,
     ) -> Result<reqwest::Url, JellyfinError> {
         let invalid = || JellyfinError::InvalidInput("subtitles address".into());
+        if [item_id, last]
+            .iter()
+            .any(|part| matches!(*part, "" | "." | ".."))
+        {
+            return Err(invalid());
+        }
         let mut url = reqwest::Url::parse(&self.url("/Items")).map_err(|_| invalid())?;
         url.path_segments_mut().map_err(|()| invalid())?.extend([
             item_id,

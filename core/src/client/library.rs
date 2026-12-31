@@ -127,8 +127,13 @@ impl JellyfinClient {
         #[serde(rename_all = "PascalCase")]
         struct Item {
             id: String,
-            #[serde(default)]
-            media_streams: Vec<Stream>,
+            media_sources: Option<Vec<Source>>,
+        }
+        /// Each file of the film: only one of them may be in HDR.
+        #[derive(Deserialize)]
+        #[serde(rename_all = "PascalCase")]
+        struct Source {
+            media_streams: Option<Vec<Stream>>,
         }
         #[derive(Deserialize)]
         #[serde(rename_all = "PascalCase")]
@@ -149,7 +154,7 @@ impl JellyfinClient {
                 ("includeItemTypes", "Movie"),
                 ("recursive", "true"),
                 ("minWidth", "1200"),
-                ("fields", "MediaStreams"),
+                ("fields", "MediaSources"),
                 ("sortBy", "SortName"),
                 ("startIndex", start_index.as_str()),
                 ("limit", limit.as_str()),
@@ -165,8 +170,10 @@ impl JellyfinClient {
                 page.items
                     .into_iter()
                     .filter(|item| {
-                        item.media_streams
-                            .iter()
+                        let sources = item.media_sources.iter().flatten();
+                        let mut streams =
+                            sources.filter_map(|s| s.media_streams.as_ref()).flatten();
+                        streams
                             .any(|s| s.kind == "Video" && s.video_range.as_deref() == Some("HDR"))
                     })
                     .map(|item| item.id),

@@ -265,6 +265,7 @@ impl JellyfinClient {
                     url: resolve_same_origin_url(&server, s.delivery_url.as_deref()?).ok()?,
                     title: s.display_title.clone().unwrap_or_default(),
                     language: s.language.clone().filter(|l| !l.is_empty()),
+                    path: None,
                 })
             })
             .collect();

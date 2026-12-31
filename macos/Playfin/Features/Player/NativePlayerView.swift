@@ -142,7 +142,7 @@ struct NativePlayerView: View {
             }
 
             NowPlayingSync(controller: controller, center: nowPlaying)
-            SleepTimerSync(controller: controller, timer: model.sleepTimer)
+            SleepTimerSync(controller: controller, timer: model.sleepTimer, itemId: playback.fileKey, isBook: false)
 
             if let notice = controller.notice, !controller.isMiniPlayer {
                 PlayerNoticeView(notice: notice)
@@ -165,7 +165,9 @@ struct NativePlayerView: View {
                     .transition(Theme.Motion.panelTransition)
             }
             if controller.showSubtitleSearch {
-                SubtitleSearchSheet(playback: playback, controller: controller, language: preferredSubtitleLanguages.first ?? "en")
+                SubtitleSearchSheet(
+                    playback: playback, controller: controller, language: preferredSubtitleLanguages.first ?? "en", search: controller.subtitleSearch
+                )
                     .transition(Theme.Motion.panelTransition)
             }
         }
@@ -201,6 +203,10 @@ struct NativePlayerView: View {
             upNextDismissed = false
             nowPlaying.setItem(playback.movie, artworkURL: model.imageURL(playback.movie, .primary, height: 600))
             revealControls()
+        }
+        // Changed here or in the settings window: heard at once, and for the next episodes.
+        .onChange(of: [model.settings.values.dialogueBoost, String(model.settings.values.nightMode)]) { _, _ in
+            controller.engine?.setSound(model.settings.values)
         }
         // Same video, another stream (quality, conversion).
         .onChange(of: playback.url) { _, _ in prepareStream() }
@@ -606,7 +612,7 @@ struct PlayerInfoSheet: View {
         case "EAC3": return "Dolby Digital+ (E-AC-3)"
         case "AC3": return "Dolby Digital (AC-3)"
         case "TRUEHD": return "Dolby TrueHD"
-        case "FLAC": return "FLAC (Lossless)"
+        case "FLAC": return tr("FLAC (Lossless)")
         case "ALAC": return "ALAC (Apple Lossless)"
         case "AAC": return "AAC"
         case "MP3": return "MP3"
@@ -634,13 +640,17 @@ struct PlayerInfoSheet: View {
     static func formatChannels(layout: String, count: Int) -> String? {
         let clean = layout.trimmingCharacters(in: .whitespacesAndNewlines)
         if !clean.isEmpty {
-            let label = clean.prefix(1).uppercased() + clean.dropFirst()
-            return count > 0 ? "\(label) (\(count) ch)" : label
+            let label = switch clean.lowercased() {
+            case "mono": tr("Mono")
+            case "stereo": tr("Stereo")
+            default: clean.prefix(1).uppercased() + clean.dropFirst()
+            }
+            return count > 0 ? tr("\(label) (\(count) ch)") : label
         }
         guard count > 0 else { return nil }
         switch count {
-        case 1: return "Mono (1 ch)"
-        case 2: return "Stereo (2 ch)"
+        case 1: return tr("\(tr("Mono")) (\(1) ch)")
+        case 2: return tr("\(tr("Stereo")) (\(2) ch)")
         default: return tr("\(count) channels")
         }
     }
@@ -662,7 +672,7 @@ struct PlayerInfoSheet: View {
         switch raw.lowercased() {
         case "": return nil
         case "coreaudio": return "macOS CoreAudio"
-        case "coreaudio_exclusive": return "macOS CoreAudio (Exclusive)"
+        case "coreaudio_exclusive": return tr("macOS CoreAudio (Exclusive)")
         default: return raw
         }
     }

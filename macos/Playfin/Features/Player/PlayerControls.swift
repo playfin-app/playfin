@@ -253,7 +253,7 @@ struct PlayerControlsOverlay: View {
                     VStack(spacing: 0) {
                         TrackPopover(kind: .audio, groups: controller.audioGroups, isActive: true,
                                      onSelect: { controller.selectAudio(id: $0) }, onDisable: nil)
-                        if let model { SoundOptions(controller: controller, settings: model.settings) }
+                        if let model { SoundOptions(settings: model.settings) }
                     }
                 }
                 PlayerDockPopoverButton(
@@ -1181,7 +1181,6 @@ struct OptionsPopover: View {
 
 /// Under the audio tracks: voices and night mode, applied at once and kept for the following videos.
 struct SoundOptions: View {
-    let controller: PlayerController
     @Bindable var settings: SettingsModel
 
     var body: some View {
@@ -1201,8 +1200,6 @@ struct SoundOptions: View {
         .padding(.horizontal, 18)
         .padding(.bottom, 16)
         .frame(width: 300)
-        .onChange(of: settings.values.dialogueBoost) { _, _ in controller.engine?.setSound(settings.values) }
-        .onChange(of: settings.values.nightMode) { _, _ in controller.engine?.setSound(settings.values) }
     }
 }
 

@@ -232,13 +232,11 @@ extension Movie {
 
     /// Text of an episode's play button: "Resume S1:E3" or "Play S1:E3".
     var playButtonTitle: String {
-        var code = ""
-        if let season = parentIndexNumber, let episode = indexNumber {
-            code = " S\(season):E\(episode)"
-        } else if let episode = indexNumber {
-            code = " " + tr("episode \(episode)")
-        }
-        return (resumeSeconds > 0 ? tr("Resume") : tr("Play")) + code
+        let isStarted = resumeSeconds > 0
+        guard let episode = indexNumber else { return isStarted ? tr("Resume") : tr("Play") }
+        guard let season = parentIndexNumber else { return isStarted ? tr("Resume episode \(episode)") : tr("Play episode \(episode)") }
+        let code = "S\(season):E\(episode)"
+        return isStarted ? tr("Resume \(code)") : tr("Play \(code)")
     }
 
     var isSeason: Bool { typeIs(["Season"]) }

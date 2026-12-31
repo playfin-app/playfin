@@ -7,6 +7,16 @@
     "%@ %@" : {
       "shouldTranslate" : false
     },
+    "%@ (%lld ch)" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ (%lld canaux)"
+          }
+        }
+      }
+    },
     "%@ (%lld)" : {
       "shouldTranslate" : false
     },
@@ -16,6 +26,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ Les deux se règlent aussi dans le lecteur, dans le menu audio."
+          }
+        }
+      }
+    },
+    "%@ GiB" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ Gio"
           }
         }
       }
@@ -35,7 +55,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ restantes"
+            "value" : "Encore %@"
           }
         }
       }
@@ -79,6 +99,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@, affiché en HDR"
+          }
+        }
+      }
+    },
+    "%@s" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Années %@"
           }
         }
       }
@@ -295,6 +325,16 @@
         }
       }
     },
+    "%u MiB" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%u Mio"
+          }
+        }
+      }
+    },
     "%u connections" : {
       "localizations" : {
         "fr" : {
@@ -320,6 +360,16 @@
     },
     "%u s" : {
       "shouldTranslate" : false
+    },
+    "%u subtitle tracks in an unsupported format" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%u pistes de sous-titres dans un format non pris en charge"
+          }
+        }
+      }
     },
     "/10" : {
       "shouldTranslate" : false
@@ -394,6 +444,16 @@
         }
       }
     },
+    "1 download" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 téléchargement"
+          }
+        }
+      }
+    },
     "1 episode" : {
       "localizations" : {
         "fr" : {
@@ -410,6 +470,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "1 élément"
+          }
+        }
+      }
+    },
+    "1 item in total" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 élément au total"
+          }
+        }
+      }
+    },
+    "1 subtitle track in an unsupported format" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 piste de sous-titres dans un format non pris en charge"
           }
         }
       }
@@ -450,6 +530,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Une application macOS pour Jellyfin"
+          }
+        }
+      }
+    },
+    "AV1: hardware decoding only on M3 chips and newer" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AV1 : décodage matériel seulement à partir des puces M3"
           }
         }
       }
@@ -1734,6 +1824,26 @@
         }
       }
     },
+    "Dolby Vision profile 5 (no HDR10 base): the colours may look wrong with this player" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dolby Vision profil 5 (sans base HDR10) : les couleurs peuvent être fausses avec ce lecteur"
+          }
+        }
+      }
+    },
+    "Dolby Vision: played as its HDR10 / HLG / SDR base" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dolby Vision : lu dans sa base HDR10 / HLG / SDR"
+          }
+        }
+      }
+    },
     "Download" : {
       "localizations" : {
         "fr" : {
@@ -1870,6 +1980,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Téléchargements (%lld)"
+          }
+        }
+      }
+    },
+    "Downloads (⌘3)" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Téléchargements (⌘3)"
           }
         }
       }
@@ -2017,6 +2137,16 @@
         }
       }
     },
+    "FLAC (Lossless)" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "FLAC (sans perte)"
+          }
+        }
+      }
+    },
     "Failed" : {
       "localizations" : {
         "fr" : {
@@ -2123,6 +2253,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Chercher des sous-titres en ligne…"
+          }
+        }
+      }
+    },
+    "Finding the HDR films requires a connection to the Jellyfin server." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pour trouver les films en HDR, il faut être connecté au serveur Jellyfin."
           }
         }
       }
@@ -2629,6 +2769,22 @@
         }
       }
     },
+    "Listened (titles)" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Écoutés"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Listened"
+          }
+        }
+      }
+    },
     "Listening status" : {
       "localizations" : {
         "fr" : {
@@ -2734,7 +2890,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Fait pour ce fichier"
+            "value" : "Faits pour ce fichier"
           }
         }
       }
@@ -2885,6 +3041,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mode"
+          }
+        }
+      }
+    },
+    "Mono" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mono"
           }
         }
       }
@@ -3319,6 +3485,16 @@
         }
       }
     },
+    "No playable audio track" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune piste audio lisible"
+          }
+        }
+      }
+    },
     "No playlist yet." : {
       "localizations" : {
         "fr" : {
@@ -3489,6 +3665,22 @@
         }
       }
     },
+    "Off (timer)" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Off"
+          }
+        }
+      }
+    },
     "Office" : {
       "localizations" : {
         "fr" : {
@@ -3605,6 +3797,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ouvrir"
+          }
+        }
+      }
+    },
+    "Open (profile)" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvert"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open"
           }
         }
       }
@@ -3965,6 +4173,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Lecture / pause"
+          }
+        }
+      }
+    },
+    "Play episode %d" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lire l’épisode %d"
           }
         }
       }
@@ -4397,7 +4615,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lu"
+            "value" : "Lus"
           }
         }
       }
@@ -4672,6 +4890,16 @@
         }
       }
     },
+    "Resume episode %d" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reprendre l’épisode %d"
+          }
+        }
+      }
+    },
     "Resume playback" : {
       "localizations" : {
         "fr" : {
@@ -4807,7 +5035,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Voir tout ce où apparaît %@"
+            "value" : "Voir tous les titres avec %@"
           }
         }
       }
@@ -6262,6 +6490,16 @@
         }
       }
     },
+    "Unsupported video codec: %@" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Codec vidéo non pris en charge : %@"
+          }
+        }
+      }
+    },
     "Unwatched" : {
       "localizations" : {
         "fr" : {
@@ -6542,6 +6780,22 @@
         }
       }
     },
+    "Watched (titles)" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vus"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Watched"
+          }
+        }
+      }
+    },
     "Welcome to Playfin" : {
       "localizations" : {
         "fr" : {
@@ -6672,12 +6926,22 @@
         }
       }
     },
-    "episode %d" : {
+    "external" : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "épisode %d"
+            "value" : "externe"
+          }
+        }
+      }
+    },
+    "forced" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "forcée"
           }
         }
       }
@@ -6704,6 +6968,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "réseau local"
+          }
+        }
+      }
+    },
+    "macOS CoreAudio (Exclusive)" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS CoreAudio (exclusif)"
           }
         }
       }

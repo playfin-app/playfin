@@ -90,10 +90,13 @@ extension AppModel {
     /// removed with a message, rather than an empty grid that would be wrong.
     func hdrIds(for filters: Binding<MediaFilters>, in libraryId: String?) async -> Set<String>? {
         guard filters.wrappedValue.picture == .hdr else { return [] }
+        let client = client
         if let ids = await hdrMovieIds(in: libraryId) { return ids }
-        guard !Task.isCancelled else { return nil }
+        // Another profile was opened, or the session has expired: the choice is not to be forgotten for that.
+        guard !Task.isCancelled, let client, self.client === client else { return nil }
         filters.wrappedValue.picture = nil
-        if client != nil, !isServerUnreachable { offlineAlertMessage = tr("The server could not tell which films are in HDR.") }
+        offlineAlertMessage = isServerUnreachable
+            ? tr("Finding the HDR films requires a connection to the Jellyfin server.") : tr("The server could not tell which films are in HDR.")
         return nil
     }
 }
@@ -141,5 +144,5 @@ struct MediaFilterMenu: View {
         .accessibilityLabel("More filters")
     }
 
-    static func name(ofDecade decade: Int) -> String { "\(String(decade))s" }
+    static func name(ofDecade decade: Int) -> String { tr("\(String(decade))s") }
 }

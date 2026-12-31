@@ -92,13 +92,20 @@ extension AppModel {
 
     /// Natural end of a video: the next episode, or the next video of the list, starts when auto-play is on.
     func playbackFinished() {
-        guard !sleepTimer.itemFinished(), goesOnAutomatically, upNext != nil else { return }
+        guard !stopsHere(videoController), goesOnAutomatically, upNext != nil else { return }
         if StillWatching.mustAsk(startedAlone: startedAlone, limit: settings.values.askStillWatchingAfter) {
             isAskingStillWatching = true
             return
         }
         startedAlone += 1
         playUpNext()
+    }
+
+    /// The sleep timer ends with this item, or has just ended: the sound was going down when the item finished.
+    private func stopsHere(_ controller: PlayerController?) -> Bool {
+        let wasFading = controller?.isFadingOut == true
+        if wasFading { controller?.cancelFade() }
+        return sleepTimer.itemFinished() || wasFading
     }
 
     /// The mouse, a key or a button of the player: someone is watching.
@@ -147,6 +154,7 @@ extension AppModel {
     /// Stops inline audio playback and dismisses the bottom mini bar / expanded audio view.
     func stopMusic() {
         musicPlayback = nil
+        musicController.cancelFade()
         if playback == nil { sleepTimer.cancel() }
         isMusicPlayerExpanded = false
         nextMusicTrack = nil
@@ -172,7 +180,7 @@ extension AppModel {
 
     /// Natural end of a song or audiobook part: advances automatically to the next item in `musicQueue`.
     func musicPlaybackFinished() {
-        guard !sleepTimer.itemFinished() else { return }
+        guard !stopsHere(musicController) else { return }
         playNextMusicTrack(fromStart: true)
     }
 

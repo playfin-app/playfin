@@ -153,7 +153,7 @@ struct LibraryGridView: View {
                             }
                             .padding(.vertical, 20)
                         } else if model.libraryItems.count >= Int(model.libraryTotalCount) && model.libraryTotalCount > 0 {
-                            Text("\(model.libraryTotalCount) items in total")
+                            Text(model.libraryTotalCount == 1 ? "1 item in total" : "\(model.libraryTotalCount) items in total")
                                 .font(.caption)
                                 .foregroundStyle(.tertiary)
                                 .padding(.vertical, 24)
@@ -198,7 +198,9 @@ struct LibraryGridView: View {
             if model.isLoadingLibrary && model.libraryItems.isEmpty { return }
             let items = model.libraryItems
             let query = gridQuery
-            guard let hdrIds = await model.hdrIds(for: $media, in: libraryId) else { return }
+            // Not for a library of books or music, whose filters do not count.
+            let hdrIds = query.media.picture == .hdr ? await model.hdrIds(for: $media, in: libraryId) : []
+            guard let hdrIds else { return }
             let built = await Task.detached(priority: .userInitiated) {
                 GridContentBuilder.build(items: items, query: query, hdrIds: hdrIds)
             }.value
@@ -225,6 +227,10 @@ struct LibraryGridView: View {
     private func normalizeFiltersForProfile() {
         if !filterProfile.showsStatusFilter && watchFilter != .all {
             watchFilter = .all
+        }
+        // Not before the content is known: the kind of a library is sometimes read from it.
+        if filterProfile != .video, media.isActive, model.loadedLibraryId == libraryId, !model.libraryItems.isEmpty {
+            media = MediaFilters()
         }
         if !filterProfile.sortOptions.contains(sortOption) {
             sortOption = .titleAsc

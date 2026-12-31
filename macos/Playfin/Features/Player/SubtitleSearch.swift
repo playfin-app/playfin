@@ -32,12 +32,13 @@ final class SubtitleSearch {
         addingFailed = false
         do {
             let found = try await client.searchOnlineSubtitles(itemId: playback.versionId ?? playback.movie.id, language: language)
-            guard round == self.round else { return }
+            guard round == self.round, model.client === client else { return }
             state = .found(found)
         } catch {
             if model.isSessionExpired(error) { model.fail(error, for: client) }
-            guard round == self.round else { return }
-            state = .failed(Self.message(for: error))
+            guard round == self.round, model.client === client || model.client == nil else { return }
+            // The window was closed meanwhile: searched again at its next opening.
+            state = Task.isCancelled ? .idle : .failed(Self.message(for: error))
         }
     }
 
@@ -49,39 +50,42 @@ final class SubtitleSearch {
         }
     }
 
-    /// Has the server download them, then waits until it lists them with the video. Nil if they do not come.
+    /// Has the server download them, then waits until it lists them with the video. Nil if they do not come, or if the
+    /// video is no longer the one being played.
     func add(_ subtitle: OnlineSubtitle, to playback: Playback, _ model: AppModel) async -> ExternalSubtitle? {
         guard addingId == nil, let client = model.client else { return nil }
         addingId = subtitle.id
         addingFailed = false
         defer { addingId = nil }
+        let isCurrent = { model.client === client && model.playback?.fileKey == playback.fileKey }
         let list = { try await client.externalSubtitles(itemId: playback.movie.id, sourceId: playback.versionId) }
         do {
             let before = try await list()
             try await client.downloadOnlineSubtitle(itemId: playback.versionId ?? playback.movie.id, subtitleId: subtitle.id)
             for _ in 0..<attempts {
                 try await Task.sleep(for: pause)
+                guard isCurrent() else { return nil }
                 if let added = Self.added(in: try await list(), since: before) {
                     model.mediaVersionsCache[playback.movie.id] = nil // described again with them
                     return added
                 }
             }
+        } catch is CancellationError {
+            return nil
         } catch {
             if model.isSessionExpired(error) { model.fail(error, for: client) }
         }
-        addingFailed = true
+        addingFailed = isCurrent()
         return nil
     }
 
-    /// The new one. Not found by its address: the server numbers the others again.
+    /// The new one. Not found by its address: the server numbers the others again. An old server does not tell the file:
+    /// the name and the language then have to do.
     static func added(in after: [ExternalSubtitle], since before: [ExternalSubtitle]) -> ExternalSubtitle? {
+        func key(_ subtitle: ExternalSubtitle) -> String { subtitle.path ?? "\(subtitle.language ?? "")|\(subtitle.title)" }
         var known: [String: Int] = [:]
-        func key(_ subtitle: ExternalSubtitle) -> String { "\(subtitle.language ?? "")|\(subtitle.title)" }
         for subtitle in before { known[key(subtitle), default: 0] += 1 }
-        return after.last { subtitle in
-            let count = known[key(subtitle)] ?? 0
-            return after.filter { key($0) == key(subtitle) }.count > count
-        }
+        return after.last { subtitle in after.filter { key($0) == key(subtitle) }.count > known[key(subtitle)] ?? 0 }
     }
 }
 
@@ -99,7 +103,7 @@ enum OnlineSubtitleText {
     static func details(_ subtitle: OnlineSubtitle) -> String {
         [
             subtitle.provider, subtitle.format?.uppercased(),
-            subtitle.downloads.map { tr("\($0.formatted()) downloads") }, subtitle.rating.map { "★ " + String(format: "%.1f", $0) }
+            subtitle.downloads.map { $0 == 1 ? tr("1 download") : tr("\($0.formatted()) downloads") }, subtitle.rating.map { "★ " + String(format: "%.1f", $0) }
         ].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 }
@@ -109,8 +113,8 @@ struct SubtitleSearchSheet: View {
     let playback: Playback
     let controller: PlayerController
     @State var language: String
-    /// Not private: a rendering test shows results.
-    @State var search = SubtitleSearch()
+    let search: SubtitleSearch
+    @State private var searchedLanguage: String?
     @Environment(AppModel.self) private var model
 
     var body: some View {
@@ -140,7 +144,12 @@ struct SubtitleSearchSheet: View {
         .frame(width: 520)
         .background(RoundedRectangle(cornerRadius: 16).fill(.regularMaterial).shadow(radius: 30))
         .environment(\.colorScheme, .dark)
-        .task(id: language) { await search.search(language: language, for: playback, model) }
+        .task(id: language) {
+            // Opened again: the results are still there.
+            if searchedLanguage != language || search.state == .idle { await search.search(language: language, for: playback, model) }
+            searchedLanguage = language
+        }
+        .onAppear { if case .found = search.state { searchedLanguage = language } }
     }
 
     @ViewBuilder
@@ -178,7 +187,7 @@ struct SubtitleSearchSheet: View {
         Button { add(subtitle) } label: {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(subtitle.name.isEmpty ? "Subtitles" : subtitle.name).lineLimit(1).truncationMode(.middle)
+                    Text(subtitle.name.isEmpty ? tr("Subtitles") : subtitle.name).lineLimit(1).truncationMode(.middle)
                     HStack(spacing: 6) {
                         ForEach(OnlineSubtitleText.badges(subtitle), id: \.self) { badge in
                             Text(badge)
@@ -206,9 +215,8 @@ struct SubtitleSearchSheet: View {
     }
 
     private func add(_ subtitle: OnlineSubtitle) {
-        let url = playback.url
         Task {
-            guard let added = await search.add(subtitle, to: playback, model), model.playback?.url == url else { return }
+            guard let added = await search.add(subtitle, to: playback, model) else { return }
             controller.engine?.show(added)
             controller.showSubtitleSearch = false
             controller.show(PlayerNotice(text: tr("Subtitles added"), systemImage: "captions.bubble"))

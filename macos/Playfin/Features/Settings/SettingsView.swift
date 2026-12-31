@@ -328,9 +328,9 @@ private struct CacheSlider: View {
             return seconds == 0 ? "\(minutes) min" : tr("\(minutes) min \(seconds) s")
         }
         if unit == "MiB", value >= 1024 {
-            return String(format: "%.1f GiB", Double(value) / 1024)
+            return tr("\(String(format: "%.1f", Double(value) / 1024)) GiB")
         }
-        return "\(value) \(unit)"
+        return unit == "MiB" ? tr("\(value) MiB") : "\(value) \(unit)"
     }
 }
 

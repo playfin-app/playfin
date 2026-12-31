@@ -50,6 +50,7 @@ final class SubtitleSearchTests: AppTestCase {
             return (200, Self.item(count < 4 ? ["French - External"] : ["French - New", "French - External"]))
         }
         defer { stop() }
+        model.playback = film()
         let search = SubtitleSearch()
         search.pause = .milliseconds(20)
         let added = await search.add(found, to: film(), model)
@@ -64,6 +65,7 @@ final class SubtitleSearchTests: AppTestCase {
             line.hasPrefix("POST") ? (204, "") : line.hasPrefix("GET /Items/film?") ? (200, Self.item(["French"])) : nil
         }
         defer { stop() }
+        model.playback = film()
         let search = SubtitleSearch()
         search.pause = .milliseconds(5)
         search.attempts = 3
@@ -71,6 +73,26 @@ final class SubtitleSearchTests: AppTestCase {
         XCTAssertNil(added)
         XCTAssertTrue(search.addingFailed)
         XCTAssertNotNil(model.client)
+    }
+
+    /// The player is closed, or another profile opened, while the server downloads: nobody waits for them any more.
+    func testLeavingTheVideoStopsTheWait() async throws {
+        for switchesProfile in [true, false] {
+            let (model, requests, stop) = try await makeModel { line in
+                line.hasPrefix("POST") ? (204, "") : line.hasPrefix("GET /Items/film?") ? (200, Self.item(["French"])) : nil
+            }
+            defer { stop() }
+            model.playback = film()
+            let search = SubtitleSearch()
+            search.pause = .milliseconds(60)
+            let adding = Task { await search.add(found, to: film(), model) }
+            for _ in 0..<200 where !requests.withLock({ $0.contains { $0.hasPrefix("POST") } }) { try await Task.sleep(nanoseconds: 5_000_000) }
+            if switchesProfile { model.reset() } else { model.playback = nil }
+            let added = await adding.value
+            XCTAssertNil(added)
+            XCTAssertFalse(search.addingFailed)
+            XCTAssertLessThan(requests.withLock { $0.filter { $0.hasPrefix("GET /Items/film?") }.count }, 5)
+        }
     }
 
     func testALateAnswerOfAnotherLanguageIsIgnored() async throws {
@@ -120,5 +142,10 @@ final class SubtitleSearchTests: AppTestCase {
         let same = ExternalSubtitle(url: "1", title: "French", language: "fre")
         XCTAssertNil(SubtitleSearch.added(in: [same], since: [same]))
         XCTAssertNotNil(SubtitleSearch.added(in: [same, same], since: [same]), "a second one with the same name")
+        // The same name twice: only the file tells which one is new, wherever the server puts it.
+        let old = ExternalSubtitle(url: "/0/", title: "French", language: "fre", path: "/films/a.fre.srt")
+        let new = ExternalSubtitle(url: "/0/", title: "French", language: "fre", path: "/films/a.fre.0.srt")
+        let moved = ExternalSubtitle(url: "/1/", title: "French", language: "fre", path: "/films/a.fre.srt")
+        XCTAssertEqual(SubtitleSearch.added(in: [new, moved], since: [old])?.path, new.path)
     }
 }

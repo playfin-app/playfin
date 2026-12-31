@@ -42,7 +42,7 @@ struct SecondaryAddressSheet: View {
                         .foregroundStyle(.secondary)
                     Picker("", selection: $secondaryAddressLabel) {
                         Text("Remote").tag("Remote")
-                        Text("Home").tag("Home")
+                        Text("Home (address)").tag("Home")
                         Text("Office").tag("Office")
                     }
                     .pickerStyle(.menu)
@@ -92,7 +92,7 @@ struct SecondaryAddressSheet: View {
         do {
             try await model.addSecondaryAddress(url: clean, label: secondaryAddressLabel)
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = model.message(for: error)
         }
     }
 }

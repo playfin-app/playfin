@@ -67,9 +67,9 @@ final class MediaFilterTests: AppTestCase {
         defer { try? FileManager.default.removeItem(at: dir) }
         let state = OSAllocatedUnfairLock(initialState: (count: 0, fails: true))
         let server = try await MockHttpServer.start(handler: { request in
-            guard request.contains("fields=MediaStreams") else { return (200, #"{"Items":[]}"#) }
+            guard request.contains("fields=MediaSources") else { return (200, #"{"Items":[]}"#) }
             let fails = state.withLock { $0.count += 1; return $0.fails }
-            return fails ? (500, "") : (200, #"{"Items":[{"Id":"a","MediaStreams":[{"Type":"Video","VideoRange":"HDR"}]}]}"#)
+            return fails ? (500, "") : (200, #"{"Items":[{"Id":"a","MediaSources":[{"MediaStreams":[{"Type":"Video","VideoRange":"HDR"}]}]}]}"#)
         })
         defer { server.stop() }
         let model = makeLibraryModel(server: server, tempDir: dir)
@@ -92,5 +92,16 @@ final class MediaFilterTests: AppTestCase {
             XCTAssertEqual(ids, ["a"])
         }
         XCTAssertEqual(state.withLock { $0.count }, 2)
+
+        // The profile is closed during the question: its choice is not forgotten, and the next one gets no message.
+        model.hdrIdsCache = [:]
+        model.offlineAlertMessage = nil
+        let asking = Task { await model.hdrIds(for: binding, in: "lib") }
+        await Task.yield()
+        model.reset()
+        let late = await asking.value
+        XCTAssertNil(late)
+        XCTAssertEqual(filters.picture, .hdr)
+        XCTAssertNil(model.offlineAlertMessage)
     }
 }

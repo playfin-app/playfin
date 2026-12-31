@@ -91,7 +91,7 @@ private struct ServerSection: View {
         Section("Add an address to \(serverName)") {
             HStack {
                 Picker("", selection: $newLabel) {
-                    Text("Remote").tag("Remote"); Text("Home").tag("Home"); Text("Office").tag("Office")
+                    Text("Remote").tag("Remote"); Text("Home (address)").tag("Home"); Text("Office").tag("Office")
                 }
                 .labelsHidden()
                 .frame(width: 110)
@@ -160,7 +160,7 @@ private struct ServerSection: View {
                 Text(profile.userName)
                 HStack(spacing: 6) {
                     if profile.isPrimary { Text("Primary profile (opened at launch)") }
-                    if profile.id == model.activeProfileKey { Text("Open").foregroundStyle(Theme.Colors.reachable) }
+                    if profile.id == model.activeProfileKey { Text("Open (profile)").foregroundStyle(Theme.Colors.reachable) }
                 }
                 .font(.caption).foregroundStyle(.secondary)
             }
@@ -194,7 +194,7 @@ private struct ServerSection: View {
                 HStack(spacing: 6) {
                     Text(address.shownLabel).bold()
                     if address.isLocal { badge(tr("local network")) }
-                    if forced == address.url { badge("forced", color: Theme.Colors.warning) }
+                    if forced == address.url { badge(tr("forced"), color: Theme.Colors.warning) }
                 }
                 Text(address.url).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
                 if !address.isLocal, addressSendsTokenUnencrypted(url: address.url) {
@@ -248,7 +248,7 @@ private struct ServerSection: View {
             Button("Save") {
                 Task {
                     do {
-                        try await model.editAddress(forServer: serverId, at: index, label: editLabel, url: editURL)
+                        try await model.editAddress(forServer: serverId, at: index, label: savedLabel(at: index), url: editURL)
                         editing = nil
                         errorMessage = nil
                     } catch {
@@ -259,6 +259,12 @@ private struct ServerSection: View {
             Button("Cancel") { editing = nil }
         }
         .textFieldStyle(.roundedBorder)
+    }
+
+    /// A name of the app that was not touched is saved in English, as before.
+    private func savedLabel(at index: Int) -> String {
+        guard addresses.indices.contains(index), editLabel == addresses[index].shownLabel else { return editLabel }
+        return addresses[index].label
     }
 
     private func badge(_ text: String, color: Color = .secondary) -> some View {

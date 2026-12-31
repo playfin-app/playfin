@@ -175,7 +175,7 @@ struct PlayerWindowContent: View {
                 trickplay: model.trickplay,
                 initialVolume: model.settings.values.playerVolume,
                 onVolumeChange: { model.settings.values.playerVolume = $0 },
-                upNext: model.goesOnAutomatically && model.sleepTimer.choice != .endOfItem ? model.upNext : nil,
+                upNext: model.goesOnAutomatically && model.sleepTimer.choice != .end ? model.upNext : nil,
                 onPlayUpNext: { model.playUpNext() },
                 nextEpisode: model.upNext,
                 previousEpisode: model.previousEpisode,

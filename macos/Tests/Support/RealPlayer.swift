@@ -6,7 +6,7 @@ import XCTest
 /// Small video files made by macOS, for the tests with the real player.
 enum TestVideo {
     /// `sound`: with a silent AAC track.
-    static func make(seconds: Int, sound: Bool = false) async throws -> Data {
+    static func make(seconds: Int, sound: Bool = false, channels: Int = 1) async throws -> Data {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("jn-conv-\(UUID().uuidString).mp4")
         defer { try? FileManager.default.removeItem(at: url) }
         let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
@@ -17,13 +17,13 @@ enum TestVideo {
         let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: nil)
         writer.add(input)
         let audio = AVAssetWriterInput(mediaType: .audio, outputSettings: [
-            AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 44_100, AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 64_000
+            AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 44_100, AVNumberOfChannelsKey: channels, AVEncoderBitRateKey: 64_000 * channels
         ])
         if sound { writer.add(audio) }
         writer.startWriting()
         writer.startSession(atSourceTime: .zero)
         if sound {
-            XCTAssertTrue(audio.append(try silence(seconds: seconds)))
+            XCTAssertTrue(audio.append(try silence(seconds: seconds, channels: channels)))
             audio.markAsFinished()
         }
         var buffer: CVPixelBuffer?
@@ -38,8 +38,8 @@ enum TestVideo {
         return try Data(contentsOf: url)
     }
 
-    private static func silence(seconds: Int) throws -> CMSampleBuffer {
-        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1))
+    private static func silence(seconds: Int, channels: Int) throws -> CMSampleBuffer {
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: AVAudioChannelCount(channels)))
         let pcm = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(seconds * 44_100)))
         pcm.frameLength = pcm.frameCapacity
         var sample: CMSampleBuffer?
@@ -86,7 +86,8 @@ final class RealPlayer {
         view.onUnplayable = { [told] problem, _ in told.problems.append(problem); return converts }
     }
 
-    func play(_ file: URL, subtitles: [ExternalSubtitle] = [], tracks: TrackPreference? = nil) {
+    func play(_ file: URL, subtitles: [ExternalSubtitle] = [], tracks: TrackPreference? = nil, movie other: Movie? = nil) {
+        let movie = other ?? movie
         let playback = Playback(
             movie: movie, url: file.path, httpHeader: "", startSeconds: 0, subtitles: subtitles, initialTracks: tracks
         )

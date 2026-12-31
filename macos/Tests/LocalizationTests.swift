@@ -13,15 +13,20 @@ final class LocalizationTests: XCTestCase {
     func testTheTranslationsKeepTheValuesOfTheTexts() throws {
         let french = try texts("fr")
         XCTAssertGreaterThan(french.count, 600)
-        let format = try NSRegularExpression(pattern: "%(?:[0-9]+\\$)?(lld|llu|[@duf])")
-        func values(_ text: String) -> [String] {
-            format.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap { match in
-                Range(match.range(at: 1), in: text).map { String(text[$0]) }
+        let format = try NSRegularExpression(pattern: "%(?:([0-9]+)\\$)?[-+ 0#]*[0-9]*(?:\\.[0-9]+)?(lld|llu|ld|lu|[@dufs])")
+        // The kind of each value, by its place: "%2$@ %1$lld" and "%lld %@" have the same ones.
+        func values(_ original: String) -> [Int: String] {
+            let text = original.replacingOccurrences(of: "%%", with: "")
+            var found: [Int: String] = [:]
+            for (order, match) in format.matches(in: text, range: NSRange(text.startIndex..., in: text)).enumerated() {
+                let place = Range(match.range(at: 1), in: text).flatMap { Int(text[$0]) } ?? order + 1
+                found[place] = Range(match.range(at: 2), in: text).map { String(text[$0]) }
             }
+            return found
         }
+        XCTAssertEqual(values("%2$@ à %1$lld %%"), values("%lld %% at %@"))
         for (key, value) in french {
             XCTAssertFalse(value.isEmpty, key)
-            // In the same order: no text gives its values with their numbers.
             XCTAssertEqual(values(key), values(value), key)
         }
     }

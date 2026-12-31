@@ -1213,6 +1213,7 @@ impl DownloadManager {
                     url: path,
                     title: language.clone(),
                     language: Some(language),
+                    path: None,
                 })
             })
             .collect()

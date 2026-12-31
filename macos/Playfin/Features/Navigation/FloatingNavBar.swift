@@ -118,7 +118,7 @@ struct FloatingNavBar: View {
                 .buttonStyle(PressableButtonStyle())
                 .help(model.downloads.activeCount > 0
                       ? tr("Downloads (\(model.downloads.activeCount) in progress)")
-                      : "Downloads (⌘3)")
+                      : tr("Downloads (⌘3)"))
                 .accessibilityLabel("Downloads")
                 .transition(.opacity.combined(with: .scale(scale: 0.9)))
             }

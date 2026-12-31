@@ -53,18 +53,22 @@ enum CaptureFile {
     /// Never writes over another picture: the same instant can be taken twice.
     static func save(_ image: CGImage, name: String, in folder: URL = folder) throws -> URL {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        var url = folder.appendingPathComponent("\(name).png")
-        var number = 2
-        while FileManager.default.fileExists(atPath: url.path) {
-            url = folder.appendingPathComponent("\(name) (\(number)).png")
-            number += 1
-        }
-        guard let destination = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil) else {
+        let png = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(png, UTType.png.identifier as CFString, 1, nil) else {
             throw CocoaError(.fileWriteUnknown)
         }
         CGImageDestinationAddImage(destination, image, nil)
         guard CGImageDestinationFinalize(destination) else { throw CocoaError(.fileWriteUnknown) }
-        return url
+        for number in 1...1000 {
+            let url = folder.appendingPathComponent(number == 1 ? "\(name).png" : "\(name) (\(number)).png")
+            do {
+                try (png as Data).write(to: url, options: .withoutOverwriting)
+                return url
+            } catch CocoaError.fileWriteFileExists {
+                continue
+            }
+        }
+        throw CocoaError(.fileWriteFileExists)
     }
 }
 

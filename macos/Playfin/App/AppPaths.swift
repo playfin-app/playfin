@@ -49,6 +49,7 @@ enum AppPaths {
     }
 
     /// Preferences: a separate domain during tests.
+    static var defaultsDomain: String { isRunningTests ? "\(bundleName).tests" : Bundle.main.bundleIdentifier ?? bundleName }
     static var defaults: UserDefaults {
         isRunningTests ? (UserDefaults(suiteName: "\(bundleName).tests") ?? .standard) : .standard
     }

@@ -38,7 +38,7 @@ final class PlayerComfortTests: AppTestCase {
     // MARK: Second subtitles
 
     func testTwoSubtitlesAtTheSameTime() async throws {
-        let file = try save(try await TestVideo.make(seconds: 8))
+        let file = try save(try await TestVideo.make(seconds: 12))
         let player = RealPlayer(movie: makeItem(id: "film", type: "Movie"))
         defer { player.close() }
         let controller = player.controller
@@ -46,33 +46,52 @@ final class PlayerComfortTests: AppTestCase {
         await waitUntil { controller.isVideoShown && controller.subtitleTracks.count == 3 }
         XCTAssertEqual(controller.subtitleTracks.count, 3)
         func id(_ language: String) throws -> Int { try XCTUnwrap(controller.subtitleTracks.first { $0.language == language }?.id) }
+        /// What mpv shows, then what the app says once it has read it again.
+        func expect(_ first: Int?, _ second: Int?, _ message: String, line: UInt = #line) async {
+            func text(_ id: Int?) -> String { id.map(String.init) ?? "no" }
+            await waitUntil(4) { player.view.mpvProperty("sid") == text(first) && player.view.mpvProperty("secondary-sid") == text(second) }
+            XCTAssertEqual(player.view.mpvProperty("sid"), text(first), message, line: line)
+            XCTAssertEqual(player.view.mpvProperty("secondary-sid"), text(second), message, line: line)
+            await waitUntil(4) {
+                controller.subtitleTracks.first(where: \.isSelected)?.id == first && controller.subtitleTracks.first(where: \.isSecond)?.id == second
+                    && controller.selectedSubtitleId == first && controller.selectedSecondSubtitleId == second
+            }
+            XCTAssertEqual(controller.selectedSubtitleId, first, message, line: line)
+            XCTAssertEqual(controller.selectedSecondSubtitleId, second, message, line: line)
+        }
 
         controller.selectSubtitle(id: try id("fr"))
         XCTAssertEqual(controller.secondSubtitleChoices.map(\.title).sorted(), ["English", "German"], "not the one already shown")
         controller.selectSecondSubtitle(id: try id("en"))
-        try await Task.sleep(nanoseconds: 700_000_000) // read again from mpv
-        XCTAssertEqual(controller.selectedSubtitleId, try id("fr"))
-        XCTAssertEqual(controller.selectedSecondSubtitleId, try id("en"))
-        XCTAssertEqual(controller.subtitleTracks.filter(\.isSelected).map(\.language), ["fr"], "the second one is not the current one")
-        XCTAssertEqual(controller.subtitleTracks.filter(\.isSecond).map(\.language), ["en"])
+        await expect(try id("fr"), try id("en"), "both")
         XCTAssertEqual(controller.currentTracks.secondSubtitleLanguage, "en")
-
-        // The second one becomes the first: it is not shown twice.
         controller.selectSubtitle(id: try id("en"))
-        try await Task.sleep(nanoseconds: 700_000_000)
-        XCTAssertEqual(controller.selectedSubtitleId, try id("en"))
-        XCTAssertNil(controller.selectedSecondSubtitleId)
-
-        // C turns both off, then both on.
+        await expect(try id("en"), nil, "the second one becomes the first: not shown twice")
         controller.selectSecondSubtitle(id: try id("de"))
+        await expect(try id("en"), try id("de"), "another second one")
         controller.toggleSubtitles()
-        try await Task.sleep(nanoseconds: 700_000_000)
-        XCTAssertNil(controller.selectedSubtitleId)
+        await expect(nil, nil, "C turns both off")
+        controller.toggleSubtitles()
+        await expect(try id("en"), try id("de"), "and both on")
+    }
+
+    /// The next video has other tracks under the same numbers: nothing is shown at the top unless it was asked for.
+    func testTheSecondSubtitlesDoNotGoToTheNextVideo() async throws {
+        let player = RealPlayer(movie: makeItem(id: "film", type: "Movie"))
+        defer { player.close() }
+        let controller = player.controller
+        player.play(try save(try await TestVideo.make(seconds: 12)), subtitles: [try subtitle("fr", "Bonjour"), try subtitle("en", "Hello")])
+        await waitUntil { controller.isVideoShown && controller.subtitleTracks.count == 2 }
+        controller.selectSubtitle(id: 1)
+        controller.selectSecondSubtitle(id: 2)
+        await waitUntil { player.view.mpvProperty("secondary-sid") == "2" }
+        XCTAssertEqual(player.view.mpvProperty("secondary-sid"), "2")
+        controller.resetForNewItem()
+        player.play(try save(try await TestVideo.make(seconds: 12), "next.mp4"), subtitles: [try subtitle("de", "Hallo"), try subtitle("ja", "Konnichiwa")])
+        await waitUntil { controller.isVideoShown && controller.subtitleTracks.contains { $0.language == "ja" } }
+        try await Task.sleep(nanoseconds: 400_000_000)
+        XCTAssertEqual(player.view.mpvProperty("secondary-sid"), "no")
         XCTAssertNil(controller.selectedSecondSubtitleId)
-        controller.toggleSubtitles()
-        try await Task.sleep(nanoseconds: 700_000_000)
-        XCTAssertEqual(controller.selectedSubtitleId, try id("en"))
-        XCTAssertEqual(controller.selectedSecondSubtitleId, try id("de"))
     }
 
     /// Another quality, or the next episode: the same two languages.
@@ -104,6 +123,13 @@ final class PlayerComfortTests: AppTestCase {
         player.view.addSubtitles([found])
         try await Task.sleep(nanoseconds: 400_000_000)
         XCTAssertEqual(player.controller.subtitleTracks.count, 2, "not added twice")
+
+        // The server numbers its files again: the new one has the address that another one had.
+        let known = try subtitle("de", "Guten Tag")
+        player.view.show(ExternalSubtitle(url: known.url, title: "new", language: "es"))
+        await waitUntil { player.controller.subtitleTracks.count == 3 }
+        await waitUntil { player.controller.subtitleTracks.first(where: \.isSelected)?.language == "es" }
+        XCTAssertEqual(player.controller.subtitleTracks.first(where: \.isSelected)?.language, "es")
     }
 
     func testSubtitlesMadeOfPicturesAreNotOfferedAsSecondOnes() {
@@ -202,6 +228,15 @@ final class PlayerComfortTests: AppTestCase {
         await waitUntil(3) { player.view.mpvProperty("af").isEmpty }
         XCTAssertEqual(player.view.mpvProperty("af"), "")
 
+        // Stereo: another filter, and it is accepted by the player.
+        settings.dialogueBoost = "strong"
+        player.view.setSound(settings)
+        player.play(try save(try await TestVideo.make(seconds: 8, sound: true, channels: 2), "stereo.mp4"))
+        await waitUntil { player.view.mpvProperty("af").contains("pan=stereo") }
+        XCTAssertTrue(player.view.mpvProperty("af").contains("pan=stereo"), player.view.mpvProperty("af"))
+        try await Task.sleep(nanoseconds: 400_000_000)
+        XCTAssertNotEqual(player.view.mpvProperty("aid"), "no", "the sound is still there")
+
         // The next file does not start with a filter made for other channels.
         settings.dialogueBoost = "light"
         player.view.setSound(settings)
@@ -238,10 +273,24 @@ final class PlayerComfortTests: AppTestCase {
         XCTAssertEqual(Double(player.view.mpvProperty("volume")) ?? 0, 80, accuracy: 0.5, "ready for the next time")
     }
 
+    /// The music player stays the same from one song to the next: the end of the timer must not follow.
+    func testAnotherSongCancelsTheFade() async throws {
+        let player = RealPlayer(movie: makeItem(id: "song", type: "Audio"))
+        defer { player.close() }
+        player.play(try save(try await TestVideo.make(seconds: 8, sound: true)))
+        await waitUntil { player.controller.duration > 0 && player.told.starts == 1 }
+        player.controller.fadeOutAndPause(over: 1)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        player.controller.resetForNewItem()
+        try await Task.sleep(nanoseconds: 1_200_000_000)
+        XCTAssertEqual(player.view.mpvProperty("pause"), "no")
+        XCTAssertEqual(Double(player.view.mpvProperty("volume")) ?? 0, 100, accuracy: 0.5)
+    }
+
     func testTheEndsOfTheTimer() async throws {
         let timer = SleepTimer()
         var ends = 0
-        timer.onEnd = { ends += 1 }
+        timer.onEnd = { _ in ends += 1 }
         XCTAssertFalse(timer.itemFinished(), "off")
 
         timer.start(.minutes(30))
@@ -254,12 +303,12 @@ final class PlayerComfortTests: AppTestCase {
         XCTAssertEqual(timer.choice, .off, "once")
 
         timer.start(.minutes(15))
-        timer.start(.endOfItem)
+        timer.start(.end)
         XCTAssertNil(timer.endsAt)
         XCTAssertTrue(timer.itemFinished())
         XCTAssertFalse(timer.itemFinished(), "only this one")
 
-        timer.start(.endOfChapter)
+        timer.start(.end)
         timer.positionChanged(to: 100, chapter: 1)
         timer.positionChanged(to: 900, chapter: 4) // the user goes to another chapter
         timer.positionChanged(to: 901, chapter: 4)
@@ -267,6 +316,30 @@ final class PlayerComfortTests: AppTestCase {
         timer.positionChanged(to: 902, chapter: 5)
         XCTAssertEqual(ends, 2)
         XCTAssertEqual(timer.choice, .off)
+
+        // Another book, opened a little further than the first one was: not the end of its chapter.
+        timer.start(.end)
+        timer.positionChanged(to: 100, chapter: 1)
+        timer.itemChanged()
+        timer.positionChanged(to: 102, chapter: 2)
+        XCTAssertEqual(ends, 2)
+        XCTAssertEqual(timer.choice, .end)
+    }
+
+    /// mpv pauses at the end of a file. The next one must not start paused, and a pause lets the screen turn off.
+    func testTheNextVideoPlaysAfterTheEndOfTheFormerOne() async throws {
+        let player = RealPlayer(movie: makeItem(id: "film", type: "Movie"))
+        defer { player.close() }
+        player.play(try save(try await TestVideo.make(seconds: 1, sound: true)))
+        await waitUntil { player.view.mpvProperty("eof-reached") == "yes" && player.controller.isPaused }
+        XCTAssertTrue(player.controller.isPaused, "at the end")
+        XCTAssertFalse(player.view.keepsScreenOn)
+        player.controller.resetForNewItem()
+        player.play(try save(try await TestVideo.make(seconds: 8, sound: true), "next.mp4"), movie: makeItem(id: "next", type: "Movie"))
+        await waitUntil { player.controller.isVideoShown && player.controller.currentTime > 0.5 }
+        XCTAssertEqual(player.view.mpvProperty("pause"), "no")
+        XCTAssertGreaterThan(player.controller.currentTime, 0.5, "it plays")
+        XCTAssertTrue(player.view.keepsScreenOn)
     }
 
     // MARK: Are you still watching?
@@ -292,6 +365,15 @@ final class PlayerComfortTests: AppTestCase {
         XCTAssertFalse(model.isAskingStillWatching)
         XCTAssertEqual(model.playback?.movie.id, "f3")
 
+        // The timer ended just before the end of the video: the next one does not start with the sound going down.
+        let controller = PlayerController()
+        model.videoController = controller
+        controller.fadeOutAndPause(over: 5)
+        XCTAssertTrue(controller.isFadingOut)
+        model.playbackFinished()
+        XCTAssertEqual(model.playback?.movie.id, "f3")
+        XCTAssertFalse(controller.isFadingOut)
+
         // Someone touches the player from time to time: never asked.
         for _ in 0..<3 {
             model.userIsWatching()
@@ -299,7 +381,7 @@ final class PlayerComfortTests: AppTestCase {
         }
         XCTAssertFalse(model.isAskingStillWatching)
         XCTAssertEqual(model.playback?.movie.id, "f6")
-        model.sleepTimer.start(.endOfItem)
+        model.sleepTimer.start(.end)
         model.playbackFinished()
         XCTAssertEqual(model.playback?.movie.id, "f6", "the sleep timer stops here")
         model.playback = nil

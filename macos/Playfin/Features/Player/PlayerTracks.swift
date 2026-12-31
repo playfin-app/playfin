@@ -91,7 +91,7 @@ enum TrackGrouping {
         }
         if let codec = track.codec, !codec.isEmpty { parts.append(codec.uppercased()) }
         if track.type == "audio", let layout = channelLayout(track.channels) { parts.append(layout) }
-        if track.isExternal { parts.append("external") }
+        if track.isExternal { parts.append(tr("external")) }
         return parts.joined(separator: " · ")
     }
 

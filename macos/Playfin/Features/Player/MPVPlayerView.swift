@@ -156,12 +156,16 @@ final class MPVNSView: NSView {
 
     /// URL of the current item (to know whether another file must be loaded in the same player).
     private(set) var currentURL: String?
+    private var currentFileKey: String?
 
     func play(_ playback: Playback) {
         // Next item in the same player: the old picture fades away, the new one will fade in.
         if isVideoShown { setVideoVisible(false) }
+        let isAnotherItem = currentFileKey != nil && currentFileKey != playback.fileKey
+        currentFileKey = playback.fileKey
         currentURL = playback.url
         isVideoItem = !playback.movie.isAudio
+        if !isVideoItem { playSoundAsItIs() }
         isFileLoaded = false
         isBeingReported = false
         askedFile += 1
@@ -182,6 +186,9 @@ final class MPVNSView: NSView {
         mpv_set_property_string(mpv, "http-header-fields", playback.httpHeader)
         mpv_set_property_string(mpv, "start", playback.startSeconds > 0 ? String(playback.startSeconds) : "none")
         command(["loadfile", playback.url, "replace"])
+        // mpv pauses at the end of a file, and the next one would open paused. After `loadfile`: at its end, the former
+        // file would pause again at once. Another quality of the same item stays paused.
+        if isAnotherItem { command(["set", "pause", "no"]) }
     }
 
     /// End of the current item when moving to the next one in the same player: stop report with the position.
@@ -204,7 +211,9 @@ final class MPVNSView: NSView {
     }
 
     func show(_ subtitle: ExternalSubtitle) {
-        guard addedSubtitles.insert(subtitle.url).inserted, isFileLoaded else { return }
+        // Even an address already seen: the server numbers its files again when there is a new one.
+        addedSubtitles.insert(subtitle.url)
+        guard isFileLoaded else { subtitles.append(subtitle); return }
         command(["sub-add", subtitle.url, "select", subtitle.title, subtitle.language ?? ""])
         updatePlaybackState()
     }
@@ -311,6 +320,10 @@ final class MPVNSView: NSView {
     }
 
     func selectAudio(id: Int) {
+        // Another track can have other channels: its own filter comes once they are known.
+        if !audioFilterInUse.isEmpty { command(["set", "af", ""]) }
+        audioFilterInUse = ""
+        audioChannels = ""
         command(["set", "aid", String(id)])
         updatePlaybackState()
     }
@@ -357,6 +370,14 @@ final class MPVNSView: NSView {
         updateAudioFilter()
     }
 
+    /// Music is heard as it was made, whatever was chosen for the films.
+    private func playSoundAsItIs() {
+        guard var plain = sound, plain.nightMode || plain.dialogueBoost != "off" else { return }
+        plain.nightMode = false
+        plain.dialogueBoost = "off"
+        for option in soundOptions(settings: plain) { mpv_set_property_string(mpv, option.name, option.value) }
+    }
+
     /// The filter depends on the channels, only known once the sound is decoded. They change with the track, too.
     private func updateAudioFilter(channels: String = "") {
         guard !isDestroyed, let sound, isVideoItem else { return }
@@ -374,6 +395,7 @@ final class MPVNSView: NSView {
     func captureFrame(withSubtitles: Bool) async -> CapturedFrame? {
         guard isVideoShown, !isDestroyed else { return nil }
         let isHDR = isHDROutput
+        let generation = loadGeneration
         var (width, height) = (Int64(0), Int64(0))
         mpv_get_property(mpv, "dwidth", MPV_FORMAT_INT64, &width)
         mpv_get_property(mpv, "dheight", MPV_FORMAT_INT64, &height)
@@ -381,7 +403,7 @@ final class MPVNSView: NSView {
         defer { if !withSubtitles { setSubtitlesHidden(false) } }
         // Commands are asynchronous: the subtitles leave the picture an instant later.
         if !withSubtitles { try? await Task.sleep(for: .milliseconds(150)) }
-        guard !isDestroyed else { return nil }
+        guard !isDestroyed, isVideoShown, generation == loadGeneration else { return nil }
         return await withCheckedContinuation { continuation in
             mpvLayer.capture(width: Int(width), height: Int(height), isHDR: isHDR) { continuation.resume(returning: $0) }
         }
@@ -523,6 +545,7 @@ final class MPVNSView: NSView {
         // No lists in this snapshot (unchanged): keep the ones already shown.
         let audios = snapshot.tracks?.filter { $0.type == "audio" } ?? controller.audioTracks
         let subs = snapshot.tracks?.filter { $0.type == "sub" } ?? controller.subtitleTracks
+        let isFresh = snapshot.tracks != nil
         controller.update(
             position: snapshot.position,
             duration: snapshot.duration,
@@ -532,9 +555,10 @@ final class MPVNSView: NSView {
             speed: snapshot.speed,
             audioTracks: audios,
             subtitleTracks: subs,
-            selectedAudioId: audios.first(where: \.isSelected)?.id ?? controller.selectedAudioId,
-            selectedSubtitleId: subs.first(where: \.isSelected)?.id ?? controller.selectedSubtitleId,
-            selectedSecondSubtitleId: subs.first(where: \.isSecond)?.id ?? controller.selectedSecondSubtitleId,
+            // Lists just read: what they say, nothing included. Otherwise an old answer could never be corrected.
+            selectedAudioId: isFresh ? audios.first(where: \.isSelected)?.id : controller.selectedAudioId,
+            selectedSubtitleId: isFresh ? subs.first(where: \.isSelected)?.id : controller.selectedSubtitleId,
+            selectedSecondSubtitleId: isFresh ? subs.first(where: \.isSecond)?.id : controller.selectedSecondSubtitleId,
             videoCodec: snapshot.videoCodec,
             audioCodec: snapshot.audioCodec,
             audioCodecName: snapshot.audioCodecName,
@@ -580,6 +604,8 @@ final class MPVNSView: NSView {
             command(["set", "display-fps-override", String(rate)])
         }
     }
+
+    var keepsScreenOn: Bool { sleepActivity != nil }
 
     /// Read by the tests.
     func mpvProperty(_ name: String) -> String { stringProperty(name) }
@@ -724,7 +750,7 @@ final class MPVNSView: NSView {
     private func fileLoaded() {
         isFileLoaded = true
         didReportFinished = false
-        beginSleepPrevention()
+        if !cachedPaused { beginSleepPrevention() }
         for subtitle in subtitles {
             command(["sub-add", subtitle.url, "auto", subtitle.title, subtitle.language ?? ""])
         }
@@ -1015,7 +1041,11 @@ final class MPVLayer: CAOpenGLLayer, @unchecked Sendable {
     func capture(width: Int, height: Int, isHDR: Bool, completion: @escaping @Sendable (CapturedFrame?) -> Void) {
         guard width > 0, height > 0, width <= 16_384, height <= 16_384 else { return completion(nil) }
         Self.renderQueue.async { [self] in
+            // Core Animation locks the context, then calls `draw`, which takes our lock: the same order here.
+            CGLLockContext(glContext)
             let frame = lock.withLock { drawInMemory(width: width, height: height, isHDR: isHDR) }
+            CGLSetCurrentContext(nil)
+            CGLUnlockContext(glContext)
             // mpv goes back to the size of the window.
             scheduleRender()
             completion(frame)
@@ -1024,12 +1054,16 @@ final class MPVLayer: CAOpenGLLayer, @unchecked Sendable {
 
     private func drawInMemory(width: Int, height: Int, isHDR: Bool) -> CapturedFrame? {
         guard let renderContext, CGLSetCurrentContext(glContext) == kCGLNoError else { return nil }
+        // An error left by someone else is not ours.
+        for _ in 0..<16 where glGetError() != GLenum(GL_NO_ERROR) {}
         var (texture, framebuffer) = (GLuint(0), GLuint(0))
-        var previous: GLint = 0
+        var (previous, alignment): (GLint, GLint) = (0, 4)
+        glGetIntegerv(GLenum(GL_PACK_ALIGNMENT), &alignment)
         glGetIntegerv(GLenum(GL_FRAMEBUFFER_BINDING), &previous)
         glGenTextures(1, &texture)
         glGenFramebuffers(1, &framebuffer)
         defer {
+            glPixelStorei(GLenum(GL_PACK_ALIGNMENT), alignment)
             glBindFramebuffer(GLenum(GL_FRAMEBUFFER), GLuint(previous))
             glDeleteFramebuffers(1, &framebuffer)
             glDeleteTextures(1, &texture)

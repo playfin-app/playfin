@@ -104,6 +104,8 @@ final class PlayerController {
     var showSubtitleSettings: Bool = false
     /// Search for subtitles on the web (same window).
     var showSubtitleSearch = false
+    /// Kept while the video is open: a download goes on when the window is closed.
+    var subtitleSearch = SubtitleSearch()
     /// One of the panels in the centre of the player is open.
     var isPanelOpen: Bool { showInfoSheet || showSubtitleSettings || showSubtitleSearch }
     /// Picture in picture (see `MiniPlayer`): small floating window with compact controls.
@@ -434,6 +436,7 @@ final class PlayerController {
     func selectSubtitle(id: Int?) {
         initialTrackChoice?.subtitleLanguage = nil
         initialTrackChoice?.subtitlesOff = false
+        if id == nil { wantedSecondSubtitle = nil }
         applySubtitle(id: id)
         rememberTracks()
     }
@@ -595,8 +598,12 @@ final class PlayerController {
 
     /// Saves the picture on screen in Pictures ▸ Playfin.
     func capture(title: String, withSubtitles: Bool) {
+        // One at a time: the subtitles hidden for one of them would come back in the other.
+        guard !isCapturing else { return }
+        isCapturing = true
         let seconds = currentTime
         Task {
+            defer { isCapturing = false }
             let frame = await engine?.captureFrame(withSubtitles: withSubtitles)
             let file = await Task.detached { () -> URL? in
                 guard let image = frame?.image() else { return nil }
@@ -608,12 +615,13 @@ final class PlayerController {
         }
     }
 
+    @ObservationIgnored private var isCapturing = false
     @ObservationIgnored private var fadeTask: Task<Void, Never>?
 
     /// End of the sleep timer: the sound goes down slowly, then the playback is paused. The volume chosen by the user does
     /// not change.
     func fadeOutAndPause(over duration: Double = 10) {
-        guard !isPaused, fadeTask == nil else { return }
+        guard !isPaused, !isFadingOut else { return }
         fadeTask = Task {
             let steps = 40
             for step in 1...steps {
@@ -621,14 +629,18 @@ final class PlayerController {
                 guard !Task.isCancelled else { return }
                 engine?.setVolume(volume * (1 - Double(step) / Double(steps)))
             }
-            fadeTask = nil
             if !isPaused { engine?.togglePause() }
             // Once paused: the sound would come back for an instant.
             try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled else { return }
+            fadeTask = nil
             engine?.setVolume(volume)
             show(PlayerNotice(text: tr("Paused by the sleep timer"), systemImage: "moon.zzz.fill"))
         }
     }
+
+    /// The sound is going down: nothing else must start by itself.
+    var isFadingOut: Bool { fadeTask != nil }
 
     /// Someone is there after all.
     func cancelFade() {
@@ -690,7 +702,9 @@ final class PlayerController {
         dynamicRange = ""
         showInfoSheet = false
         showSubtitleSearch = false
+        subtitleSearch = SubtitleSearch()
         wantedSecondSubtitle = nil
+        cancelFade()
         // mpv keeps the delay from one file to the next: the next episode starts in sync.
         if subtitleDelay != 0 { setSubtitleDelay(0) }
     }

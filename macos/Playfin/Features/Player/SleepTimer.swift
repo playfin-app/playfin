@@ -8,7 +8,9 @@ import SwiftUI
 @Observable
 final class SleepTimer {
     enum Choice: Hashable {
-        case off, minutes(Int), endOfItem, endOfChapter
+        case off, minutes(Int)
+        /// End of the video or of the song; of the chapter in an audiobook that has some.
+        case end
     }
 
     static let durations = [15, 30, 45, 60]
@@ -16,8 +18,8 @@ final class SleepTimer {
     private(set) var choice: Choice = .off
     /// When it stops (nil: at the end of something).
     private(set) var endsAt: Date?
-    /// Pauses what is playing.
-    @ObservationIgnored var onEnd: (() -> Void)?
+    /// Pauses what is playing, the sound going down during these seconds.
+    @ObservationIgnored var onEnd: ((_ fade: Double) -> Void)?
     @ObservationIgnored private var countdown: Task<Void, Never>?
     /// Chapter being listened to, and the last position seen.
     @ObservationIgnored private var chapter: Int?
@@ -45,25 +47,32 @@ final class SleepTimer {
         countdown = Task { [weak self] in
             try? await Task.sleep(for: duration)
             guard !Task.isCancelled else { return }
-            self?.end()
+            self?.finish(fade: 10)
         }
     }
 
-    private func end() {
+    private func finish(fade: Double) {
         cancel()
-        onEnd?()
+        onEnd?(fade)
     }
 
     /// End of a video, a song or a part. True: this was the last one, nothing follows it.
     func itemFinished() -> Bool {
-        guard choice == .endOfItem || choice == .endOfChapter else { return false }
+        guard choice == .end else { return false }
         cancel()
         return true
     }
 
+    /// Another book, or another part of it: its chapters have nothing to do with the former ones.
+    func itemChanged() {
+        chapter = nil
+        lastPosition = nil
+    }
+
     /// Follows the position to stop at the end of a chapter. Going to another chapter oneself is not its end.
+    /// `index`: nil for what has no chapters to stop at (a video, a song).
     func positionChanged(to position: Double, chapter index: Int?) {
-        guard choice == .endOfChapter else { return }
+        guard choice == .end else { return }
         defer { lastPosition = position }
         guard let index, let lastPosition, let chapter else {
             chapter = index
@@ -71,14 +80,15 @@ final class SleepTimer {
         }
         guard index != chapter else { return }
         self.chapter = index
-        if index == chapter + 1, (0...4).contains(position - lastPosition) { end() }
+        // Almost at once: these are already the first words of the next one.
+        if index == chapter + 1, (0...4).contains(position - lastPosition) { finish(fade: 0.5) }
     }
 
     /// "12 min", "End", nil when it is off.
     func remaining(at date: Date = Date()) -> String? {
         switch choice {
         case .off: nil
-        case .endOfItem, .endOfChapter: tr("End")
+        case .end: tr("End")
         case .minutes: endsAt.map { tr("\(max(1, Int(($0.timeIntervalSince(date) / 60).rounded(.up)))) min") }
         }
     }
@@ -102,13 +112,16 @@ enum StillWatching {
 struct SleepTimerSync: View {
     let controller: PlayerController
     let timer: SleepTimer
+    let itemId: String
+    let isBook: Bool
 
     var body: some View {
         Color.clear
             .allowsHitTesting(false)
-            .onChange(of: timer.choice == .endOfChapter ? controller.currentTime : 0) { _, position in
-                timer.positionChanged(to: position, chapter: controller.currentChapterIndex)
+            .onChange(of: timer.choice == .end && isBook ? controller.currentTime : 0) { _, position in
+                timer.positionChanged(to: position, chapter: controller.chapters.count > 1 ? controller.currentChapterIndex : nil)
             }
+            .onChange(of: itemId) { _, _ in timer.itemChanged() }
     }
 }
 
@@ -134,7 +147,7 @@ struct SleepTimerSection: View {
     }
 
     private var options: [(label: String, value: SleepTimer.Choice)] {
-        [(tr("Off"), .off)] + SleepTimer.durations.map { ("\($0) min", .minutes($0)) } + [(tr("End"), hasChapters ? .endOfChapter : .endOfItem)]
+        [(tr("Off (timer)"), .off)] + SleepTimer.durations.map { ("\($0) min", .minutes($0)) } + [(tr("End"), .end)]
     }
 
     /// What "End" means here.
@@ -148,7 +161,7 @@ struct SleepTimerSection: View {
     private var explanation: String? {
         switch timer.choice {
         case .off: nil
-        case .endOfItem, .endOfChapter: endExplanation
+        case .end: endExplanation
         case .minutes: timer.endsAt.map { tr("Pauses at \($0.formatted(date: .omitted, time: .shortened)), the sound going down slowly.") }
         }
     }

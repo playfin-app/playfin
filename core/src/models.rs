@@ -303,6 +303,9 @@ pub struct ExternalSubtitle {
     pub url: String,
     pub title: String,
     pub language: Option<String>,
+    /// File on the server: the only thing that tells two subtitles with the same name apart.
+    #[uniffi(default = None)]
+    pub path: Option<String>,
 }
 
 /// How the video reaches the player, as the server names it.
@@ -459,4 +462,5 @@ pub(crate) struct MediaStream {
     pub(crate) display_title: Option<String>,
     #[serde(default)]
     pub(crate) is_external: bool,
+    pub(crate) path: Option<String>,
 }

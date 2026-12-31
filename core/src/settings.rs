@@ -369,11 +369,12 @@ pub fn audio_filter(settings: AppSettings, channels: String) -> String {
     if !s.changes_the_sound() || channels.is_empty() {
         return String::new();
     }
-    // Volume of the voices and of the rest, and boost of the frequencies that make words clear (dB).
-    let (voice, rest, clarity) = match s.dialogue_boost.as_str() {
-        "strong" => (1.4, 0.5, 5.0),
-        "light" => (1.2, 0.75, 2.5),
-        _ => (1.0, 1.0, 0.0),
+    // Volume of what is not the voices, and boost of the frequencies that make words clear (dB). The voices are never
+    // raised: a loud film would be distorted.
+    let (rest, clarity) = match s.dialogue_boost.as_str() {
+        "strong" => (0.4, 5.0),
+        "light" => (0.65, 2.5),
+        _ => (1.0, 0.0),
     };
     let mut filters: Vec<String> = Vec::new();
     if let Some((layout, count)) = LAYOUTS_WITH_A_CENTRE.iter().find(|(l, _)| *l == channels) {
@@ -387,7 +388,7 @@ pub fn audio_filter(settings: AppSettings, channels: String) -> String {
         let parts: Vec<String> = (0..*count)
             .map(|c| {
                 let volume = match c {
-                    2 => voice,
+                    2 => 1.0,
                     3 if has_bass => rest * night_bass,
                     _ => rest * night,
                 };
@@ -404,8 +405,8 @@ pub fn audio_filter(settings: AppSettings, channels: String) -> String {
             ));
         }
         if clarity > 0.0 {
-            // Lowered as much as the boost could raise it: no distortion.
-            filters.push(format!("volume=-{:.1}dB", clarity / 2.0));
+            // Lowered as much as the boost can raise it: no distortion.
+            filters.push(format!("volume=-{clarity:.1}dB"));
             filters.push(format!("equalizer=f=2600:t=o:w=1.6:g={clarity:.1}"));
         }
         if s.night_mode {
@@ -811,14 +812,14 @@ mod tests {
     }
 
     #[test]
-    fn voices_are_raised_where_they_are() {
+    fn voices_stand_out_without_being_raised() {
         let filter =
             |boost, night, channels: &str| audio_filter(sound(boost, night), channels.into());
         assert_eq!(filter("off", false, "5.1"), "", "nothing asked");
         assert_eq!(filter("strong", false, ""), "", "not known yet");
         assert_eq!(
             filter("strong", false, "5.1(side)"),
-            "lavfi=[pan=5.1(side)|c0=0.50*c0|c1=0.50*c1|c2=1.40*c2|c3=0.50*c3|c4=0.50*c4|c5=0.50*c5]"
+            "lavfi=[pan=5.1(side)|c0=0.40*c0|c1=0.40*c1|c2=1.00*c2|c3=0.40*c3|c4=0.40*c4|c5=0.40*c5]"
         );
         let night = filter("off", true, "5.1");
         assert!(night.contains("c2=1.00*c2|c3=0.30*c3"), "{night}");
@@ -829,8 +830,11 @@ mod tests {
         // "quad" has no centre: its third channel is behind.
         assert!(!filter("strong", false, "quad").contains("pan"));
         let stereo = filter("light", false, "stereo");
-        assert!(stereo.contains("c0=0.875*c0+0.125*c1"), "{stereo}");
-        assert!(stereo.contains("g=2.5"), "{stereo}");
+        assert!(stereo.contains("c0=0.825*c0+0.175*c1"), "{stereo}");
+        assert!(
+            stereo.contains("volume=-2.5dB") && stereo.contains("g=2.5"),
+            "{stereo}"
+        );
         assert!(filter("strong", false, "mono").contains("equalizer"));
         assert!(filter("off", true, "stereo").contains("g=-9"));
     }

@@ -13,7 +13,13 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CATALOGUE = os.path.join(ROOT, "macos/Playfin/Localizable.xcstrings")
-VALUES = re.compile(r"%(?:\d+\$)?(lld|llu|[@duf])")
+VALUES = re.compile(r"%(?:(\d+)\$)?[-+ 0#]*\d*(?:\.\d+)?(lld|llu|ld|lu|[@dufs])")
+
+
+def values(text):
+    """Kind of each value, by its place: "%2$@ %1$lld" and "%lld %@" have the same ones."""
+    found = VALUES.finditer(text.replace("%%", ""))
+    return {int(match[1] or order): match[2] for order, match in enumerate(found, start=1)}
 
 
 def texts_in_code(folder):
@@ -47,7 +53,7 @@ def main():
             french = entry.get("localizations", {}).get("fr", {}).get("stringUnit", {}).get("value", "")
             if not french:
                 problems.append(f"{source}: no French text: {key!r}")
-            elif sorted(VALUES.findall(key)) != sorted(VALUES.findall(french)):
+            elif values(key) != values(french):
                 problems.append(f"{source}: other values in French: {key!r}")
     for key in sorted(set(strings) - set(found)):
         problems.append(f"no longer in the code: {key!r}")

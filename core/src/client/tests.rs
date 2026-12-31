@@ -1656,6 +1656,15 @@ async fn an_odd_subtitle_identifier_does_not_change_the_address() {
         "/Items/film/RemoteSearch/Subtitles/p_..%2F..%2FUsers%3Fx=1%23y"
     );
     assert!(sent.url.query().is_none());
+    for odd in ["", ".", ".."] {
+        let refused = client
+            .download_online_subtitle("film".into(), odd.into())
+            .await;
+        assert!(
+            matches!(refused, Err(JellyfinError::InvalidInput(_))),
+            "{odd:?}"
+        );
+    }
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -1663,8 +1672,9 @@ async fn an_odd_subtitle_identifier_does_not_change_the_address() {
 async fn hdr_films_are_found_page_after_page() {
     let server = wiremock::MockServer::start().await;
     let film = |n: usize, range: &str| {
+        // The second file decides here.
         format!(
-            r#"{{"Id":"f{n}","MediaStreams":[{{"Type":"Audio"}},{{"Type":"Video","VideoRange":"{range}"}}]}}"#
+            r#"{{"Id":"f{n}","MediaSources":[{{"MediaStreams":null}},{{"MediaStreams":[{{"Type":"Audio"}},{{"Type":"Video","VideoRange":"{range}"}}]}}]}}"#
         )
     };
     let first: Vec<_> = (0..200)

@@ -1,6 +1,13 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "NSHumanReadableCopyright" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Free software, MPL-2.0 licence. Independent client for Jellyfin." } },
+        "fr" : { "stringUnit" : { "state" : "translated", "value" : "Logiciel libre, licence MPL-2.0. Application indépendante pour Jellyfin." } }
+      }
+    },
     "NSLocalNetworkUsageDescription" : {
       "extractionState" : "manual",
       "localizations" : {

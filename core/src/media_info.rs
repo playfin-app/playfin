@@ -60,8 +60,26 @@ pub struct PlaybackSupport {
     pub direct_play: bool,
     /// Video decoding by the chip (VideoToolbox): less heat and battery.
     pub hardware_decoding: bool,
-    /// Reasons for a possible problem (unknown codec…), in English.
-    pub notes: Vec<String>,
+    /// Reasons for a possible problem.
+    pub notes: Vec<PlaybackNote>,
+}
+
+/// Something to know about how a file will play. The app puts it into words, in its language.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum PlaybackNote {
+    UnknownVideo {
+        codec: String,
+    },
+    NoPlayableSound,
+    UnknownSubtitles {
+        count: u32,
+    },
+    /// Decoded by the chip on M3 and newer only.
+    Av1,
+    /// Profile 5: nothing else to fall back on, the colours may look wrong.
+    DolbyVisionOnly,
+    /// Played as its HDR10, HLG or SDR base.
+    DolbyVisionBase,
 }
 
 /// Codecs that our player (mpv + FFmpeg, LGPL build) can decode.
@@ -142,7 +160,9 @@ pub fn playback_support(info: MediaInfo) -> PlaybackSupport {
         && !VIDEO_CODECS.contains(&codec.as_str())
     {
         direct = false;
-        notes.push(format!("Unsupported video codec: {}", codec.to_uppercase()));
+        notes.push(PlaybackNote::UnknownVideo {
+            codec: codec.to_uppercase(),
+        });
     }
     // Audio is playable if at least one track is (we will choose that one).
     if !info.audio.is_empty()
@@ -152,7 +172,7 @@ pub fn playback_support(info: MediaInfo) -> PlaybackSupport {
             .any(|a| AUDIO_CODECS.contains(&lower(&a.codec).as_str()))
     {
         direct = false;
-        notes.push("No playable audio track".into());
+        notes.push(PlaybackNote::NoPlayableSound);
     }
     let unreadable_subs = info
         .subtitles
@@ -160,25 +180,22 @@ pub fn playback_support(info: MediaInfo) -> PlaybackSupport {
         .filter(|s| !SUBTITLE_CODECS.contains(&lower(&s.codec).as_str()))
         .count();
     if unreadable_subs > 0 {
-        notes.push(format!(
-            "{unreadable_subs} subtitle(s) in an unsupported format"
-        ));
+        notes.push(PlaybackNote::UnknownSubtitles {
+            count: u32::try_from(unreadable_subs).unwrap_or(u32::MAX),
+        });
     }
     let hardware = matches!(video.as_deref(), Some("h264" | "hevc" | "h265"));
     if matches!(video.as_deref(), Some("av1")) {
-        notes.push("AV1: hardware decoding only on M3 chips and newer".into());
+        notes.push(PlaybackNote::Av1);
     }
     if is_dolby_vision_only(&info) {
-        notes.push(
-            "Dolby Vision profile 5 (no HDR10 base): the colours may look wrong with this player"
-                .into(),
-        );
+        notes.push(PlaybackNote::DolbyVisionOnly);
     } else if info
         .video_range
         .as_deref()
         .is_some_and(|r| r.starts_with("DOVI"))
     {
-        notes.push("Dolby Vision: played as its HDR10 / HLG / SDR base".into());
+        notes.push(PlaybackNote::DolbyVisionBase);
     }
     PlaybackSupport {
         direct_play: direct,
@@ -359,13 +376,9 @@ mod tests {
         assert_eq!(video_range_label(video("SDR", None)), None);
 
         let p5 = playback_support(video("DOVI", Some(5)));
-        assert!(p5.notes.iter().any(|n| n.contains("profile 5")));
+        assert_eq!(p5.notes, [PlaybackNote::DolbyVisionOnly]);
         let p8 = playback_support(video("DOVIWithHDR10", Some(8)));
-        assert!(
-            p8.notes
-                .iter()
-                .any(|n| n.contains("HDR10 / HLG / SDR base"))
-        );
+        assert_eq!(p8.notes, [PlaybackNote::DolbyVisionBase]);
         assert!(p8.direct_play);
     }
 }

@@ -440,9 +440,32 @@ struct PlayerVolumeSlider: View {
             )
         }
         .frame(height: 20)
-        .accessibilityElement()
-        .accessibilityLabel("Volume")
-        .accessibilityValue("\(Int(value)) percent")
+        .volumeAccessibility($value)
+    }
+}
+
+extension View {
+    /// Read and changed by VoiceOver like a slider of the system.
+    func volumeAccessibility(_ value: Binding<Double>) -> some View {
+        accessibilityElement()
+            .accessibilityLabel("Volume")
+            .accessibilityValue("\(Int(value.wrappedValue)) percent")
+            .accessibilityAdjustableAction { direction in
+                value.wrappedValue = min(max(value.wrappedValue + (direction == .increment ? 5 : -5), 0), 100)
+            }
+    }
+
+    func positionAccessibility(_ controller: PlayerController) -> some View {
+        accessibilityElement()
+            .accessibilityLabel("Playback position")
+            .accessibilityValue(formatPlayerTime(controller.displayedTime))
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment: controller.skipForward()
+                case .decrement: controller.skipBack()
+                @unknown default: break
+                }
+            }
     }
 }
 
@@ -640,16 +663,7 @@ struct PlayerScrubber: View {
             )
         }
         .frame(height: 22)
-        .accessibilityElement()
-        .accessibilityLabel("Playback position")
-        .accessibilityValue(formatPlayerTime(controller.displayedTime))
-        .accessibilityAdjustableAction { direction in
-            switch direction {
-            case .increment: controller.skipForward()
-            case .decrement: controller.skipBack()
-            @unknown default: break
-            }
-        }
+        .positionAccessibility(controller)
     }
 }
 

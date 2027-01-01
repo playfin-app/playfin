@@ -417,6 +417,7 @@ struct MiniBarScrubber: View {
             )
         }
         .frame(height: 12)
+        .positionAccessibility(controller)
     }
 }
 
@@ -451,6 +452,7 @@ private struct MiniVolumeSlider: View {
             )
         }
         .frame(height: 18)
+        .volumeAccessibility($value)
     }
 }
 

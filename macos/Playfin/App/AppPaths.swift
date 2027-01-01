@@ -6,7 +6,29 @@ import Foundation
 /// caches, sessions and preferences are redirected to a temporary folder specific to the test process.
 /// Without this, a test that cleared the profiles used to erase the user's real ones.
 enum AppPaths {
-    static let bundleName = "com.playfin.app"
+    /// "com.playfin.app". The test copy of the app ("E2E" configuration) has another one, and so its own files.
+    static let bundleName = Bundle.main.bundleIdentifier ?? "com.playfin.app"
+    /// "Playfin": name of the folders in Movies and Pictures.
+    static let appName = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Playfin"
+
+    /// Where an app keeps its things, from what makes it different from another one.
+    struct Places {
+        let identifier: String
+        let name: String
+
+        private func folder(_ directory: FileManager.SearchPathDirectory, _ last: String) -> URL {
+            FileManager.default.urls(for: directory, in: .userDomainMask)[0].appendingPathComponent(last, isDirectory: true)
+        }
+
+        var support: URL { folder(.applicationSupportDirectory, identifier) }
+        var caches: URL { folder(.cachesDirectory, identifier) }
+        /// Downloads, unless another folder is chosen.
+        var movies: URL { folder(.moviesDirectory, name) }
+        /// Pictures taken in the player.
+        var pictures: URL { folder(.picturesDirectory, name) }
+    }
+
+    static let places = Places(identifier: bundleName, name: appName)
 
     /// True when the code runs inside an XCTest process.
     static let isRunningTests: Bool = {
@@ -26,8 +48,7 @@ enum AppPaths {
         if let override = supportDirectoryOverride { return override }
         let dir = isRunningTests
             ? testRoot.appendingPathComponent("support", isDirectory: true)
-            : FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-                .appendingPathComponent(bundleName, isDirectory: true)
+            : places.support
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }
@@ -36,8 +57,7 @@ enum AppPaths {
     static var cachesDirectory: URL {
         let dir = isRunningTests
             ? testRoot.appendingPathComponent("caches", isDirectory: true)
-            : FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-                .appendingPathComponent(bundleName, isDirectory: true)
+            : places.caches
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }
@@ -49,7 +69,7 @@ enum AppPaths {
     }
 
     /// Preferences: a separate domain during tests.
-    static var defaultsDomain: String { isRunningTests ? "\(bundleName).tests" : Bundle.main.bundleIdentifier ?? bundleName }
+    static var defaultsDomain: String { isRunningTests ? "\(bundleName).tests" : bundleName }
     static var defaults: UserDefaults {
         isRunningTests ? (UserDefaults(suiteName: "\(bundleName).tests") ?? .standard) : .standard
     }

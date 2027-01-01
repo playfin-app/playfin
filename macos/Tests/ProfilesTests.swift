@@ -120,6 +120,21 @@ final class ProfilesTests: XCTestCase {
         XCTAssertNotEqual(AppPaths.sessionService, AppPaths.bundleName, "separate sessions during the tests")
     }
 
+    /// The test copy of the app ("E2E") and the real one share nothing.
+    func testEachAppHasItsOwnFolders() {
+        func all(_ places: AppPaths.Places) -> [String] { [places.support, places.caches, places.movies, places.pictures].map(\.path) }
+        let home = NSHomeDirectory()
+        let real = all(AppPaths.Places(identifier: "com.playfin.app", name: "Playfin"))
+        XCTAssertEqual(real, [
+            "\(home)/Library/Application Support/com.playfin.app", "\(home)/Library/Caches/com.playfin.app", "\(home)/Movies/Playfin", "\(home)/Pictures/Playfin"
+        ], "where the files of the users already are")
+        XCTAssertEqual(all(AppPaths.places), real, "the tests run in the real app")
+        let test = all(AppPaths.Places(identifier: "com.playfin.app.e2e", name: "Playfin Test"))
+        XCTAssertTrue(Set(test).isDisjoint(with: real))
+        for (one, other) in zip(test, real) { XCTAssertFalse(one.hasPrefix(other + "/"), "not inside either") }
+        XCTAssertEqual(AppLink.scheme, "playfin")
+    }
+
     func testAMissingProfileIsRecreatedFromTheOpenSession() throws {
         let model = AppModel()
         let session = SessionInfo(serverUrl: "https://jf.example.com/", serverId: "srv-9", userId: "u-9", accessToken: "t")

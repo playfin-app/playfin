@@ -1,0 +1,6 @@
+{
+  "_": "Accounts of the test server, which only answers on this Mac. Never use them elsewhere.",
+  "admin": {"name": "Admin", "password": "test-admin"},
+  "viewer": {"name": "Viewer", "password": "test-viewer", "note": "may not download, nor change collections"},
+  "friend": {"name": "Friend", "password": "test-friend"}
+}

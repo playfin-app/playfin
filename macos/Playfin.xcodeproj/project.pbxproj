@@ -44,6 +44,7 @@
 		3906C55C8D7C4D052BE3EBBD /* PlayerLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D779E463E51F3F8972B5B29 /* PlayerLogic.swift */; };
 		3BE3336338CCF6E1E404B6AA /* SecretFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42D096C835C87040E843BDCF /* SecretFile.swift */; };
 		3FF156F3B77C002DD7204BDD /* AudioBookDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABB9AFF6429B01737535A699 /* AudioBookDetailView.swift */; };
+		414F66D75A2E24E6A8DCB71A /* LiveTestCase.swift in Sources */ = {isa = PBXBuildFile; fileRef = 743227BAE58D5D0A1C4C4222 /* LiveTestCase.swift */; };
 		465C3DD5DA8C9512FF2D7105 /* PlayerSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC95804B8135FFF5FE9D8D94 /* PlayerSettings.swift */; };
 		486866ED34F6B35C84AF0EFE /* Spotlight.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8FF435810BADDE91B4DF504 /* Spotlight.swift */; };
 		4971898D0784423FF36B9A27 /* AppTestCase.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAEB1B66E724E74BAA68766D /* AppTestCase.swift */; };
@@ -70,6 +71,7 @@
 		710404F872262F5FB4F5EBD2 /* ProfileSwitcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C996033E84A2A5923106205 /* ProfileSwitcher.swift */; };
 		71B1B1E049FF3A9FF36AB370 /* AsyncArtworkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D71B24705D3EC482DBECE75 /* AsyncArtworkTests.swift */; };
 		725C54F9FF360275A2C96B33 /* SecondaryAddressSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 990082958FBAD8DF93E761E9 /* SecondaryAddressSheet.swift */; };
+		7505D42BD8857AB2CE5326D8 /* LiveGroupTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F174DD173B64C6A7F16A83CF /* LiveGroupTests.swift */; };
 		75945C024630ED879210926A /* TrickplayPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD0EDDE32731BF6D8A136369 /* TrickplayPreview.swift */; };
 		75F4FFF3E7D7B1E9BC0A74AF /* TestSound.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4CBCA934021BFEC9CC66E573 /* TestSound.swift */; };
 		75FA4C9E3A416FC7785926F2 /* AppLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27F6C7EA6AD6964AE7891344 /* AppLink.swift */; };
@@ -113,6 +115,7 @@
 		AE29D40F0A6F29E1B38321FF /* PlaylistContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 066A499E251FCC319AAEFEC6 /* PlaylistContent.swift */; };
 		AE6CF5C7B80DBB703EBE2AC0 /* PlayerLogicTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF3FD3A919AA647CE74CF280 /* PlayerLogicTests.swift */; };
 		AF508EB4730A058A8FE558F2 /* LibraryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A843F63DB25B8AF106BC562 /* LibraryTests.swift */; };
+		AF9387CAA0A5AB8CA34EF109 /* LivePlaybackTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F7826D7E9FEE90CBE78E451 /* LivePlaybackTests.swift */; };
 		B3D9799ADB51AC46F6E3E311 /* ConversionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3922284A01B48F82D6548D2 /* ConversionTests.swift */; };
 		B853C234C3C85E8A72452FE0 /* OpenGL.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = BD260DF718D434E73D749A1E /* OpenGL.framework */; };
 		B9B9CC8D8C51FAC40CD721B4 /* AppModel+Library.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84DF7F6FD6B7C3F904AB8FD6 /* AppModel+Library.swift */; };
@@ -248,6 +251,8 @@
 		6C5FD17D33EE3DDC2B50C7A1 /* ShortcutsHelpView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShortcutsHelpView.swift; sourceTree = "<group>"; };
 		6DC8CADD06A5AE2C4E7045AD /* BookmarkViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookmarkViews.swift; sourceTree = "<group>"; };
 		6E9049CE8AA37A9B08AC0F71 /* ProfilesSettingsTab.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfilesSettingsTab.swift; sourceTree = "<group>"; };
+		6F7826D7E9FEE90CBE78E451 /* LivePlaybackTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LivePlaybackTests.swift; sourceTree = "<group>"; };
+		743227BAE58D5D0A1C4C4222 /* LiveTestCase.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveTestCase.swift; sourceTree = "<group>"; };
 		76EDD94E02CE0782B6B04D2E /* DetailComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DetailComponents.swift; sourceTree = "<group>"; };
 		7812B95405D997FD6C76DBAF /* Movie+Extensions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Movie+Extensions.swift"; sourceTree = "<group>"; };
 		78A0C1BD8D146A9BD6DD18ED /* MacIntegrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacIntegrationTests.swift; sourceTree = "<group>"; };
@@ -318,6 +323,7 @@
 		EDBD141FA9341791CB548EF8 /* Playback4KTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Playback4KTests.swift; sourceTree = "<group>"; };
 		EEE18053068A95CEFF39C8B8 /* AppModel+Music.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppModel+Music.swift"; sourceTree = "<group>"; };
 		F0ECD6DF4B29073FDCC6BA7D /* PluginHelp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginHelp.swift; sourceTree = "<group>"; };
+		F174DD173B64C6A7F16A83CF /* LiveGroupTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveGroupTests.swift; sourceTree = "<group>"; };
 		F363F100BDEC37B6D10ACE20 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		F3922284A01B48F82D6548D2 /* ConversionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversionTests.swift; sourceTree = "<group>"; };
 		F3DE94BAAE7CE1DC372809BF /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
@@ -382,6 +388,16 @@
 				CF31B489A142FDDCB191D7DE /* PlaylistPicture.swift */,
 			);
 			path = Lists;
+			sourceTree = "<group>";
+		};
+		115D9E0128E8C9FE9C6FC8D6 /* Live */ = {
+			isa = PBXGroup;
+			children = (
+				F174DD173B64C6A7F16A83CF /* LiveGroupTests.swift */,
+				6F7826D7E9FEE90CBE78E451 /* LivePlaybackTests.swift */,
+				743227BAE58D5D0A1C4C4222 /* LiveTestCase.swift */,
+			);
+			path = Live;
 			sourceTree = "<group>";
 		};
 		25AEF8EE7E0AACB9A6D1AE8C /* Favorites */ = {
@@ -579,6 +595,7 @@
 				D4EABD71BE35E5135685AB80 /* TrickplayTests.swift */,
 				E25CE9239FCDC1D882CE8D8A /* VersionTests.swift */,
 				18305D7B821188975D3656BE /* WatchTogetherTests.swift */,
+				115D9E0128E8C9FE9C6FC8D6 /* Live */,
 				3D7394BF94A5B5E8203D957D /* Support */,
 			);
 			path = Tests;
@@ -897,6 +914,9 @@
 				FE7F1E27F13121554D6B9E31 /* ItemTests.swift in Sources */,
 				AF508EB4730A058A8FE558F2 /* LibraryTests.swift in Sources */,
 				F0CE0328DE7D815233CB06A9 /* ListTests.swift in Sources */,
+				7505D42BD8857AB2CE5326D8 /* LiveGroupTests.swift in Sources */,
+				AF9387CAA0A5AB8CA34EF109 /* LivePlaybackTests.swift in Sources */,
+				414F66D75A2E24E6A8DCB71A /* LiveTestCase.swift in Sources */,
 				69003F9FDE5D0FFE47682797 /* LocalizationTests.swift in Sources */,
 				0E4F64E1943E2CA44F06BB06 /* MacIntegrationTests.swift in Sources */,
 				2AD6688EC671CDDADD6A5C05 /* MediaFilterTests.swift in Sources */,
@@ -1017,6 +1037,7 @@
 				);
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
 				MARKETING_VERSION = 1.0.1;
+				PLAYFIN_URL_SCHEME = playfin;
 				PRODUCT_BUNDLE_IDENTIFIER = com.playfin.app;
 				SDKROOT = macosx;
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -1024,6 +1045,26 @@
 				SWIFT_VERSION = 5.0;
 			};
 			name = Release;
+		};
+		36D02349BDDF6CF619EFEF19 /* E2E */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_IDENTITY = "-";
+				COMBINE_HIDPI_IMAGES = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@loader_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.playfin.appTests;
+				SDKROOT = macosx;
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 5.0;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Playfin.app/Contents/MacOS/Playfin";
+			};
+			name = E2E;
 		};
 		48E6F58B44D99762EE396EFA /* Debug */ = {
 			isa = XCBuildConfiguration;
@@ -1051,6 +1092,7 @@
 				);
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
 				MARKETING_VERSION = 1.0.1;
+				PLAYFIN_URL_SCHEME = playfin;
 				PRODUCT_BUNDLE_IDENTIFIER = com.playfin.app;
 				SDKROOT = macosx;
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -1058,6 +1100,43 @@
 				SWIFT_VERSION = 5.0;
 			};
 			name = Debug;
+		};
+		5CE51B36C9B83E7BCC3F2C97 /* E2E */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "-";
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"\".\"",
+				);
+				GCC_PREPROCESSOR_DEFINITIONS = "GL_SILENCE_DEPRECATION=1";
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Playfin/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Playfin Test";
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.entertainment";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "Free software, MPL-2.0 licence. Independent client for Jellyfin.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Playfin connects to your Jellyfin server on the local network.";
+				INFOPLIST_KEY_NSSupportsAutomaticTermination = NO;
+				INFOPLIST_KEY_NSSupportsSuddenTermination = NO;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MARKETING_VERSION = 1.0.1;
+				PLAYFIN_URL_SCHEME = "playfin-test";
+				PRODUCT_BUNDLE_IDENTIFIER = com.playfin.app.e2e;
+				PRODUCT_MODULE_NAME = Playfin;
+				PRODUCT_NAME = "Playfin Test";
+				SDKROOT = macosx;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 5.0;
+			};
+			name = E2E;
 		};
 		8085E76E34DA21F71E813A72 /* Release */ = {
 			isa = XCBuildConfiguration;
@@ -1078,6 +1157,62 @@
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Playfin.app/Contents/MacOS/Playfin";
 			};
 			name = Release;
+		};
+		A07983326491BD9D84E9453F /* E2E */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = E2E;
 		};
 		BD41ACA24AAAE30BEB3B0DF1 /* Debug */ = {
 			isa = XCBuildConfiguration;
@@ -1169,6 +1304,7 @@
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				BD41ACA24AAAE30BEB3B0DF1 /* Debug */,
+				36D02349BDDF6CF619EFEF19 /* E2E */,
 				8085E76E34DA21F71E813A72 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
@@ -1178,6 +1314,7 @@
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				48E6F58B44D99762EE396EFA /* Debug */,
+				5CE51B36C9B83E7BCC3F2C97 /* E2E */,
 				07B8B1514794F5DBE5BD3513 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
@@ -1187,6 +1324,7 @@
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				E87BE5258EEAF9E070A96E11 /* Debug */,
+				A07983326491BD9D84E9453F /* E2E */,
 				00AA492F2E310C526F2BBC20 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;

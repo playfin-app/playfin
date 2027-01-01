@@ -39,10 +39,7 @@ final class DownloadsModel {
 
     /// Default root folder: ~/Movies/Playfin, changeable in the settings.
     static func defaultRoot() -> URL {
-        if AppPaths.isRunningTests { return AppPaths.testRoot.appendingPathComponent("Downloads", isDirectory: true) }
-        let movies = FileManager.default.urls(for: .moviesDirectory, in: .userDomainMask).first
-            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Movies")
-        return movies.appendingPathComponent("Playfin", isDirectory: true)
+        AppPaths.isRunningTests ? AppPaths.testRoot.appendingPathComponent("Downloads", isDirectory: true) : AppPaths.places.movies
     }
 
     static func downloadSettings(from settings: AppSettings, serverName: String) -> DownloadSettings {

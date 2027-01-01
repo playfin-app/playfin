@@ -9,7 +9,11 @@ enum AppLink: Equatable {
     case play(title: String)
     case pauseLater(minutes: Int)
 
-    static let scheme = "playfin"
+    /// "playfin", or the one of the test copy of the app: a link never opens the wrong one.
+    static let scheme: String = {
+        let types = Bundle.main.object(forInfoDictionaryKey: "CFBundleURLTypes") as? [[String: Any]]
+        return (types?.first?["CFBundleURLSchemes"] as? [String])?.first ?? "playfin"
+    }()
 
     init?(_ url: URL) {
         guard url.scheme?.lowercased() == Self.scheme, let parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }

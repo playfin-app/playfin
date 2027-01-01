@@ -6,6 +6,12 @@ options:
   deploymentTarget:
     macOS: "14.0"
 
+configs:
+  Debug: debug
+  Release: release
+  # "Playfin Test", for the tests of the whole app (scripts/e2e): a separate app, which never touches the files of the real one.
+  E2E: release
+
 packages:
   MPVKit:
     url: https://github.com/mpvkit/MPVKit.git
@@ -51,6 +57,14 @@ targets:
         INFOPLIST_KEY_NSSupportsSuddenTermination: NO
         CODE_SIGN_IDENTITY: "-"
         GCC_PREPROCESSOR_DEFINITIONS: GL_SILENCE_DEPRECATION=1
+        PLAYFIN_URL_SCHEME: playfin
+      configs:
+        E2E:
+          PRODUCT_BUNDLE_IDENTIFIER: com.playfin.app.e2e
+          PRODUCT_NAME: Playfin Test
+          PRODUCT_MODULE_NAME: Playfin
+          INFOPLIST_KEY_CFBundleDisplayName: Playfin Test
+          PLAYFIN_URL_SCHEME: playfin-test
 
   PlayfinTests:
     type: bundle.unit-test

@@ -37,7 +37,7 @@ enum CaptureFile {
     static var folder: URL {
         AppPaths.isRunningTests
             ? AppPaths.testRoot.appendingPathComponent("Pictures", isDirectory: true)
-            : FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask)[0].appendingPathComponent("Playfin", isDirectory: true)
+            : AppPaths.places.pictures
     }
 
     /// "Alone - S3 E1 - 0.12.34": what the title of an item may contain is not always allowed in the name of a file.

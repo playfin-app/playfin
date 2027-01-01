@@ -35,9 +35,10 @@ check() {
         && [ "$(value CFBundleURLTypes:0:CFBundleURLSchemes:0)" = playfin-test ] || { echo "❌ This is not the test app: $APP" >&2; exit 1; }
 }
 
+# By its exact name, whatever the path it was started with. The real app is called "Playfin".
 quit() {
-    pkill -f "^$APP/Contents/MacOS/" || true
-    for _ in $(seq 40); do pgrep -f "^$APP/Contents/MacOS/" >/dev/null || return 0; sleep 0.25; done
+    pkill -x "$NAME" || true
+    for _ in $(seq 40); do pgrep -x "$NAME" >/dev/null || return 0; sleep 0.25; done
     echo "❌ $NAME does not quit." >&2; exit 1
 }
 

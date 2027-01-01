@@ -159,6 +159,33 @@ final class ComponentTests: AppTestCase {
     }
 }
 
+/// Numbers of songs, chapters and episodes.
+final class NumberTests: AppTestCase {
+    /// From the hundredth on, the last digit went under the others.
+    @MainActor
+    func testTheNumberOfARowStaysOnOneLine() {
+        func size(_ number: Int, _ size: CGFloat) -> CGSize { NSHostingView(rootView: RowNumber(number, size: size)).fittingSize }
+        for number in [9, 10, 99, 100, 999, 1000, 12_345] {
+            let column = NSHostingView(rootView: RowNumber(number, size: 11.5)
+                .frame(width: RowNumber.width(upTo: number, size: 11.5, atLeast: 20))).fittingSize
+            XCTAssertEqual(column.height, size(1, 11.5).height, "\(number)")
+            XCTAssertGreaterThanOrEqual(column.width, size(number, 11.5).width, "\(number)")
+        }
+        XCTAssertEqual(RowNumber.width(upTo: 99, size: 11.5, atLeast: 20), 20, "as before")
+    }
+
+    func testAnEpisodeSaysWhichOneItIs() {
+        var episode = makeItem(id: "Pilot", type: "Episode")
+        XCTAssertNil(episode.episodeNumber)
+        XCTAssertEqual(episode.spokenName, "Pilot")
+        episode.indexNumber = 3
+        XCTAssertEqual(episode.episodeNumber, 3)
+        XCTAssertEqual(episode.spokenName, "Episode 3, Pilot")
+        var song = makeItem(id: "Song", type: "Audio")
+        song.indexNumber = 3
+        XCTAssertNil(song.episodeNumber)
+    }
+}
 
 final class ShelfFitTests: XCTestCase {
     func testAWholeNumberOfCardsFillsTheRow() {

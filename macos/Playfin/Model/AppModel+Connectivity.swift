@@ -17,6 +17,8 @@ extension AppModel {
     /// NWPathMonitor often sends several events in a row (wake-up, Wi-Fi, VPN): we ignore a state
     /// identical to the previous one and wait 1 s of calm before probing the server once.
     func scheduleNetworkPathUpdate(isSatisfied: Bool, signature: String) {
+        // Before anything else, and for every event: two Wi-Fi networks have the same signature.
+        requests.networkChanged()
         // The very first event describes the state at launch: the session opening already takes care of it.
         guard lastNetworkSignature != nil else { lastNetworkSignature = signature; return }
         guard signature != lastNetworkSignature else { return }

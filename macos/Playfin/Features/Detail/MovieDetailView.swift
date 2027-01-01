@@ -240,12 +240,20 @@ struct MovieLogoOrTitle: View {
         }
     }
 
+    /// The name of an episode does not tell which one it is: its number comes first, as on the cards of its season.
+    private var title: Text {
+        guard !logoOwnerIsSeries else { return Text(verbatim: movie.displayTitle) }
+        guard let number = movie.episodeNumber else { return Text(verbatim: movie.name) }
+        return Text(verbatim: "E\(number) · ").foregroundStyle(Theme.Colors.textSecondary) + Text(verbatim: movie.name)
+    }
+
     private var titleFallback: some View {
-        Text(logoOwnerIsSeries ? movie.displayTitle : movie.name)
+        title
             .font(titleFont)
             .foregroundStyle(Theme.Colors.textPrimary)
             .shadow(color: colorScheme == .dark ? .black.opacity(0.7) : .clear, radius: 8, x: 0, y: 3)
             .lineLimit(2)
             .minimumScaleFactor(0.7)
+            .accessibilityLabel(logoOwnerIsSeries ? movie.displayTitle : movie.spokenName)
     }
 }

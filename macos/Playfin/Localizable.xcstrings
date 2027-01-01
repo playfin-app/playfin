@@ -637,6 +637,16 @@
         }
       }
     },
+    "Add" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajouter"
+          }
+        }
+      }
+    },
     "Add a bookmark here (B)" : {
       "localizations" : {
         "fr" : {
@@ -983,6 +993,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Demander si tu regardes encore"
+          }
+        }
+      }
+    },
+    "At the bottom" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En bas"
+          }
+        }
+      }
+    },
+    "At the top" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En haut"
           }
         }
       }
@@ -2230,6 +2260,16 @@
     "E%d ·" : {
       "shouldTranslate" : false
     },
+    "Each one has its own delay, for this video only." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chacun a son propre délai, pour cette vidéo seulement."
+          }
+        }
+      }
+    },
     "Edit…" : {
       "localizations" : {
         "fr" : {
@@ -2550,12 +2590,12 @@
         }
       }
     },
-    "For this video only." : {
+    "For these subtitles, in this video only." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pour cette vidéo seulement."
+            "value" : "Pour ces sous-titres, dans cette vidéo seulement."
           }
         }
       }
@@ -3998,6 +4038,16 @@
         }
       }
     },
+    "Nothing answers there from this network. Playfin will use it where it does." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rien ne répond à cette adresse depuis ce réseau. Playfin l’utilisera là où elle répond."
+          }
+        }
+      }
+    },
     "Nothing else was found." : {
       "localizations" : {
         "fr" : {
@@ -4216,6 +4266,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "En route"
+          }
+        }
+      }
+    },
+    "On the local network" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sur le réseau local"
           }
         }
       }
@@ -5639,6 +5699,26 @@
         }
       }
     },
+    "Second address" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deuxième adresse"
+          }
+        }
+      }
+    },
+    "Second address, for home or away" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deuxième adresse, pour la maison ou l’extérieur"
+          }
+        }
+      }
+    },
     "Second subtitles" : {
       "localizations" : {
         "fr" : {
@@ -6655,6 +6735,16 @@
         }
       }
     },
+    "The first address must answer to add a second one. Try again on the network where it does." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La première adresse doit répondre pour en ajouter une deuxième. Réessaie sur le réseau où elle répond."
+          }
+        }
+      }
+    },
     "The group is listening to music: Playfin only follows videos." : {
       "localizations" : {
         "fr" : {
@@ -7165,6 +7255,16 @@
         }
       }
     },
+    "This is not the address of the same request server." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce n’est pas l’adresse du même serveur de demandes."
+          }
+        }
+      }
+    },
     "This item is no longer available, or the server is not responding." : {
       "localizations" : {
         "fr" : {
@@ -7411,6 +7511,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Réessayer"
+          }
+        }
+      }
+    },
+    "Turn the subtitles on to set their delay." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Active les sous-titres pour régler leur délai."
           }
         }
       }

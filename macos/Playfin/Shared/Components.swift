@@ -300,3 +300,25 @@ struct FlowLayout: Layout {
         }
     }
 }
+
+/// Number of a row (song, chapter…), always on one line: in a column too narrow, "100" put its last digit under the others.
+struct RowNumber: View {
+    private let number: Int
+    private let size: CGFloat
+
+    init(_ number: Int, size: CGFloat = 12) {
+        self.number = number
+        self.size = size
+    }
+
+    var body: some View {
+        // Verbatim: otherwise "1,000".
+        Text(verbatim: String(number)).font(.system(size: size, design: .monospaced)).lineLimit(1).fixedSize()
+    }
+
+    /// Column wide enough for every number up to `last`, so that the titles stay under one another.
+    static func width(upTo last: Int, size: CGFloat = 12, atLeast minimum: CGFloat) -> CGFloat {
+        let digit = ("0" as NSString).size(withAttributes: [.font: NSFont.monospacedSystemFont(ofSize: size, weight: .regular)]).width
+        return max(minimum, (digit * CGFloat(String(last).count)).rounded(.up))
+    }
+}

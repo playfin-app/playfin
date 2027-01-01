@@ -39,6 +39,9 @@ Date: 2026-12-31. Checked against the sources of Jellyfin 12.4 and the descripti
 - The posters come from the request server when it keeps the pictures ("Enable Image Caching", off at first), otherwise from TMDB, as on its own pages. TMDB only gets the name of a picture: neither the account nor the session.
 - Sign-in with Quick Connect: the request server gives a code, and the app approves it with the open account. No password to type. It gives that server access to the account, hence the sentence in the settings.
 - The session is a cookie (`connect.sid`), kept like a token. The client follows no redirection, so that it cannot leave.
+- A second address, for home or away. They are all asked at once which server they are; the local one is preferred, and waited for 0.8 s at most once the other has answered. Asked again after each change of network.
+- **The session only goes to the right server.** On the network of a café, the same local address is someone else's device. Seerr gives its `vapidPublic` to anyone (`/settings/public`): a key made once per installation. Anything that does not have the same one is not given the cookie.
+- An address that does not answer can still be added (the local one, from outside): it is checked before its first use. One where something else answers is refused.
 - An expired session and a refusal are both a 403: `/auth/me` tells them apart. A 401 from there (often a proxy in front of it) says nothing of the Jellyfin session, which stays open.
 
 ## Watching together (SyncPlay)

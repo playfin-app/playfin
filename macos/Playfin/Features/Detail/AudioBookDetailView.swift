@@ -1058,8 +1058,7 @@ private struct AudiobookChapterRow: View {
                             .font(.system(size: 10, weight: .bold))
                             .foregroundStyle(Theme.Colors.textTertiary)
                     } else {
-                        Text("\(chapter.index + 1)")
-                            .font(.system(size: 12, design: .monospaced))
+                        RowNumber(Int(chapter.index) + 1)
                             .foregroundStyle(Theme.Colors.textTertiary)
                     }
                 }

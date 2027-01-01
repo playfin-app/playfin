@@ -274,7 +274,7 @@ private struct PlaylistRow: View {
                 if isPlaying {
                     Image(systemName: "speaker.wave.2.fill").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.Colors.accent)
                 } else {
-                    Text("\(position)").font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.Colors.textTertiary)
+                    RowNumber(position).foregroundStyle(Theme.Colors.textTertiary)
                 }
             }
             .frame(width: 30)

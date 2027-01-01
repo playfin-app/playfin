@@ -850,7 +850,7 @@ struct TrackPopover: View {
 }
 
 /// Subtitle settings panel, in the centre of the player like "Stream details" (gear of the subtitles window):
-/// size, colour and background (saved, the same as in Settings) and the delay (this video).
+/// size, colour and background (saved, the same as in Settings) and the delay of each track on screen (this video).
 struct SubtitleSettingsSheet: View {
     @Bindable var controller: PlayerController
     @Bindable var settings: SettingsModel
@@ -890,19 +890,15 @@ struct SubtitleSettingsSheet: View {
             }
             VStack(alignment: .leading, spacing: 6) {
                 Text("Delay").font(.subheadline.weight(.semibold))
-                HStack(spacing: 10) {
-                    Button { controller.adjustSubtitleDelay(by: -0.1) } label: { Image(systemName: "minus") }
-                        .help("Subtitles earlier (0.1 s)")
-                    Text(SubtitleStyle.delayLabel(controller.subtitleDelay))
-                        .monospacedDigit()
-                        .frame(minWidth: 60)
-                    Button { controller.adjustSubtitleDelay(by: 0.1) } label: { Image(systemName: "plus") }
-                        .help("Subtitles later (0.1 s)")
-                    Spacer()
-                    Button("Reset") { controller.setSubtitleDelay(0) }
-                        .disabled(controller.subtitleDelay == 0)
+                if let first = controller.selectedSubtitleId {
+                    let second = controller.selectedSecondSubtitleId
+                    SubtitleDelayRow(controller: controller, id: first, place: second == nil ? nil : tr("At the bottom"))
+                    if let second { SubtitleDelayRow(controller: controller, id: second, place: tr("At the top")) }
+                    Text(second == nil ? "For these subtitles, in this video only." : "Each one has its own delay, for this video only.")
+                        .font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Text("Turn the subtitles on to set their delay.").font(.caption).foregroundStyle(.secondary)
                 }
-                Text("For this video only.").font(.caption).foregroundStyle(.secondary)
             }
         }
         .padding(22)
@@ -925,6 +921,42 @@ struct SubtitleSettingsSheet: View {
                 .labelsHidden()
                 .pickerStyle(.segmented)
         }
+    }
+}
+
+/// Delay of one of the tracks on screen.
+private struct SubtitleDelayRow: View {
+    let controller: PlayerController
+    let id: Int
+    /// Nil: there is no other one.
+    let place: String?
+
+    private var name: String {
+        TrackGrouping.name(forLanguage: TrackGrouping.languageCode(controller.subtitleTracks.first { $0.id == id }?.language))
+    }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(name).lineLimit(1)
+                if let place { Text(place).font(.caption).foregroundStyle(.secondary) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            // Kept pressed, they go on: several seconds take many steps.
+            Group {
+                Button { controller.adjustSubtitleDelay(of: id, by: -0.1) } label: { Image(systemName: "minus").frame(width: 12, height: 14) }
+                    .help("Subtitles earlier (0.1 s)")
+                    .accessibilityLabel("Subtitles earlier (0.1 s)")
+                Text(SubtitleStyle.delayLabel(controller.subtitleDelays[id])).monospacedDigit().frame(width: 60)
+                Button { controller.adjustSubtitleDelay(of: id, by: 0.1) } label: { Image(systemName: "plus").frame(width: 12, height: 14) }
+                    .help("Subtitles later (0.1 s)")
+                    .accessibilityLabel("Subtitles later (0.1 s)")
+            }
+            .buttonRepeatBehavior(.enabled)
+            Button("Reset") { controller.setSubtitleDelay(of: id, to: 0) }.disabled(controller.subtitleDelays[id] == 0)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel([name, place].compactMap { $0 }.joined(separator: ", "))
     }
 }
 
@@ -1033,12 +1065,11 @@ struct QueuePopover: View {
                                             .font(.system(size: 10, weight: .semibold))
                                             .foregroundStyle(.white)
                                     } else {
-                                        Text("\(index + 1)")
-                                            .font(.system(size: 11.5, design: .monospaced))
+                                        RowNumber(index + 1, size: 11.5)
                                             .foregroundStyle(.secondary)
                                     }
                                 }
-                                .frame(width: 20, alignment: .center)
+                                .frame(width: RowNumber.width(upTo: items.count, size: 11.5, atLeast: 20), alignment: .center)
 
                                 Text(item.displayTitle)
                                     .font(.system(size: 13, weight: isCurrent ? .semibold : .regular))

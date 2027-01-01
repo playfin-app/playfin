@@ -14,6 +14,7 @@ final class RequestsTests: AppTestCase {
         var isJellyfinSessionValid = true
         var isSessionValid = true
         var mayRequest = true
+        var key: String? = "ours"
         var log: [String] = []
     }
 
@@ -21,7 +22,7 @@ final class RequestsTests: AppTestCase {
     private var savedAddresses: [String] {
         let data = try? Data(contentsOf: AppPaths.supportDirectory.appendingPathComponent("requests.json"))
         let all = data.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: [String: Any]] ?? [:]
-        return all.values.compactMap { $0["address"] as? String }
+        return all.values.flatMap { [$0["address"] as? String].compactMap { $0 } + ($0["otherAddresses"] as? [String] ?? []) }
     }
 
     override func tearDown() {
@@ -41,6 +42,7 @@ final class RequestsTests: AppTestCase {
                 func allowed(_ answer: String) -> (Int, String) { hasCookie && state.isSessionValid ? (200, answer) : (403, "{}") }
                 switch line.components(separatedBy: "?")[0] {
                 case "GET /api/v1/status": return (state.statusAnswer, #"{"version":"3.1.0"}"#)
+                case "GET /api/v1/settings/public": return (200, state.key.map { #"{"vapidPublic":"\#($0)"}"# } ?? "{}")
                 case "POST /api/v1/auth/logout": return (200, "{}")
                 case "POST /api/v1/auth/jellyfin/quickconnect/initiate":
                     if let code = state.codeAnswer { return (code, "{}") }
@@ -139,6 +141,115 @@ final class RequestsTests: AppTestCase {
         later.open(profile: "me")
         XCTAssertFalse(later.isSignedIn)
         XCTAssertEqual(later.address, address)
+    }
+
+    /// The same server at another address, or something else. It keeps what it was asked.
+    private func startOther(key: String) async throws -> (MockHttpServer, String, OSAllocatedUnfairLock<[String]>) {
+        let asked = OSAllocatedUnfairLock(initialState: [String]())
+        let server = try await MockHttpServer.start(handler: { request in
+            asked.withLock { $0.append(request.lowercased()) }
+            if request.hasPrefix("GET /api/v1/settings/public") { return (200, #"{"vapidPublic":"\#(key)"}"#) }
+            return (200, #"{"results":[{"id":9,"mediaType":"movie","title":"From outside"}]}"#)
+        })
+        addTeardownBlock { server.stop() }
+        return (server, "http://127.0.0.1:\(server.port)", asked)
+    }
+
+    /// At home and away: the one that answers, and the session never goes to something else.
+    func testASecondAddress() async throws {
+        let (model, home, _) = try await start()
+        let requests = model.requests
+        _ = try await requests.connect(to: home, approvedBy: try XCTUnwrap(model.client))
+        let (_, outside, askedOutside) = try await startOther(key: "ours")
+        let (_, stranger, askedStranger) = try await startOther(key: "other")
+
+        let refused = try await requests.addAddress(stranger)
+        XCTAssertEqual(refused, .refused)
+        XCTAssertEqual(savedAddresses, [home])
+        do {
+            _ = try await requests.addAddress("ftp://example.com")
+            XCTFail("not an address")
+        } catch JellyfinError.InvalidInput {}
+        let added = try await requests.addAddress(outside)
+        XCTAssertEqual(added, .added)
+        XCTAssertEqual(requests.addresses, [home, outside])
+        XCTAssertEqual(savedAddresses, [home, outside])
+        XCTAssertFalse(askedOutside.withLock { $0.contains { $0.contains("cookie:") } }, "asked who it is, without the session")
+
+        // Away, at the next launch: nobody at the first address.
+        try requests.removeAddress(home)
+        let unanswered = try await requests.addAddress("http://127.0.0.1:1")
+        XCTAssertEqual(unanswered, .addedWithoutAnswer)
+        let later = RequestsModel()
+        later.open(profile: "me")
+        XCTAssertTrue(later.isSignedIn)
+        XCTAssertEqual(later.addresses, [outside, "http://127.0.0.1:1"])
+        let found = try await later.missingTitles("dune")
+        XCTAssertEqual(found.map(\.title), ["From outside"])
+        XCTAssertTrue(askedOutside.withLock { $0.contains { $0.contains("cookie: connect.sid=abc") } })
+        XCTAssertFalse(askedStranger.withLock { $0.contains { $0.contains("cookie:") } })
+
+        try later.removeAddress("http://127.0.0.1:1")
+        try later.removeAddress(outside)
+        XCTAssertEqual(later.addresses, [outside], "the last one only goes with the session")
+    }
+
+    /// The local address belongs to something else on the network of a café.
+    func testTheAddressIsCheckedAgainOnAnotherNetwork() async throws {
+        let (model, address, state) = try await start()
+        _ = try await model.requests.connect(to: address, approvedBy: try XCTUnwrap(model.client))
+        _ = try await model.requests.missingTitles("dune")
+        state.withLock { ($0.key, $0.log) = ("other", []) }
+        model.scheduleNetworkPathUpdate(isSatisfied: true, signature: "true-en0")
+        do {
+            _ = try await model.requests.missingTitles("dune")
+            XCTFail("not this server")
+        } catch JellyfinError.ServerUnreachable {}
+        XCTAssertEqual(state.withLock { $0.log }, ["GET /api/v1/settings/public"])
+        XCTAssertTrue(model.requests.isSignedIn, "only for now")
+        state.withLock { $0.key = "ours" }
+        let found = try await model.requests.missingTitles("dune")
+        XCTAssertEqual(found.count, 2)
+    }
+
+    /// Signing in again keeps both addresses, unless it is another server.
+    func testSigningInAgainKeepsTheAddresses() async throws {
+        let (model, address, state) = try await start()
+        let (requests, client) = (model.requests, try XCTUnwrap(model.client))
+        _ = try await requests.connect(to: address, approvedBy: client)
+        let (_, outside, _) = try await startOther(key: "ours")
+        _ = try await requests.addAddress(outside)
+        state.withLock { $0.isSessionValid = false }
+        _ = try? await requests.missingTitles("dune")
+        XCTAssertFalse(requests.isSignedIn)
+        XCTAssertEqual(requests.addresses, [address, outside])
+        state.withLock { $0.isSessionValid = true }
+        let again = try await requests.connect(to: address, approvedBy: client)
+        XCTAssertEqual(again, .signedIn)
+        XCTAssertEqual(savedAddresses, [address, outside])
+
+        // Installed again: it is another server, whose address is the same.
+        state.withLock { ($0.key, $0.isSessionValid) = ("new", false) }
+        requests.networkChanged()
+        let other = try await requests.connect(to: address, approvedBy: client)
+        XCTAssertEqual(other, .signedIn)
+        XCTAssertEqual(savedAddresses, [address])
+    }
+
+    /// Written before there could be two addresses.
+    func testAFileOfTheFormerVersion() async throws {
+        let (_, address, _) = try await start()
+        let file = AppPaths.supportDirectory.appendingPathComponent("requests.json")
+        try Data(#"{"me":{"address":"\#(address)","session":"connect.sid=abc"}}"#.utf8).write(to: file)
+        let requests = RequestsModel()
+        requests.open(profile: "me")
+        XCTAssertTrue(requests.isSignedIn)
+        XCTAssertEqual(requests.addresses, [address])
+        _ = try await requests.missingTitles("dune")
+        XCTAssertTrue(try String(contentsOf: file, encoding: .utf8).contains(#""serverKey":"ours""#), "kept as soon as it is known")
+        let (_, outside, _) = try await startOther(key: "ours")
+        let added = try await requests.addAddress(outside)
+        XCTAssertEqual(added, .added)
     }
 
     /// Neither an address that does not answer nor one that sends elsewhere is to be given a password.

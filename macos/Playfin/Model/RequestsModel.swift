@@ -3,14 +3,31 @@ import Observation
 import os
 
 /// Request server (Seerr, Jellyseerr) of the open profile: to ask for a film or a series that the library does not have.
-/// Its address is typed by the user; the account is not given to anyone else.
+/// Its addresses are typed by the user; the account is not given to anyone else.
 @MainActor
 @Observable
 final class RequestsModel {
     private struct Saved: Codable {
         let address: String
+        /// Of the same server, for another network.
+        let otherAddresses: [String]?
         /// Cookie of the session: gives access to the account, like a token.
         let session: String?
+        /// Tells this server from the others. Missing in the files written before there could be two addresses.
+        let serverKey: String?
+
+        var addresses: [String] { [address] + (otherAddresses ?? []) }
+
+        init?(_ client: RequestClient, session: String?) {
+            let addresses = client.addresses()
+            guard let first = addresses.first else { return nil }
+            address = first
+            otherAddresses = addresses.count > 1 ? Array(addresses.dropFirst()) : nil
+            self.session = session
+            serverKey = client.serverKey()
+        }
+
+        func client() -> RequestClient? { try? RequestClient(addresses: addresses, session: session, serverKey: serverKey) }
     }
 
     enum Outcome: Equatable {
@@ -23,7 +40,18 @@ final class RequestsModel {
         case abandoned
     }
 
-    private(set) var address: String?
+    enum Addition: Equatable {
+        case added
+        /// Nothing answers from here: kept, and checked before it is used.
+        case addedWithoutAnswer
+        /// Something else is there.
+        case refused
+        case abandoned
+    }
+
+    /// The best one first: at home, the local one.
+    private(set) var addresses: [String] = []
+    var address: String? { addresses.first }
     private(set) var isSignedIn = false
     @ObservationIgnored private var client: RequestClient?
     @ObservationIgnored private var profile: String?
@@ -51,14 +79,14 @@ final class RequestsModel {
         close()
         self.profile = profile
         guard let saved = (try? Self.read())?[profile] else { return }
-        address = saved.address
-        client = try? RequestClient(address: saved.address, session: saved.session)
+        client = saved.client()
+        addresses = client?.addresses() ?? saved.addresses
         isSignedIn = client != nil && saved.session != nil
     }
 
     func close() {
         profile = nil
-        address = nil
+        addresses = []
         client = nil
         isSignedIn = false
     }
@@ -66,8 +94,7 @@ final class RequestsModel {
     /// Signs in with the Jellyfin account, without its password: the request server gives a code, that `jellyfin` approves.
     func connect(to address: String, approvedBy jellyfin: JellyfinClient) async throws -> Outcome {
         let profile = profile
-        let candidate = try RequestClient(address: address, session: nil)
-        try await candidate.check()
+        let candidate = try await candidate(for: address)
         guard isWanted(by: profile) else { return .abandoned }
         let started: RequestSignIn
         do {
@@ -105,9 +132,24 @@ final class RequestsModel {
 
     func connect(to address: String, username: String, password: String) async throws -> Outcome {
         let profile = profile
-        let candidate = try RequestClient(address: address, session: nil)
+        let candidate = try await candidate(for: address)
+        guard isWanted(by: profile) else { return .abandoned }
         try await candidate.signInWithPassword(username: username, password: password)
         return try await keep(candidate, for: profile)
+    }
+
+    /// Client to sign in with. After an expired session, any address of the server will do: the one that answers from here.
+    private func candidate(for typed: String) async throws -> RequestClient {
+        let alone = try RequestClient(addresses: [typed], session: nil, serverKey: nil)
+        guard let key = client?.serverKey() else {
+            try await alone.check()
+            return alone
+        }
+        let all = try RequestClient(addresses: addresses + [typed], session: nil, serverKey: key)
+        if addresses.contains(alone.addresses()[0]), (try? await all.check()) != nil { return all }
+        try await alone.check()
+        // Another address of the same server, or another server.
+        return alone.serverKey() == key ? all : alone
     }
 
     private func keep(_ candidate: RequestClient, for profile: String?) async throws -> Outcome {
@@ -115,22 +157,51 @@ final class RequestsModel {
             await candidate.signOut() // a session that nobody would ever close
             return .abandoned
         }
-        guard Self.save(Saved(address: candidate.address(), session: candidate.session()), for: profile) else {
+        guard Self.save(Saved(candidate, session: candidate.session()), for: profile) else {
             await candidate.signOut()
             throw JellyfinError.Storage(message: "requests.json")
         }
         client = candidate
-        address = candidate.address()
+        addresses = candidate.addresses()
         isSignedIn = true
         return .signedIn
     }
+
+    // MARK: Addresses
+
+    /// Another address of the same server, to reach it at home as well as away.
+    func addAddress(_ typed: String) async throws -> Addition {
+        guard let client, let profile else { return .abandoned }
+        let owner = try await client.ownerOf(address: typed)
+        // Another server, or another list of addresses, meanwhile.
+        guard isWanted(by: profile), client === self.client else { return .abandoned }
+        guard owner != .somethingElse else { return .refused }
+        try use(client.addresses() + [typed], of: client, for: profile)
+        return owner == .sameServer ? .added : .addedWithoutAnswer
+    }
+
+    /// The last one goes away with the session (see `disconnect`).
+    func removeAddress(_ address: String) throws {
+        guard let client, let profile, addresses.count > 1 else { return }
+        try use(addresses.filter { $0 != address }, of: client, for: profile)
+    }
+
+    private func use(_ addresses: [String], of former: RequestClient, for profile: String) throws {
+        let client = try RequestClient(addresses: addresses, session: former.session(), serverKey: former.serverKey())
+        guard Self.save(Saved(client, session: client.session()), for: profile) else { throw JellyfinError.Storage(message: "requests.json") }
+        self.client = client
+        self.addresses = client.addresses()
+    }
+
+    /// The local address may now be that of something else: checked again before the next question.
+    func networkChanged() { client?.networkChanged() }
 
     /// Forgets the server. Returns the client to sign out with.
     func disconnect() -> RequestClient? {
         guard let profile else { return nil }
         let client = Self.forget(profile: profile)
         self.client = nil
-        address = nil
+        addresses = []
         isSignedIn = false
         return client
     }
@@ -139,7 +210,7 @@ final class RequestsModel {
     static func forget(profile: String) -> RequestClient? {
         guard let saved = (try? read())?[profile] else { return nil }
         _ = save(nil, for: profile)
-        return try? RequestClient(address: saved.address, session: saved.session)
+        return saved.client()
     }
 
     // MARK: Requests
@@ -147,8 +218,14 @@ final class RequestsModel {
     /// Titles that the library does not have (entirely).
     func missingTitles(_ text: String) async throws -> [RequestableTitle] {
         guard let client, isSignedIn else { throw JellyfinError.NotLoggedIn(message: "request server") }
+        let hadKey = client.serverKey() != nil
         do {
-            return try await client.search(text: text, language: InterfaceLanguage.current).filter { $0.status != .available }
+            let found = try await client.search(text: text, language: InterfaceLanguage.current)
+            // Signed in before the key was kept.
+            if !hadKey, client.serverKey() != nil, client === self.client, let profile {
+                _ = Self.save(Saved(client, session: client.session()), for: profile)
+            }
+            return found.filter { $0.status != .available }
         } catch {
             throw await explained(error, from: client)
         }
@@ -171,10 +248,10 @@ final class RequestsModel {
         default: return error
         }
         guard let isValid = try? await client.isSignedIn(), !isValid else { return error }
-        if client === self.client, let profile, let address {
+        if client === self.client, let profile {
             logger.info("The session of the request server has expired")
             isSignedIn = false
-            _ = Self.save(Saved(address: address, session: nil), for: profile)
+            _ = Self.save(Saved(client, session: nil), for: profile)
         }
         return JellyfinError.NotLoggedIn(message: "request server")
     }

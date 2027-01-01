@@ -256,8 +256,11 @@ final class PlayerController {
             applySecondSubtitleIfNeeded()
         }
         if self.selectedAudioId != selectedAudioId { self.selectedAudioId = selectedAudioId }
+        let areOthers = self.selectedSubtitleId != selectedSubtitleId || self.selectedSecondSubtitleId != selectedSecondSubtitleId
         if self.selectedSubtitleId != selectedSubtitleId { self.selectedSubtitleId = selectedSubtitleId }
         if self.selectedSecondSubtitleId != selectedSecondSubtitleId { self.selectedSecondSubtitleId = selectedSecondSubtitleId }
+        let areFound = subtitleDelays.isSearching && subtitleDelays.find(in: subtitleTracks)
+        if areFound || (areOthers && !subtitleDelays.isEmpty) { applySubtitleDelays() }
         if !videoCodec.isEmpty, self.videoCodec != videoCodec { self.videoCodec = videoCodec }
         if !audioCodec.isEmpty, self.audioCodec != audioCodec { self.audioCodec = audioCodec }
         if !audioCodecName.isEmpty, self.audioCodecName != audioCodecName { self.audioCodecName = audioCodecName }
@@ -445,6 +448,8 @@ final class PlayerController {
 
     /// Another stream of the same video (quality, conversion): its tracks have other numbers, everything else stays.
     func prepare(for playback: Playback) {
+        let hadDelays = !subtitleDelays.isEmpty
+        subtitleDelays.leave(subtitleTracks)
         serverAudioTracks = playback.conversion?.audioTracks
         audioTracks = []
         subtitleTracks = []
@@ -453,6 +458,7 @@ final class PlayerController {
         selectedSecondSubtitleId = nil
         lastSubtitleId = nil
         lastSecondSubtitleId = nil
+        if hadDelays { applySubtitleDelays() }
         pendingSeekTarget = nil
         // Those read in the file before the conversion are kept, otherwise the server's.
         if let conversion = playback.conversion, chapters.isEmpty { chapters = conversion.chapters }
@@ -517,6 +523,7 @@ final class PlayerController {
             return updated
         }
         engine?.setProperty("secondary-sid", to: id.map(String.init) ?? "no")
+        if !subtitleDelays.isEmpty { applySubtitleDelays() }
     }
 
     private func applySubtitle(id: Int?) {
@@ -529,6 +536,7 @@ final class PlayerController {
             return updated
         }
         engine?.selectSubtitle(id: id)
+        if !subtitleDelays.isEmpty { applySubtitleDelays() }
     }
 
     func setSpeed(_ speed: Double) {
@@ -712,16 +720,23 @@ final class PlayerController {
         engine?.setVolume(volume)
     }
 
-    /// Subtitle delay in seconds (positive: later), for a file whose subtitles are out of sync. This video only.
-    private(set) var subtitleDelay: Double = 0
+    /// For subtitles out of sync. This video only.
+    private(set) var subtitleDelays = SubtitleDelays()
 
-    func adjustSubtitleDelay(by seconds: Double) {
-        setSubtitleDelay(subtitleDelay + seconds)
+    func adjustSubtitleDelay(of id: Int, by seconds: Double) {
+        setSubtitleDelay(of: id, to: subtitleDelays[id] + seconds)
     }
 
-    func setSubtitleDelay(_ seconds: Double) {
-        subtitleDelay = SubtitleStyle.clampedDelay(seconds)
-        engine?.setProperty("sub-delay", to: String(format: "%.2f", subtitleDelay))
+    func setSubtitleDelay(of id: Int, to seconds: Double) {
+        subtitleDelays.set(seconds, for: id)
+        applySubtitleDelays()
+    }
+
+    /// mpv has one delay for each place, whatever the track shown there: given again when a track changes.
+    private func applySubtitleDelays() {
+        for (name, id) in [("sub-delay", selectedSubtitleId), ("secondary-sub-delay", selectedSecondSubtitleId)] {
+            engine?.setProperty(name, to: String(format: "%.2f", subtitleDelays[id]))
+        }
     }
 
     /// Size, colour and background chosen in the player: applied at once, the same way as at the start.
@@ -768,8 +783,11 @@ final class PlayerController {
         subtitleSearch = SubtitleSearch()
         wantedSecondSubtitle = nil
         stopFade()
-        // mpv keeps the delay from one file to the next: the next episode starts in sync.
-        if subtitleDelay != 0 { setSubtitleDelay(0) }
+        // mpv keeps the delays from one file to the next: the next episode starts in sync.
+        if !subtitleDelays.isEmpty {
+            subtitleDelays = SubtitleDelays()
+            applySubtitleDelays()
+        }
     }
 
     /// Centre icon (play, pause, jump): animated appearance; a second quick press starts again from zero

@@ -261,6 +261,18 @@ final class ScreenshotTests: XCTestCase {
             audioTracks: [TrackItem(id: 1, type: "audio", title: "", language: "eng", isSelected: true, codec: "eac3", channels: 6)],
             subtitleTracks: subtitles, selectedAudioId: 1, selectedSubtitleId: 1, selectedSecondSubtitleId: 2
         )
+        controller.setSubtitleDelay(of: 2, to: 1.5)
+        let alone = PlayerController()
+        alone.subtitleTracks = Array(subtitles.prefix(1))
+        alone.selectedSubtitleId = 1
+        try render(
+            HStack(alignment: .top, spacing: 20) {
+                ForEach([controller, alone, stereo].indices, id: \.self) { index in
+                    SubtitleSettingsSheet(controller: [controller, alone, stereo][index], settings: model.settings)
+                }
+            }.padding(20).background(Color.gray),
+            size: CGSize(width: 1360, height: 440), name: "check-subtitle-settings", to: dir
+        )
         model.sleepTimer.start(.minutes(30))
         let film = demoMovie(1, type: "Movie", name: "Alone")
         try render(
@@ -387,6 +399,8 @@ final class ScreenshotTests: XCTestCase {
                 let json = lines.enumerated().map { #"{"Text":"\#($1)","Start":\#($0 * 100_000_000)}"# }.joined(separator: ",")
                 return (200, #"{"Lyrics":[\#(json)]}"#)
             }
+            if request.contains("/api/v1/settings/public") { return (200, #"{"vapidPublic":"k"}"#) }
+            if request.contains("/api/v1/status") { return (200, #"{"version":"3.1.0"}"#) }
             if request.contains("/SyncPlay/List") {
                 return (200, #"[{"GroupId":"g","GroupName":"Friday evening","Participants":["Ana","Bo","Chloe"]}]"#)
             }
@@ -421,10 +435,18 @@ final class ScreenshotTests: XCTestCase {
         model.requests.open(profile: "render")
         _ = try await model.requests.connect(to: address, username: "a", password: "b")
         defer { _ = model.requests.disconnect() }
+        let form = { Form { RequestsSection() }.formStyle(.grouped).environment(model) }
+        try await renderOnceLoaded(form(), size: CGSize(width: 640, height: 260), name: "check-requests-one-address", to: dir)
+        _ = try await model.requests.addAddress("https://requests.example.com")
+        try await renderOnceLoaded(form(), size: CGSize(width: 640, height: 300), name: "check-requests-two-addresses", to: dir)
         model.bookmarks.open(profile: "render", in: dir)
         defer { try? FileManager.default.removeItem(at: dir.appendingPathComponent("bookmarks")) }
         let popovers = HStack(alignment: .top, spacing: 20) {
-            QueuePopover(items: songs, currentItemId: songs[1].id, onSelect: { _ in }).background(Color(white: 0.16))
+            VStack(spacing: 20) {
+                QueuePopover(items: songs, currentItemId: songs[1].id, onSelect: { _ in }).background(Color(white: 0.16))
+                QueuePopover(items: (1...103).map { demoMovie($0, type: "Audio", name: "Song number \($0)") }, currentItemId: "", onSelect: { _ in })
+                    .defaultScrollAnchor(.bottom).background(Color(white: 0.16))
+            }
             VStack(spacing: 20) {
                 MusicOptions(song: songs[1]).background(Color(white: 0.16))
                 HStack(spacing: 20) { MiniBarCover(song: songs[1], isHovered: false); MiniBarCover(song: songs[1], isHovered: true) }

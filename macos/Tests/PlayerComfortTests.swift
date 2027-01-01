@@ -73,6 +73,51 @@ final class PlayerComfortTests: AppTestCase {
         await expect(english, german, "and both on") { controller.toggleSubtitles() }
     }
 
+    /// One of the two can be in sync, and not the other: each track keeps its own delay, wherever it is shown.
+    func testEachSubtitleHasItsOwnDelay() async throws {
+        let file = try save(try await TestVideo.make(seconds: 12, sound: true))
+        let subtitles = [try subtitle("fr", "Bonjour"), try subtitle("en", "Hello")]
+        let player = RealPlayer(movie: makeItem(id: "film", type: "Movie"))
+        defer { player.close() }
+        let controller = player.controller
+        func expect(_ bottom: Double, _ top: Double, _ message: String, line: UInt = #line) async {
+            func read(_ name: String) -> Double? { Double(player.view.mpvProperty(name)) }
+            await waitUntil(4) { read("sub-delay") == bottom && read("secondary-sub-delay") == top }
+            XCTAssertEqual(read("sub-delay"), bottom, message, line: line)
+            XCTAssertEqual(read("secondary-sub-delay"), top, message, line: line)
+        }
+        func id(_ language: String) throws -> Int { try XCTUnwrap(controller.subtitleTracks.first { $0.language == language }?.id) }
+        player.play(file, subtitles: subtitles)
+        await waitUntil { controller.isVideoShown && controller.subtitleTracks.count == 2 }
+        let (french, english) = (try id("fr"), try id("en"))
+        controller.selectSubtitle(id: french)
+        controller.selectSecondSubtitle(id: english)
+        controller.setSubtitleDelay(of: english, to: 1.5)
+        await expect(0, 1.5, "only the second ones")
+        controller.adjustSubtitleDelay(of: french, by: -0.3)
+        await expect(-0.3, 1.5, "both")
+        controller.selectSubtitle(id: english)
+        await expect(1.5, 0, "the second ones are now at the bottom")
+        controller.toggleSubtitles()
+        await expect(0, 0, "off")
+        controller.toggleSubtitles()
+        await expect(1.5, 0, "and on")
+
+        // Another quality: the same video, whose tracks may have other numbers.
+        let tracks = controller.currentTracks
+        player.play(file, subtitles: [try subtitle("de", "Hallo")] + subtitles, tracks: tracks)
+        await waitUntil { controller.subtitleTracks.count == 3 && controller.subtitleTracks.first(where: \.isSelected)?.language == "en" }
+        XCTAssertEqual(controller.subtitleTracks.first(where: \.isSelected)?.language, "en")
+        await expect(1.5, 0, "the delay has followed")
+        XCTAssertEqual(controller.subtitleDelays[try id("fr")], -0.3)
+        XCTAssertEqual(controller.subtitleDelays[try id("de")], 0)
+
+        controller.resetForNewItem()
+        player.play(try save(try await TestVideo.make(seconds: 12), "next.mp4"), subtitles: subtitles)
+        await waitUntil { controller.isVideoShown && controller.subtitleTracks.count == 2 }
+        await expect(0, 0, "the next video is in sync")
+    }
+
     /// The next video has other tracks under the same numbers: nothing is shown at the top unless it was asked for.
     func testTheSecondSubtitlesDoNotGoToTheNextVideo() async throws {
         let player = RealPlayer(movie: makeItem(id: "film", type: "Movie"))

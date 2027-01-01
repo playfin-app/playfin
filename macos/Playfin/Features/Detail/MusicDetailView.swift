@@ -461,8 +461,7 @@ struct AudioTrackRow: View {
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(Theme.Colors.textPrimary)
                     } else {
-                        Text("\(displayIndex)")
-                            .font(.system(size: 12, design: .monospaced))
+                        RowNumber(displayIndex)
                             .foregroundStyle(Theme.Colors.textTertiary)
                     }
                 }

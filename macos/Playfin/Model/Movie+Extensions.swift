@@ -109,6 +109,12 @@ extension Movie {
         return id
     }
 
+    /// Place of an episode in its season.
+    var episodeNumber: Int32? { itemType == "Episode" ? indexNumber : nil }
+
+    /// "Episode 3, Pilot" for VoiceOver, which would read "E3" letter by letter.
+    var spokenName: String { episodeNumber.map { "\(tr("Episode \($0)")), \(name)" } ?? name }
+
     /// Subtitle for episodes: "S1:E3 · Episode title"
     var episodeSubtitle: String? {
         guard let series = seriesName, !series.isEmpty else { return nil }

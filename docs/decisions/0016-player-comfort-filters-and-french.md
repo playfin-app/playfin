@@ -5,6 +5,7 @@ Date: 2026-12-31. Checked with the embedded mpv (0.41) and FFmpeg, small video f
 ## Second subtitles
 
 - mpv shows them at the top of the picture (`secondary-sid`). They are "selected" too in its list of tracks: only `main-selection` tells them from the first ones.
+- Each track has its own delay, kept while the video is open. mpv has one for each *place* (`sub-delay`, `secondary-sub-delay`), and keeps it from one file to the next: the app gives both again whenever a track changes. In another stream of the same video, the tracks have other numbers: they are found again by language, kind and title.
 - Subtitles made of pictures (Blu-ray, DVD) keep their own place: not offered as second ones, and the menu says so.
 - A menu by language, then the exact track with its title and format: several of a language often have the same kind.
 - They go away with the first ones (Off, C key), and come back with them. The two languages are remembered for the series.

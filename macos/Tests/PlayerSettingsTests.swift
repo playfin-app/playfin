@@ -134,11 +134,32 @@ final class SubtitleStyleTests: XCTestCase {
         XCTAssertEqual(SubtitleStyle.delayLabel(0), "0 s")
 
         let controller = PlayerController()
-        controller.adjustSubtitleDelay(by: 0.1)
-        controller.adjustSubtitleDelay(by: 0.1)
-        XCTAssertEqual(controller.subtitleDelay, 0.2)
+        controller.adjustSubtitleDelay(of: 1, by: 0.1)
+        controller.adjustSubtitleDelay(of: 1, by: 0.1)
+        controller.setSubtitleDelay(of: 2, to: -3)
+        XCTAssertEqual([1, 2, 3, nil].map { controller.subtitleDelays[$0] }, [0.2, -3, 0, 0])
         controller.resetForNewItem()
-        XCTAssertEqual(controller.subtitleDelay, 0)
+        XCTAssertTrue(controller.subtitleDelays.isEmpty)
+    }
+
+    /// In another stream of the same video, the tracks have other numbers, and some arrive later.
+    func testTheDelaysFollowTheirTracksToAnotherStream() {
+        func track(_ id: Int, _ language: String?, _ title: String = "", forced: Bool = false) -> TrackItem {
+            TrackItem(id: id, type: "sub", title: title, language: language, isSelected: false, isForced: forced)
+        }
+        var delays = SubtitleDelays()
+        delays.set(1, for: 1)
+        delays.set(-2, for: 3)
+        delays.set(4, for: 4)
+        delays.leave([track(1, "fre"), track(2, "eng"), track(3, "eng", "Canada"), track(4, "fre", forced: true)])
+        XCTAssertEqual(delays[1], 0, "another track may have this number now")
+        XCTAssertFalse(delays.find(in: []))
+        XCTAssertTrue(delays.find(in: [track(5, "en"), track(6, "en", "Canada"), track(7, "fr")]))
+        XCTAssertEqual([5, 6, 7].map { delays[$0] }, [0, -2, 1])
+        XCTAssertTrue(delays.isSearching, "the forced ones are not there yet")
+        XCTAssertTrue(delays.find(in: [track(7, "fr"), track(8, "fr", forced: true)]))
+        XCTAssertEqual(delays[8], 4)
+        XCTAssertFalse(delays.isSearching)
     }
 }
 

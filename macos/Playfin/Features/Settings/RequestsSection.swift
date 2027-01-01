@@ -12,21 +12,17 @@ struct RequestsSection: View {
 
     var body: some View {
         Section {
-            if model.requests.isSignedIn, let connected = model.requests.address {
-                LabeledContent {
-                    Button("Disconnect") { model.disconnectRequests() }
-                } label: {
-                    Label("Connected", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.Colors.reachable)
-                    Text(connected).foregroundStyle(.secondary)
-                }
+            if model.requests.isSignedIn {
+                // Another profile, another server: nothing typed stays.
+                RequestAddresses().id(model.activeProfileKey)
             } else {
                 // Its session has expired, or it is gone for good.
-                if let former = model.requests.address {
+                if !model.requests.addresses.isEmpty {
                     LabeledContent {
                         Button("Remove") { model.disconnectRequests() }
                     } label: {
                         Label("Your session has expired", systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.Colors.warning)
-                        Text(former).foregroundStyle(.secondary)
+                        ForEach(model.requests.addresses, id: \.self) { Text($0).foregroundStyle(.secondary) }
                     }
                 }
                 HStack {
@@ -42,10 +38,7 @@ struct RequestsSection: View {
                     TextField("Username", text: $username, prompt: Text("Username")).labelsHidden()
                     SecureField("Password", text: $password, prompt: Text("Password")).labelsHidden().onSubmit(connect)
                 }
-                if addressSendsTokenUnencrypted(url: address), !address.isEmpty {
-                    Label("Remote address over http: the token would travel in clear text. Prefer https.", systemImage: "exclamationmark.triangle.fill")
-                        .font(.caption).foregroundStyle(Theme.Colors.warning)
-                }
+                RequestAddressWarning(address: address)
                 if let problem { Text(problem).font(.caption).foregroundStyle(Theme.Colors.error) }
             }
         } header: {
@@ -107,7 +100,7 @@ struct RequestsSection: View {
         }
     }
 
-    private static func message(for error: Error) -> String {
+    fileprivate static func message(for error: Error) -> String {
         switch error as? JellyfinError {
         case .Unauthorized: tr("Wrong name or password.")
         case .Forbidden: tr("This account may not use the request server.")
@@ -115,6 +108,84 @@ struct RequestsSection: View {
         case .Network, .ServerUnreachable: tr("Nothing answers at this address.")
         case .Storage: tr("The files of the app could not be read or written.")
         default: tr("There is no request server at this address.")
+        }
+    }
+}
+
+private struct RequestAddressWarning: View {
+    let address: String
+
+    var body: some View {
+        if addressSendsTokenUnencrypted(url: address), !address.isEmpty {
+            Label("Remote address over http: the token would travel in clear text. Prefer https.", systemImage: "exclamationmark.triangle.fill")
+                .font(.caption).foregroundStyle(Theme.Colors.warning)
+        }
+    }
+}
+
+/// Once signed in: the address of the server, and another one for when the first does not answer (at home, away).
+private struct RequestAddresses: View {
+    @Environment(AppModel.self) private var model
+    @State private var address = ""
+    @State private var adding: Task<Void, Never>?
+    @State private var problem: String?
+    @State private var note: String?
+
+    var body: some View {
+        let addresses = model.requests.addresses
+        LabeledContent {
+            Button("Disconnect") { model.disconnectRequests() }
+        } label: {
+            Label("Connected", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.Colors.reachable)
+            if addresses.count == 1, let only = addresses.first { Text(only).foregroundStyle(.secondary) }
+        }
+        if addresses.count > 1 {
+            ForEach(addresses, id: \.self) { item in
+                LabeledContent {
+                    Button("Remove") { remove(item) }
+                } label: {
+                    Text(item)
+                    if checkIsLocalAddress(url: item) { Text("On the local network").foregroundStyle(.secondary) }
+                }
+            }
+        } else {
+            HStack {
+                TextField("Second address", text: $address, prompt: Text("Second address, for home or away"))
+                    .labelsHidden()
+                    .onSubmit(add)
+                Button(adding == nil ? "Add" : "Checking…", action: add)
+                    .disabled(address.trimmingCharacters(in: .whitespaces).isEmpty || adding != nil)
+            }
+            RequestAddressWarning(address: address)
+        }
+        if let note { Text(note).font(.caption).foregroundStyle(.secondary) }
+        if let problem { Text(problem).font(.caption).foregroundStyle(Theme.Colors.error) }
+    }
+
+    private func remove(_ item: String) {
+        (note, problem) = (nil, nil)
+        do { try model.requests.removeAddress(item) } catch { problem = RequestsSection.message(for: error) }
+    }
+
+    private func add() {
+        guard adding == nil else { return }
+        (note, problem) = (nil, nil)
+        let typed = address
+        adding = Task {
+            let result: Result<RequestsModel.Addition, Error>
+            do { result = .success(try await model.requests.addAddress(typed)) } catch { result = .failure(error) }
+            adding = nil
+            switch result {
+            case .success(.added): address = ""
+            case .success(.addedWithoutAnswer):
+                address = ""
+                note = tr("Nothing answers there from this network. Playfin will use it where it does.")
+            case .success(.refused): problem = tr("This is not the address of the same request server.")
+            case .success(.abandoned): break
+            case .failure(JellyfinError.InvalidInput): problem = tr("This address is not valid, or leads to another one.")
+            case .failure(JellyfinError.Storage(let message)): problem = RequestsSection.message(for: JellyfinError.Storage(message: message))
+            case .failure: problem = tr("The first address must answer to add a second one. Try again on the network where it does.")
+            }
         }
     }
 }

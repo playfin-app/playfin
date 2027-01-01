@@ -215,6 +215,49 @@ enum TrackMemory {
     }
 }
 
+/// Delay of each subtitle track in seconds (positive: later): of two tracks shown together, one can be in sync and not the
+/// other. It goes with its track, at the bottom as at the top of the picture.
+struct SubtitleDelays: Equatable {
+    private struct Former: Equatable {
+        let track: TrackItem
+        let seconds: Double
+    }
+
+    private var byTrack: [Int: Double] = [:]
+    /// Those of the former stream of the video, until the same tracks are found in the new one, under other numbers.
+    private var former: [Former] = []
+
+    var isEmpty: Bool { byTrack.isEmpty && former.isEmpty }
+    /// Some have not found their track again yet.
+    var isSearching: Bool { !former.isEmpty }
+
+    subscript(id: Int?) -> Double { id.flatMap { byTrack[$0] } ?? 0 }
+
+    mutating func set(_ seconds: Double, for id: Int) {
+        byTrack[id] = SubtitleStyle.clampedDelay(seconds)
+    }
+
+    mutating func leave(_ tracks: [TrackItem]) {
+        former += tracks.compactMap { track in byTrack[track.id].map { Former(track: track, seconds: $0) } }
+        byTrack = [:]
+    }
+
+    /// True if a track has got its delay back.
+    mutating func find(in tracks: [TrackItem]) -> Bool {
+        let count = former.count
+        former.removeAll { old in
+            let same = tracks.filter {
+                TrackGrouping.languageCode($0.language) == TrackGrouping.languageCode(old.track.language)
+                    && TrackGrouping.kind(of: $0) == TrackGrouping.kind(of: old.track)
+            }
+            guard let track = same.first(where: { $0.title == old.track.title }) ?? same.first else { return false }
+            if byTrack[track.id] == nil { byTrack[track.id] = old.seconds }
+            return true
+        }
+        return former.count != count
+    }
+}
+
 /// Subtitle style changed during playback (pure functions, tested).
 enum SubtitleStyle {
     /// The properties of the style. The core only gives the background ones when there is a background:

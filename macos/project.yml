@@ -65,6 +65,8 @@ targets:
           PRODUCT_MODULE_NAME: Playfin
           INFOPLIST_KEY_CFBundleDisplayName: Playfin Test
           PLAYFIN_URL_SCHEME: playfin-test
+          # Compiles App/RemoteControl.swift, in this configuration only.
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: E2E
 
   PlayfinTests:
     type: bundle.unit-test

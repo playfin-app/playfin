@@ -116,6 +116,7 @@
 		AE6CF5C7B80DBB703EBE2AC0 /* PlayerLogicTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF3FD3A919AA647CE74CF280 /* PlayerLogicTests.swift */; };
 		AF508EB4730A058A8FE558F2 /* LibraryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A843F63DB25B8AF106BC562 /* LibraryTests.swift */; };
 		AF9387CAA0A5AB8CA34EF109 /* LivePlaybackTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F7826D7E9FEE90CBE78E451 /* LivePlaybackTests.swift */; };
+		B17537A064D413AE954E251F /* RemoteControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = F77B2E8EEA0550713E36C22B /* RemoteControl.swift */; };
 		B3D9799ADB51AC46F6E3E311 /* ConversionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3922284A01B48F82D6548D2 /* ConversionTests.swift */; };
 		B853C234C3C85E8A72452FE0 /* OpenGL.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = BD260DF718D434E73D749A1E /* OpenGL.framework */; };
 		B9B9CC8D8C51FAC40CD721B4 /* AppModel+Library.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84DF7F6FD6B7C3F904AB8FD6 /* AppModel+Library.swift */; };
@@ -327,6 +328,7 @@
 		F363F100BDEC37B6D10ACE20 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		F3922284A01B48F82D6548D2 /* ConversionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversionTests.swift; sourceTree = "<group>"; };
 		F3DE94BAAE7CE1DC372809BF /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
+		F77B2E8EEA0550713E36C22B /* RemoteControl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteControl.swift; sourceTree = "<group>"; };
 		FA8ED95F3C1E1393151E2987 /* PlayfinTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PlayfinTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		FC175459AF13FFCCD722F744 /* PlayerTracks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerTracks.swift; sourceTree = "<group>"; };
 		FCC78DE717062CBFB3C70E57 /* QuartzCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = QuartzCore.framework; path = System/Library/Frameworks/QuartzCore.framework; sourceTree = SDKROOT; };
@@ -547,6 +549,7 @@
 				308CADADA8B88DC980C1E09A /* DeviceIdentity.swift */,
 				1BC8197C6D38368C0AAAF3B3 /* Diagnostics.swift */,
 				91592FE464AEBDC519B56CD9 /* PlayfinApp.swift */,
+				F77B2E8EEA0550713E36C22B /* RemoteControl.swift */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -870,6 +873,7 @@
 				710404F872262F5FB4F5EBD2 /* ProfileSwitcher.swift in Sources */,
 				564E603840AF4638AA2A05F2 /* ProfilesSettingsTab.swift in Sources */,
 				E3464A3EF964D9F856119293 /* RelatedContent.swift in Sources */,
+				B17537A064D413AE954E251F /* RemoteControl.swift in Sources */,
 				7909062ADD09477528C70098 /* RequestsModel.swift in Sources */,
 				7A76D7241BAF90C5F2DDF950 /* RequestsSection.swift in Sources */,
 				8F29A8F8908E0CD743804907 /* SearchView.swift in Sources */,
@@ -1132,6 +1136,7 @@
 				PRODUCT_MODULE_NAME = Playfin;
 				PRODUCT_NAME = "Playfin Test";
 				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = E2E;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_STRICT_CONCURRENCY = complete;
 				SWIFT_VERSION = 5.0;

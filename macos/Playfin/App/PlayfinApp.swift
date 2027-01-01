@@ -8,6 +8,9 @@ struct PlayfinApp: App {
     init() {
         // One window: a second one would play everything twice.
         NSWindow.allowsAutomaticWindowTabbing = false
+        #if E2E
+        RemoteControl.start()
+        #endif
     }
 
     var body: some Scene {

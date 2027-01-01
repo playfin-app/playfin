@@ -73,6 +73,63 @@ final class PlayerComfortTests: AppTestCase {
         await expect(english, german, "and both on") { controller.toggleSubtitles() }
     }
 
+    /// What a real server answers: the title of a track is not the same in the file and after a conversion.
+    func testASubtitleIsFoundAgainByItsTitle() {
+        func track(_ id: Int, _ language: String, _ title: String = "") -> TrackItem {
+            TrackItem(id: id, type: "sub", title: title, language: language, isSelected: false)
+        }
+        let quebec = "Québec - French (Canada) - SUBRIP - External"
+        let inFile = [track(1, "fre"), track(2, "eng"), track(3, "eng", "English SDH"), track(4, "fr-ca", quebec)]
+        let converted = [track(1, "fr-ca", quebec), track(2, "eng", "English SDH - Hearing Impaired - SUBRIP"), track(3, "eng", "English - SUBRIP"), track(4, "fra", "French - SUBRIP")]
+        for (here, there) in [(1, 4), (4, 1), (2, 3), (3, 2)] {
+            for (from, to, id, expected) in [(inFile, converted, here, there), (converted, inFile, there, here)] {
+                let chosen = TrackMemory.preference(audio: nil, subtitle: from.first { $0.id == id }, second: from.first { $0.id == id })
+                XCTAssertEqual(TrackMemory.subtitleChoice(to, preference: chosen), .some(expected), "\(from[id - 1])")
+                XCTAssertEqual(TrackMemory.secondSubtitleChoice(to, preference: chosen, first: nil), expected, "\(from[id - 1])")
+            }
+        }
+        // Saved by a former version, without titles.
+        let old = TrackPreference(subtitleLanguage: "fr", subtitleKind: TrackKind.main.rawValue)
+        XCTAssertEqual(TrackMemory.subtitleChoice(inFile, preference: old), .some(1))
+    }
+
+    /// The files arrive one by one: the first one of the right language is only kept until the right one comes.
+    func testABetterSubtitleReplacesTheFirstOne() {
+        let controller = PlayerController()
+        let audio = [TrackItem(id: 1, type: "audio", title: "", language: "fr", isSelected: true)]
+        func arrive(_ tracks: [(Int, String, String)]) {
+            let (first, second) = (controller.selectedSubtitleId, controller.selectedSecondSubtitleId)
+            controller.update(
+                position: 1, duration: 100, isPaused: false, volume: 100, isMuted: false, speed: 1, audioTracks: audio,
+                subtitleTracks: tracks.map { TrackItem(id: $0.0, type: "sub", title: $0.2, language: $0.1, isSelected: $0.0 == first, isSecond: $0.0 == second) },
+                selectedAudioId: 1, selectedSubtitleId: first, selectedSecondSubtitleId: second
+            )
+        }
+        func open() {
+            controller.prepare(for: Playback(
+                movie: makeItem(id: "film", type: "Movie"), url: "http://localhost/v", httpHeader: "", startSeconds: 0, subtitles: [],
+                initialTracks: TrackPreference(
+                    subtitleLanguage: "fr", subtitleKind: 0, secondSubtitleLanguage: "en", secondSubtitleKind: 0,
+                    subtitleTitle: "Québec - French - External", secondSubtitleTitle: ""
+                )
+            ))
+        }
+        let (plain, sdh, english, quebec) = ((1, "fr", ""), (2, "en", "SDH"), (3, "en", ""), (4, "fr", "Québec - French - External"))
+        open()
+        arrive([plain, sdh])
+        XCTAssertEqual([controller.selectedSubtitleId, controller.selectedSecondSubtitleId], [1, 2], "the best ones yet")
+        arrive([plain, sdh, english])
+        XCTAssertEqual([controller.selectedSubtitleId, controller.selectedSecondSubtitleId], [1, 3])
+        arrive([plain, sdh, english, quebec])
+        XCTAssertEqual([controller.selectedSubtitleId, controller.selectedSecondSubtitleId], [4, 3])
+
+        open()
+        arrive([plain, sdh])
+        controller.selectSubtitle(id: 2)
+        arrive([plain, sdh, english, quebec])
+        XCTAssertEqual(controller.selectedSubtitleId, 2, "chosen by the user meanwhile")
+    }
+
     /// One of the two can be in sync, and not the other: each track keeps its own delay, wherever it is shown.
     func testEachSubtitleHasItsOwnDelay() async throws {
         let file = try save(try await TestVideo.make(seconds: 12, sound: true))

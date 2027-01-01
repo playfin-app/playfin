@@ -249,17 +249,19 @@ final class PlayerController {
         if self.isMuted != isMuted { self.isMuted = isMuted }
         if groupControls == nil, self.playbackSpeed != speed { self.playbackSpeed = speed }
         if self.audioTracks != audioTracks { self.audioTracks = audioTracks }
+        let areNewSubtitles = self.subtitleTracks.map(\.id) != subtitleTracks.map(\.id)
         if self.subtitleTracks != subtitleTracks { self.subtitleTracks = subtitleTracks }
         defer {
             applyTrackMemoryIfNeeded()
             applyInitialTrackChoiceIfNeeded()
             applySecondSubtitleIfNeeded()
+            if areNewSubtitles { reconsiderSubtitles() }
         }
         if self.selectedAudioId != selectedAudioId { self.selectedAudioId = selectedAudioId }
         let areOthers = self.selectedSubtitleId != selectedSubtitleId || self.selectedSecondSubtitleId != selectedSecondSubtitleId
         if self.selectedSubtitleId != selectedSubtitleId { self.selectedSubtitleId = selectedSubtitleId }
         if self.selectedSecondSubtitleId != selectedSecondSubtitleId { self.selectedSecondSubtitleId = selectedSecondSubtitleId }
-        let areFound = subtitleDelays.isSearching && subtitleDelays.find(in: subtitleTracks)
+        let areFound = areNewSubtitles && !subtitleDelays.isEmpty && subtitleDelays.find(in: subtitleTracks)
         if areFound || (areOthers && !subtitleDelays.isEmpty) { applySubtitleDelays() }
         if !videoCodec.isEmpty, self.videoCodec != videoCodec { self.videoCodec = videoCodec }
         if !audioCodec.isEmpty, self.audioCodec != audioCodec { self.audioCodec = audioCodec }
@@ -384,6 +386,7 @@ final class PlayerController {
         else { return }
         appliedTrackMemory = true
         guard let preference = TrackMemory.load(seriesId: seriesId) else { return }
+        if initialTrackChoice == nil { expectSubtitles(preference) }
         if initialTrackChoice == nil, preference.secondSubtitleLanguage != nil { wantedSecondSubtitle = preference }
         if serverAudioTracks == nil, let audio = TrackMemory.audioChoice(audioTracks, preference: preference), audio != selectedAudioId {
             applyAudio(id: audio)
@@ -399,6 +402,7 @@ final class PlayerController {
 
     private func applyInitialTrackChoiceIfNeeded() {
         guard var choice = initialTrackChoice, !audioTracks.isEmpty else { return }
+        if choice.subtitleLanguage != nil { expectSubtitles(choice) }
         var applied = false
         if choice.audioLanguage != nil {
             // A converted stream was already asked for with the right one.
@@ -420,6 +424,28 @@ final class PlayerController {
         // Nothing else to apply: we stop looking. Otherwise we try again (subtitles not arrived yet).
         initialTrackChoice = choice.audioLanguage == nil && choice.subtitleLanguage == nil && !choice.subtitlesOff ? nil : choice
         if applied { rememberTracks() }
+    }
+
+    /// Subtitles wanted in this stream, and until when a better match than the one found can still replace it.
+    @ObservationIgnored private var expectedSubtitles: (preference: TrackPreference, until: Date)?
+
+    private func expectSubtitles(_ preference: TrackPreference) {
+        guard expectedSubtitles == nil, preference.subtitleLanguage != nil else { return }
+        expectedSubtitles = (preference, Date().addingTimeInterval(20))
+    }
+
+    /// The separate files arrive one by one, in any order: the first one of the right language is not always the right one.
+    /// What the user chooses meanwhile ends this.
+    private func reconsiderSubtitles() {
+        guard let (preference, until) = expectedSubtitles else { return }
+        guard Date() < until else { expectedSubtitles = nil; return }
+        if let choice = TrackMemory.subtitleChoice(subtitleTracks, preference: preference), let first = choice, first != selectedSubtitleId {
+            applySubtitle(id: first)
+        }
+        if let second = TrackMemory.secondSubtitleChoice(subtitleTracks, preference: preference, first: selectedSubtitleId),
+           second != selectedSecondSubtitleId {
+            applySecondSubtitle(id: second)
+        }
     }
 
     /// Second subtitles to show as soon as they exist: separate files arrive after the video has started.
@@ -459,6 +485,7 @@ final class PlayerController {
         lastSubtitleId = nil
         lastSecondSubtitleId = nil
         if hadDelays { applySubtitleDelays() }
+        expectedSubtitles = nil
         pendingSeekTarget = nil
         // Those read in the file before the conversion are kept, otherwise the server's.
         if let conversion = playback.conversion, chapters.isEmpty { chapters = conversion.chapters }
@@ -492,6 +519,7 @@ final class PlayerController {
     func selectSubtitle(id: Int?) {
         initialTrackChoice?.subtitleLanguage = nil
         initialTrackChoice?.subtitlesOff = false
+        expectedSubtitles = nil
         if id == nil { wantedSecondSubtitle = nil }
         applySubtitle(id: id)
         rememberTracks()
@@ -500,6 +528,7 @@ final class PlayerController {
     /// Nil: only one. They go away with the first ones.
     func selectSecondSubtitle(id: Int?) {
         wantedSecondSubtitle = nil
+        expectedSubtitles = nil
         applySecondSubtitle(id: id)
         rememberTracks()
     }
@@ -782,6 +811,7 @@ final class PlayerController {
         showSubtitleSearch = false
         subtitleSearch = SubtitleSearch()
         wantedSecondSubtitle = nil
+        expectedSubtitles = nil
         stopFade()
         // mpv keeps the delays from one file to the next: the next episode starts in sync.
         if !subtitleDelays.isEmpty {

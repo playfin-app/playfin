@@ -162,6 +162,24 @@ struct TrackPreference: Codable, Equatable {
     /// Second subtitles, at the top of the picture.
     var secondSubtitleLanguage: String?
     var secondSubtitleKind: Int?
+    /// Titles, to tell two subtitles of the same language and kind apart.
+    var subtitleTitle: String?
+    var secondSubtitleTitle: String?
+}
+
+/// Finds a subtitle track again in another stream of the video, or in the next episode. The same track does not have the
+/// same title everywhere: "SDH" in the file, "SDH - English - SUBRIP" from the server; nothing, then "English - SUBRIP".
+enum SubtitleMatch {
+    static func isSame(_ one: String, _ other: String) -> Bool {
+        one == other || (!one.isEmpty && other.hasPrefix(one + " - ")) || (!other.isEmpty && one.hasPrefix(other + " - "))
+    }
+
+    /// `tracks`: of the same language and kind. Without the title, the plainest one: what the server adds to a title makes it longer.
+    static func best(_ tracks: [TrackItem], title: String?) -> TrackItem? {
+        guard let title else { return tracks.first }
+        func parts(_ track: TrackItem) -> Int { track.title.isEmpty ? 0 : track.title.components(separatedBy: " - ").count }
+        return tracks.first { isSame($0.title, title) } ?? tracks.min { parts($0) < parts($1) }
+    }
 }
 
 /// Per-series track memory (pure functions + storage in the app preferences).
@@ -185,7 +203,9 @@ enum TrackMemory {
             subtitlesOff: subtitle == nil,
             audioKind: audio.map { TrackGrouping.kind(of: $0).rawValue },
             secondSubtitleLanguage: TrackGrouping.languageCode(second?.language),
-            secondSubtitleKind: second.map { TrackGrouping.kind(of: $0).rawValue }
+            secondSubtitleKind: second.map { TrackGrouping.kind(of: $0).rawValue },
+            subtitleTitle: subtitle?.title,
+            secondSubtitleTitle: second?.title
         )
     }
 
@@ -193,7 +213,8 @@ enum TrackMemory {
     static func secondSubtitleChoice(_ tracks: [TrackItem], preference: TrackPreference, first: Int?) -> Int? {
         guard let language = preference.secondSubtitleLanguage else { return nil }
         let matching = tracks.filter { $0.canBeSecond && $0.id != first && TrackGrouping.languageCode($0.language) == language }
-        return (matching.first { TrackGrouping.kind(of: $0).rawValue == preference.secondSubtitleKind } ?? matching.first)?.id
+        let sameKind = matching.filter { TrackGrouping.kind(of: $0).rawValue == preference.secondSubtitleKind }
+        return (SubtitleMatch.best(sameKind, title: preference.secondSubtitleTitle) ?? matching.first)?.id
     }
 
     /// Audio track to choose: same language and same kind if known, otherwise the main track.
@@ -210,51 +231,66 @@ enum TrackMemory {
         guard let language = preference.subtitleLanguage else { return nil }
         let matching = tracks.filter { TrackGrouping.languageCode($0.language) == language }
         guard !matching.isEmpty else { return nil }
-        let sameKind = matching.first { TrackGrouping.kind(of: $0).rawValue == preference.subtitleKind }
-        return .some((sameKind ?? matching.first)?.id)
+        let sameKind = matching.filter { TrackGrouping.kind(of: $0).rawValue == preference.subtitleKind }
+        return .some((SubtitleMatch.best(sameKind, title: preference.subtitleTitle) ?? matching.first)?.id)
     }
 }
 
 /// Delay of each subtitle track in seconds (positive: later): of two tracks shown together, one can be in sync and not the
 /// other. It goes with its track, at the bottom as at the top of the picture.
 struct SubtitleDelays: Equatable {
+    /// Of a former stream of the video, whose tracks had other numbers.
     private struct Former: Equatable {
         let track: TrackItem
         let seconds: Double
+        /// Its number in this stream.
+        var id: Int?
     }
 
     private var byTrack: [Int: Double] = [:]
-    /// Those of the former stream of the video, until the same tracks are found in the new one, under other numbers.
     private var former: [Former] = []
 
     var isEmpty: Bool { byTrack.isEmpty && former.isEmpty }
-    /// Some have not found their track again yet.
-    var isSearching: Bool { !former.isEmpty }
 
-    subscript(id: Int?) -> Double { id.flatMap { byTrack[$0] } ?? 0 }
+    subscript(id: Int?) -> Double {
+        guard let id else { return 0 }
+        return byTrack[id] ?? former.first { $0.id == id }?.seconds ?? 0
+    }
 
     mutating func set(_ seconds: Double, for id: Int) {
         byTrack[id] = SubtitleStyle.clampedDelay(seconds)
     }
 
+    /// Another stream is opened. Those whose track had not been found yet are still looked for.
     mutating func leave(_ tracks: [TrackItem]) {
-        former += tracks.compactMap { track in byTrack[track.id].map { Former(track: track, seconds: $0) } }
+        let known = Set(tracks.map(\.id))
+        former = former.filter { $0.id.map { !known.contains($0) } ?? true }.map { Former(track: $0.track, seconds: $0.seconds) }
+            + tracks.filter { self[$0.id] != 0 }.map { Former(track: $0, seconds: self[$0.id]) }
         byTrack = [:]
     }
 
-    /// True if a track has got its delay back.
+    /// Each time tracks arrive: the separate files come one by one, and a better match can follow. True if something changes.
     mutating func find(in tracks: [TrackItem]) -> Bool {
-        let count = former.count
-        former.removeAll { old in
-            let same = tracks.filter {
-                TrackGrouping.languageCode($0.language) == TrackGrouping.languageCode(old.track.language)
+        guard !former.isEmpty else { return false }
+        var found = former
+        var taken = Set<Int>()
+        func candidates(_ old: Former) -> [TrackItem] {
+            tracks.filter {
+                !taken.contains($0.id) && TrackGrouping.languageCode($0.language) == TrackGrouping.languageCode(old.track.language)
                     && TrackGrouping.kind(of: $0) == TrackGrouping.kind(of: old.track)
             }
-            guard let track = same.first(where: { $0.title == old.track.title }) ?? same.first else { return false }
-            if byTrack[track.id] == nil { byTrack[track.id] = old.seconds }
-            return true
         }
-        return former.count != count
+        for index in found.indices {
+            found[index].id = candidates(found[index]).first { SubtitleMatch.isSame($0.title, found[index].track.title) }?.id
+            if let id = found[index].id { taken.insert(id) }
+        }
+        for index in found.indices where found[index].id == nil {
+            found[index].id = SubtitleMatch.best(candidates(found[index]), title: found[index].track.title)?.id
+            if let id = found[index].id { taken.insert(id) }
+        }
+        guard found != former else { return false }
+        former = found
+        return true
     }
 }
 

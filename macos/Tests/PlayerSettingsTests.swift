@@ -154,12 +154,14 @@ final class SubtitleStyleTests: XCTestCase {
         delays.leave([track(1, "fre"), track(2, "eng"), track(3, "eng", "Canada"), track(4, "fre", forced: true)])
         XCTAssertEqual(delays[1], 0, "another track may have this number now")
         XCTAssertFalse(delays.find(in: []))
-        XCTAssertTrue(delays.find(in: [track(5, "en"), track(6, "en", "Canada"), track(7, "fr")]))
-        XCTAssertEqual([5, 6, 7].map { delays[$0] }, [0, -2, 1])
-        XCTAssertTrue(delays.isSearching, "the forced ones are not there yet")
-        XCTAssertTrue(delays.find(in: [track(7, "fr"), track(8, "fr", forced: true)]))
-        XCTAssertEqual(delays[8], 4)
-        XCTAssertFalse(delays.isSearching)
+        XCTAssertTrue(delays.find(in: [track(5, "en"), track(7, "fr")]))
+        XCTAssertEqual([5, 7].map { delays[$0] }, [-2, 1], "the only ones yet")
+        XCTAssertTrue(delays.find(in: [track(5, "en"), track(6, "en", "Canada - English - SUBRIP"), track(7, "fr"), track(8, "fr", forced: true)]))
+        XCTAssertEqual([5, 6, 7, 8].map { delays[$0] }, [0, -2, 1, 4], "a better one has arrived")
+        delays.set(0, for: 6)
+        delays.leave([track(5, "en"), track(6, "en", "Canada - English - SUBRIP"), track(7, "fr"), track(8, "fr", forced: true)])
+        XCTAssertTrue(delays.find(in: [track(1, "fr"), track(2, "en", "Canada")]))
+        XCTAssertEqual([1, 2].map { delays[$0] }, [1, 0], "set back to zero by the user")
     }
 }
 

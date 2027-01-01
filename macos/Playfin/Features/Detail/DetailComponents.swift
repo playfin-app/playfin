@@ -407,6 +407,7 @@ struct DetailTrackSelection: Equatable {
         subtitlesOff = false
         preference.subtitleLanguage = TrackGrouping.languageCode(track.language)
         preference.subtitleKind = TrackGrouping.kind(of: track).rawValue
+        preference.subtitleTitle = track.title
         preference.subtitlesOff = false
     }
 
@@ -415,6 +416,7 @@ struct DetailTrackSelection: Equatable {
         subtitlesOff = true
         preference.subtitleLanguage = nil
         preference.subtitleKind = nil
+        preference.subtitleTitle = nil
         preference.subtitlesOff = true
     }
 }

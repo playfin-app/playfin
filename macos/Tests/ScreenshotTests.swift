@@ -558,6 +558,46 @@ final class ScreenshotTests: XCTestCase {
 
     /// Home, a movie page and the Downloads screen with demo data: used to check
     /// the layout without a server (the files go to the requested folder, not into the repository).
+    func testRenderRequestableTitle() async throws {
+        guard let dir = outputDirectory else { throw XCTSkip("RENDER_SCREENSHOTS not set") }
+        let server = try await MockHttpServer.start(handler: { request in
+            let line = request.components(separatedBy: " HTTP/").first ?? ""
+            let cast = ["Ada Lin", "Bo Marsh", "Cleo Dunn", "Dev Roy"].enumerated().map { #"{"id":\#($0),"name":"\#($1)","character":"Role \#($0)"}"# }.joined(separator: ",")
+            switch line.components(separatedBy: "?")[0].replacingOccurrences(of: "GET /api/v1", with: "") {
+            case "/movie/2":
+                return (200, #"{"id":2,"title":"The Long Night","tagline":"Some doors stay open.","releaseDate":"1984-12-14","runtime":137,"voteAverage":7.6,"#
+                    + #""overview":"A keeper alone in a lighthouse hears a voice on the radio that answers before he speaks. Winter comes, and the boat does not.","#
+                    + #""genres":[{"name":"Drama"},{"name":"Mystery"}],"relatedVideos":[{"site":"YouTube","key":"abc","type":"Trailer"}],"#
+                    + #""credits":{"cast":[\#(cast)],"crew":[{"id":9,"name":"Iris Vale","job":"Director"}]}}"#)
+            case "/movie/2/recommendations":
+                let others = (3...9).map { #"{"id":\#($0),"title":"Another film \#($0)","mediaInfo":{"status":\#($0 == 4 ? 5 : 1),"jellyfinMediaId":"x\#($0)"}}"# }
+                return (200, #"{"results":[\#(others.joined(separator: ","))]}"#)
+            default: return (200, #"{"version":"3.1.0"}"#)
+            }
+        }, cookie: "connect.sid=abc")
+        defer { server.stop() }
+        let model = AppModel()
+        model.requests.open(profile: "render-title")
+        _ = try await model.requests.connect(to: "http://127.0.0.1:\(server.port)", username: "a", password: "b")
+        defer { _ = model.requests.disconnect() }
+        try await renderOnceLoaded(
+            RequestableTitleView(id: 2, kind: .movie, name: "The Long Night").environment(model),
+            size: CGSize(width: 1280, height: 1150), name: "check-requestable", to: dir
+        )
+
+        // The smallest window, with every button: the last one deletes.
+        let library = try await MockHttpServer.start(handler: { _ in (200, #"{"Items":[{"Id":"demo-5","Name":"x","Type":"Movie","CanDelete":true}]}"#) })
+        defer { library.stop() }
+        model.client = JellyfinClient.restore(
+            info: SessionInfo(serverUrl: "http://127.0.0.1:\(library.port)", serverId: "demo", userId: "demo", accessToken: "t"),
+            cacheDir: FileManager.default.temporaryDirectory.appendingPathComponent("jn-\(UUID().uuidString)").path
+        )
+        try await renderOnceLoaded(
+            MovieDetailView(movie: demoMovie(5, name: "The Great Journey", position: 30_000_000_000)).environment(model),
+            size: CGSize(width: 980, height: 660), name: "check-delete-button", to: dir
+        )
+    }
+
     func testRenderLayoutChecks() throws {
         guard let dir = outputDirectory else { throw XCTSkip("RENDER_SCREENSHOTS not set") }
         let model = AppModel()

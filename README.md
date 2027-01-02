@@ -44,7 +44,7 @@ You need a Mac with macOS 14 or later (Apple silicon or Intel) and a [Jellyfin](
 - **Goes further than the film.** Trailers, bonuses and similar titles on each page, and a choice between the files when you have several (4K and 1080p, extended cut…).
 - **Keeps your lists.** Create playlists, give them a photo, reorder them, and play them one title after the other. Collections too, if your account may change them.
 - **Watches with your friends.** Start a group, or join one: everyone sees the same video at the same time, and play, pause and jumps are shared (SyncPlay).
-- **Asks for what is missing.** If you have a Seerr or Jellyseerr server, the search also shows what your library does not have, with a button to ask for it. It can have two addresses, one for home and one for away.
+- **Asks for what is missing.** If you have a Seerr or Jellyseerr server, the search also shows what your library does not have, with a button to ask for it. Each of these titles has its page (trailer, cast, similar titles), to be sure that it is the right one. It can have two addresses, one for home and one for away.
 - **Plays music and audiobooks too.** A mini player stays at the bottom of the window while you browse, and another one in the menu bar. Music has lyrics, repeat, mixes of your whole library and the same volume for every song. Audiobooks have their chapters, your bookmarks, and remember where you stopped.
 - **Works offline.** Download a movie or a whole season, or let Playfin keep the next episodes ready. What you watched offline is synced once you are back.
 - **Works at home and away.** Give a server several addresses: Playfin uses the one that answers, and switches when you change networks.
@@ -82,7 +82,7 @@ Add an "Open URLs" action with one of these links. Siri then runs the shortcut b
 
 ## Privacy
 
-Playfin only talks to your own Jellyfin server, and to your request server (Seerr) if you give its address. There are no analytics. One exception: the posters of the titles that your library does not have come from TMDB (themoviedb.org), unless your request server keeps them. The titles given to Spotlight stay on your Mac, and you can turn that off. Your login token is stored in a file of the app's folder that only your macOS account can read, left out of backups, and never appears in logs or diagnostic exports.
+Playfin only talks to your own Jellyfin server, and to your request server (Seerr) if you give its address. There are no analytics. One exception: the pictures of the titles that your library does not have (posters, backgrounds, actors) come from TMDB (themoviedb.org), unless your request server keeps them. The titles given to Spotlight stay on your Mac, and you can turn that off. Your login token is stored in a file of the app's folder that only your macOS account can read, left out of backups, and never appears in logs or diagnostic exports.
 
 ## Building from source
 

@@ -53,6 +53,8 @@ final class RequestsModel {
     private(set) var addresses: [String] = []
     var address: String? { addresses.first }
     private(set) var isSignedIn = false
+    /// What was asked for since the profile was opened: the lists already on screen hold the former state.
+    private var requested: [String: RequestStatus] = [:]
     @ObservationIgnored private var client: RequestClient?
     @ObservationIgnored private var profile: String?
     private let logger = Logger(subsystem: "com.playfin.app", category: "Requests")
@@ -89,6 +91,7 @@ final class RequestsModel {
         addresses = []
         client = nil
         isSignedIn = false
+        requested = [:]
     }
 
     /// Signs in with the Jellyfin account, without its password: the request server gives a code, that `jellyfin` approves.
@@ -231,10 +234,30 @@ final class RequestsModel {
         }
     }
 
-    func request(_ title: RequestableTitle) async throws -> RequestStatus {
+    /// What it takes to recognise a title before asking for it.
+    func details(id: Int64, kind: RequestKind) async throws -> RequestableDetails {
         guard let client, isSignedIn else { throw JellyfinError.NotLoggedIn(message: "request server") }
         do {
-            return try await client.request(id: title.id, kind: title.kind)
+            return try await client.details(id: id, kind: kind, language: InterfaceLanguage.current)
+        } catch {
+            throw await explained(error, from: client)
+        }
+    }
+
+    /// As it stands now.
+    func current(_ title: RequestableTitle) -> RequestableTitle {
+        guard let status = requested[title.key] else { return title }
+        var title = title
+        title.status = status
+        return title
+    }
+
+    func request(_ title: RequestableTitle) async throws {
+        guard let client, isSignedIn else { throw JellyfinError.NotLoggedIn(message: "request server") }
+        do {
+            let status = try await client.request(id: title.id, kind: title.kind)
+            // Another server, or another profile, meanwhile.
+            if client === self.client { requested[title.key] = status }
         } catch {
             throw await explained(error, from: client)
         }
@@ -257,8 +280,30 @@ final class RequestsModel {
     }
 }
 
+extension RequestableTitle {
+    /// A film and a series can have the same number.
+    var key: String { "\(kind)-\(id)" }
+
+    /// Its page: the one of the library once it is there, otherwise its presentation.
+    var route: Route {
+        if let libraryId, status == .available || status == .partlyAvailable { return .movie(libraryId) }
+        return .requestable(id: id, kind: kind, name: title)
+    }
+}
+
 /// Texts of a title that can be asked for (pure functions, tested).
 enum RequestText {
+    static func kind(_ kind: RequestKind) -> String { kind == .movie ? tr("Film") : tr("Series (one)") }
+
+    static func ask(for kind: RequestKind) -> String { kind == .movie ? tr("Request") : tr("Request every season") }
+
+    /// "Film · 1979 · 1 hr 57 min · Horror".
+    static func summary(of details: RequestableDetails) -> [String] {
+        let length = details.title.kind == .tv ? nil : details.minutes.flatMap { Movie.durationText(minutes: Int($0)) }
+        let seasons = details.seasons.map { $0 > 1 ? tr("\(Int($0)) Seasons") : tr("1 Season") }
+        return ([kind(details.title.kind), details.title.year.map(String.init), length, seasons] + details.genres.prefix(2).map { $0 }).compactMap { $0 }
+    }
+
     static func status(_ status: RequestStatus) -> String? {
         switch status {
         case .none: nil

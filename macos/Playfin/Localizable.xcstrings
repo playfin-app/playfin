@@ -857,6 +857,16 @@
         }
       }
     },
+    "All its seasons and episodes are erased from the server, with their files, for everyone who uses it." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toutes ses saisons et tous ses épisodes sont effacés du serveur, avec leurs fichiers, pour tous ceux qui l’utilisent."
+          }
+        }
+      }
+    },
     "All the episodes" : {
       "localizations" : {
         "fr" : {
@@ -1777,6 +1787,16 @@
         }
       }
     },
+    "Created by" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Créé par"
+          }
+        }
+      }
+    },
     "Credits" : {
       "localizations" : {
         "fr" : {
@@ -1917,6 +1937,26 @@
         }
       }
     },
+    "Delete from the server" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimer du serveur"
+          }
+        }
+      }
+    },
+    "Delete from the server…" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimer du serveur…"
+          }
+        }
+      }
+    },
     "Delete the bookmark" : {
       "localizations" : {
         "fr" : {
@@ -1943,6 +1983,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Supprimer ces téléchargements"
+          }
+        }
+      }
+    },
+    "Delete “%@” from the server?" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimer « %@ » du serveur ?"
           }
         }
       }
@@ -2885,6 +2935,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Élément introuvable"
+          }
+        }
+      }
+    },
+    "Its files are erased from the server, for everyone who uses it." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ses fichiers sont effacés du serveur, pour tous ceux qui l’utilisent."
           }
         }
       }
@@ -4372,6 +4432,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ouvrir le lecteur de musique"
+          }
+        }
+      }
+    },
+    "Open in the library" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrir dans la bibliothèque"
           }
         }
       }
@@ -6705,6 +6775,16 @@
         }
       }
     },
+    "The copy downloaded on this Mac stays." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La copie téléchargée sur ce Mac reste."
+          }
+        }
+      }
+    },
     "The file as it is, without a limit." : {
       "localizations" : {
         "fr" : {
@@ -6975,12 +7055,32 @@
         }
       }
     },
+    "The server could not delete this title." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le serveur n’a pas pu supprimer ce titre."
+          }
+        }
+      }
+    },
     "The server could not tell which films are in HDR." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Le serveur n’a pas pu dire quels films sont en HDR."
+          }
+        }
+      }
+    },
+    "The server did not answer: this title may be deleted or not. Look again once it is back." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le serveur n’a pas répondu : ce titre est peut-être supprimé, ou pas. Regarde à nouveau quand il sera revenu."
           }
         }
       }
@@ -7191,6 +7291,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Cet album ne contient aucune piste."
+          }
+        }
+      }
+    },
+    "This cannot be undone." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "C’est définitif."
           }
         }
       }
@@ -8101,6 +8211,16 @@
         }
       }
     },
+    "You are not allowed to delete this title from the server." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu n’as pas le droit de supprimer ce titre du serveur."
+          }
+        }
+      }
+    },
     "You are signed in. If your server also has a remote address (HTTPS) or a local address (local IP), you can save it right now.\n\nPlayfin will automatically probe your addresses to use the ultra-fast local network at home and remote access when you are away." : {
       "localizations" : {
         "fr" : {
@@ -8316,6 +8436,16 @@
     },
     "·" : {
       "shouldTranslate" : false
+    },
+    "“%@” is being played. Stop it first." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %@ » est en cours de lecture. Arrête d’abord la lecture."
+          }
+        }
+      }
     },
     "≈ %u MiB of RAM" : {
       "localizations" : {

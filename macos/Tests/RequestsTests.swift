@@ -56,6 +56,10 @@ final class RequestsTests: AppTestCase {
                     return allowed(#"{"results":[{"id":1,"mediaType":"movie","title":"Dune","releaseDate":"2021-09-15","mediaInfo":{"status":5}},"#
                         + #"{"id":2,"mediaType":"movie","title":"Dune (1984)","releaseDate":"1984-12-14"},"#
                         + #"{"id":2,"mediaType":"tv","name":"Dune: Prophecy","firstAirDate":"2024-11-17","mediaInfo":{"status":4}}]}"#)
+                case "GET /api/v1/movie/2":
+                    return allowed(#"{"id":2,"title":"Dune (1984)","releaseDate":"1984-12-14","runtime":137,"genres":[{"name":"Adventure"}]}"#)
+                case "GET /api/v1/movie/2/recommendations":
+                    return allowed(#"{"results":[{"id":1,"title":"Dune","mediaInfo":{"status":5,"jellyfinMediaId":"abc"}},{"id":3,"title":"Other"}]}"#)
                 case "POST /api/v1/request": return state.mayRequest ? allowed(#"{"media":{"status":2}}"#) : (403, "{}")
                 default: return (200, #"{"Items":[],"TotalRecordCount":0}"#)
                 }
@@ -91,8 +95,8 @@ final class RequestsTests: AppTestCase {
         let found = try await later.missingTitles("dune")
         XCTAssertEqual(found.map(\.title), ["Dune (1984)", "Dune: Prophecy"], "not what the library has")
         XCTAssertEqual(found.map(RequestText.canRequest), [true, true])
-        let status = try await later.request(found[0])
-        XCTAssertEqual(status, .pending)
+        try await later.request(found[0])
+        XCTAssertEqual(found.map { later.current($0).status }, [.pending, .partlyAvailable], "where it is shown, and there only")
 
         let former = later.disconnect()
         await former?.signOut()
@@ -100,6 +104,28 @@ final class RequestsTests: AppTestCase {
         XCTAssertEqual(savedAddresses, [])
         await waitUntil { state.withLock { $0.log.contains("POST /api/v1/auth/logout") } }
         XCTAssertTrue(state.withLock { $0.log.contains("POST /api/v1/auth/logout") })
+    }
+
+    /// Before asking for a title: its presentation, and others like it.
+    func testThePresentationOfATitle() async throws {
+        let (model, address, state) = try await start()
+        _ = try await model.requests.connect(to: address, approvedBy: try XCTUnwrap(model.client))
+        let details = try await model.requests.details(id: 2, kind: .movie)
+        XCTAssertEqual(RequestText.summary(of: details), [tr("Film"), "1984", tr("\(2) hr \(17) min"), "Adventure"])
+        XCTAssertEqual(details.title.route, .requestable(id: 2, kind: .movie, name: "Dune (1984)"))
+        XCTAssertEqual(details.similar.map(\.route), [.movie("abc"), .requestable(id: 3, kind: .movie, name: "Other")], "what the library has opens there")
+        try await model.requests.request(details.title)
+        XCTAssertEqual(model.requests.current(details.title).status, .pending)
+        XCTAssertFalse(RequestText.canRequest(model.requests.current(details.title)), "not twice")
+        model.requests.close()
+        XCTAssertEqual(model.requests.current(details.title).status, .none, "another profile starts anew")
+
+        state.withLock { $0.isSessionValid = false }
+        model.requests.open(profile: "me")
+        do {
+            _ = try await model.requests.details(id: 2, kind: .movie)
+            XCTFail("expired")
+        } catch JellyfinError.NotLoggedIn {}
     }
 
     func testAnOldServerAsksForThePassword() async throws {

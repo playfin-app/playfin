@@ -32,9 +32,9 @@ struct MissingTitles: View {
             }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 380), spacing: 14)], alignment: .leading, spacing: 14) {
                 ForEach(titles, id: \.key) { title in
-                    MissingTitleRow(title: title) { status in
-                        if let index = titles.firstIndex(where: { $0.key == title.key }) { titles[index].status = status }
-                    }
+                    let current = model.requests.current(title)
+                    RouteLink(value: current.route) { MissingTitleRow(title: current) }
+                        .buttonStyle(CardButtonStyle())
                 }
             }
         }
@@ -58,45 +58,31 @@ struct MissingTitles: View {
     }
 }
 
-private extension RequestableTitle {
-    /// A film and a series can have the same number.
-    var key: String { "\(kind)-\(id)" }
-}
-
 private struct MissingTitleRow: View {
     @Environment(AppModel.self) private var model
     let title: RequestableTitle
-    let onRequested: (RequestStatus) -> Void
+    @State private var isHovered = false
     @State private var isAsking = false
     @State private var problem: String?
 
     var body: some View {
         HStack(alignment: .top, spacing: 14) {
-            AsyncArtwork(url: title.posterUrl.flatMap(URL.init(string:)), blurHash: nil, contentMode: .fill) {
-                Theme.Colors.surfaceHover.overlay(
-                    Image(systemName: title.kind == .movie ? "film" : "tv").foregroundStyle(Theme.Colors.textTertiary)
-                )
-            }
-            .frame(width: 60, height: 90)
-            .clipShape(RoundedRectangle(cornerRadius: 6))
+            RequestablePoster(title: title)
+                .frame(width: 60, height: 90)
+                .clipShape(RoundedRectangle(cornerRadius: 6))
             VStack(alignment: .leading, spacing: 4) {
                 Text(title.title).font(.headline).lineLimit(1)
-                Text([title.kind == .movie ? tr("Film") : tr("Series (one)"), title.year.map(String.init)].compactMap { $0 }.joined(separator: " · "))
+                Text([RequestText.kind(title.kind), title.year.map(String.init)].compactMap { $0 }.joined(separator: " · "))
                     .font(.caption).foregroundStyle(.secondary)
                 if let problem {
                     Text(problem).font(.caption).foregroundStyle(Theme.Colors.warning).fixedSize(horizontal: false, vertical: true)
                 } else {
-                    Text(title.overview).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                    Text(title.overview).font(.caption).foregroundStyle(.secondary).lineLimit(2).multilineTextAlignment(.leading)
                 }
                 HStack(spacing: 10) {
-                    if let status = RequestText.status(title.status) {
-                        Text(status)
-                            .font(.caption.weight(.medium))
-                            .padding(.horizontal, 8).padding(.vertical, 3)
-                            .background(Capsule().fill(Theme.Colors.surfaceHover))
-                    }
+                    RequestStatusPill(status: title.status)
                     if RequestText.canRequest(title) {
-                        Button(title.kind == .movie ? "Request" : "Request every season", action: request)
+                        Button(RequestText.ask(for: title.kind), action: request)
                             .controlSize(.small)
                             .disabled(isAsking)
                         if isAsking { ProgressView().controlSize(.small) }
@@ -107,7 +93,9 @@ private struct MissingTitleRow: View {
             Spacer(minLength: 0)
         }
         .padding(12)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Theme.Colors.surface))
+        .background(RoundedRectangle(cornerRadius: 10).fill(isHovered ? Theme.Colors.surfaceHover : Theme.Colors.surface))
+        .contentShape(Rectangle())
+        .onHover { isHovered = $0 }
     }
 
     private func request() {
@@ -116,10 +104,36 @@ private struct MissingTitleRow: View {
         Task {
             defer { isAsking = false }
             do {
-                onRequested(try await model.requests.request(title))
+                try await model.requests.request(title)
             } catch {
                 problem = RequestText.message(for: error)
             }
+        }
+    }
+}
+
+struct RequestablePoster: View {
+    let title: RequestableTitle
+
+    var body: some View {
+        AsyncArtwork(url: title.posterUrl.flatMap(URL.init(string:)), blurHash: nil, contentMode: .fill) {
+            Theme.Colors.surfaceHover.overlay(
+                Image(systemName: title.kind == .movie ? "film" : "tv").font(.title2).foregroundStyle(Theme.Colors.textTertiary)
+            )
+        }
+    }
+}
+
+/// "On its way": nothing for a title that nobody has asked for.
+struct RequestStatusPill: View {
+    let status: RequestStatus
+
+    var body: some View {
+        if let text = RequestText.status(status) {
+            Text(text)
+                .font(.caption.weight(.medium))
+                .padding(.horizontal, 8).padding(.vertical, 3)
+                .background(Capsule().fill(Theme.Colors.surfaceHover))
         }
     }
 }

@@ -59,7 +59,7 @@ final class SoundDeviceTests: AppTestCase {
         defer { player.close() }
         var ends = 0
         player.view.onFinished = { ends += 1 }
-        player.play(try await video(channels: 2, seconds: 1))
+        player.play(try await video(channels: 2)) // longer than the last second, where nothing is opened again
         await waitUntil { ends == 1 }
         try await Task.sleep(nanoseconds: 300_000_000)
         for _ in 0..<3 {
@@ -76,12 +76,76 @@ final class SoundDeviceTests: AppTestCase {
         await waitUntil { player.view.soundChanges >= changes + 2 }
         XCTAssertGreaterThanOrEqual(player.view.soundChanges, changes + 2, "the sound is closed, then opened again now")
         await waitUntil { ends == 2 }
-        // Failed three times on 2027-01-01, never since, without a known reason: what the player was doing then.
+        // What the player is doing, if it does not get there.
         let names = ["time-pos", "pause", "eof-reached", "current-ao", "core-idle", "seeking"]
         XCTAssertEqual(ends, 2, names.map { "\($0)=\(player.view.mpvProperty($0))" }.joined(separator: " "))
         XCTAssertFalse(player.view.mpvProperty("current-ao").isEmpty)
         try await Task.sleep(nanoseconds: 400_000_000)
         XCTAssertEqual(ends, 2)
+    }
+
+    /// Close to the end, mpv has read all the sound before the picture is back: opening the sound again right then froze it, or
+    /// kept it just before the end (the next episode would not start).
+    func testAnotherDeviceDuringAJumpNearTheEnd() async throws {
+        try skipOnCI("no sound device")
+        let player = RealPlayer(movie: makeItem(id: "m", type: "Movie"))
+        defer { player.close() }
+        var ends = 0
+        player.view.onFinished = { ends += 1 }
+        player.play(try await video(channels: 2))
+        await waitUntil { (Double(player.view.mpvProperty("time-pos")) ?? 0) > 0.3 }
+        // The moments that matter last a few milliseconds: each jump tries another one.
+        for jump in 0..<50 {
+            player.view.replay(from: 1.84 + Double(jump % 7) * 0.02)
+            let moment = Date().addingTimeInterval(Double(jump % 25) * 0.004)
+            while Date() < moment { await Task.yield() }
+            NotificationCenter.default.post(name: SoundDevice.changed, object: nil)
+            try await Task.sleep(nanoseconds: 20_000_000)
+            await waitUntil(3) { player.view.mpvProperty("eof-reached") == "yes" }
+            guard player.view.mpvProperty("eof-reached") == "yes" else { return XCTFail("stays before the end, jump \(jump)") }
+        }
+        XCTAssertGreaterThan(ends, 0)
+        // Not forgotten: done once the video plays.
+        let changes = player.view.soundChanges
+        player.view.replay(from: 0)
+        await waitUntil { player.view.soundChanges >= changes + 2 && !player.view.mpvProperty("current-ao").isEmpty }
+        XCTAssertGreaterThanOrEqual(player.view.soundChanges, changes + 2)
+    }
+
+    /// The sound of some files stops before the picture. Opened again after that, it kept the video from reaching its end.
+    func testAnotherDeviceOnceTheSoundIsOver() async throws {
+        try skipOnCI("no sound device")
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("jn-short-\(UUID().uuidString).mp4")
+        try await TestVideo.make(seconds: 4, sound: true, channels: 2, soundSeconds: 1).write(to: file)
+        addTeardownBlock { try? FileManager.default.removeItem(at: file) }
+        let player = RealPlayer(movie: makeItem(id: "m", type: "Movie"))
+        defer { player.close() }
+        var ends = 0
+        player.view.onFinished = { ends += 1 }
+        player.play(file)
+        await waitUntil { (Double(player.view.mpvProperty("time-pos")) ?? 0) > 1.5 }
+        NotificationCenter.default.post(name: SoundDevice.changed, object: nil)
+        await waitUntil { ends == 1 }
+        XCTAssertEqual(ends, 1)
+    }
+
+    /// Paused after a jump, mpv has not started the sound again: the change waits, and is not forgotten.
+    func testAnotherDeviceWhilePausedAfterAJump() async throws {
+        try skipOnCI("no sound device")
+        let player = RealPlayer(movie: makeItem(id: "m", type: "Movie"))
+        defer { player.close() }
+        player.play(try await video(channels: 2, seconds: 20))
+        await waitUntil { (Double(player.view.mpvProperty("time-pos")) ?? 0) > 0.3 }
+        player.view.pause()
+        player.view.seek(absolute: 5)
+        try await Task.sleep(nanoseconds: 400_000_000)
+        let changes = player.view.soundChanges
+        NotificationCenter.default.post(name: SoundDevice.changed, object: nil)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        player.view.play()
+        await waitUntil { player.view.soundChanges >= changes + 2 && (Double(player.view.mpvProperty("time-pos")) ?? 0) > 6 }
+        XCTAssertGreaterThanOrEqual(player.view.soundChanges, changes + 2)
+        XCTAssertGreaterThan(Double(player.view.mpvProperty("time-pos")) ?? 0, 6, "it goes on")
     }
 
     /// mpv has another listener on the list of devices, for the amplifiers: it still hears.

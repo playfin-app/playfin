@@ -6,7 +6,7 @@ import XCTest
 /// Small video files made by macOS, for the tests with the real player.
 enum TestVideo {
     /// `sound`: with a silent AAC track. `otherChannels`: and another one, with these channels.
-    static func make(seconds: Int, sound: Bool = false, channels: Int = 1, otherChannels: Int? = nil) async throws -> Data {
+    static func make(seconds: Int, sound: Bool = false, channels: Int = 1, otherChannels: Int? = nil, soundSeconds: Int? = nil) async throws -> Data {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("jn-conv-\(UUID().uuidString).mp4")
         defer { try? FileManager.default.removeItem(at: url) }
         let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
@@ -31,7 +31,7 @@ enum TestVideo {
         writer.startWriting()
         writer.startSession(atSourceTime: .zero)
         for (count, audio) in audios {
-            XCTAssertTrue(audio.append(try silence(seconds: seconds, channels: count)))
+            XCTAssertTrue(audio.append(try silence(seconds: soundSeconds ?? seconds, channels: count)))
             audio.markAsFinished()
         }
         var buffer: CVPixelBuffer?

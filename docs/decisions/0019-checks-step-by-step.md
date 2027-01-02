@@ -39,4 +39,5 @@ The maintainer gives a list, and finds the result in `dev` with an app to try. C
 
 - It is tried a second time. If it passes, the step passes and **says so** (⚠️): it can hide a real defect.
 - `SoundDeviceTests.testAnotherDeviceAtTheEndOfAVideo` asked mpv all the time whether its sound was closed, and could miss it. It now counts what mpv announces (2027-01-01: 28 passes out of 28, four at the same time).
-- Not explained: this same test (three times) and `Playback4KTests.test4KPlaybackThroughMPVPlayerView` (once) had not opened their sound or their file after 8 seconds. Suspected, not proven: the sound service of macOS, when several players open together. To look at again if it comes back.
+- The same test, once repaired, still failed one time in six: this was the app. Opening the sound again at the wrong moment froze mpv (`docs/pitfalls.md`). A ⚠️ is worth a look.
+- Not explained: `Playback4KTests.test4KPlaybackThroughMPVPlayerView` (once) had not opened its file after 8 seconds. To look at again if it comes back.

@@ -20,7 +20,7 @@ struct SearchScopeBar: View {
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 26) {
-                        if !results.sections.isEmpty { tab(tr("All (results)"), count: nil, for: .all) }
+                        if results.hasLibraryPage { tab(tr("All (results)"), count: nil, for: .all) }
                         ForEach(results.sections) { section in
                             tab(section.title, count: SearchSection.count(section.items.count), for: .section(section.id))
                         }

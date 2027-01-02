@@ -42,6 +42,7 @@ final class SearchTests: AppTestCase {
     /// One fake server plays Jellyfin and the request server. `library`: answer of a library, by its identifier ("" for the lists).
     private struct Fake {
         var library: [String: String] = [:]
+        var libraryAnswer = 200
         var outside = "[]"
         var lines: [String] = []
     }
@@ -58,7 +59,7 @@ final class SearchTests: AppTestCase {
                 if line.hasPrefix("GET /api/v1/search") { return (200, #"{"results":\#(state.outside)}"#) }
                 if line.contains("searchTerm=") {
                     let id = line.components(separatedBy: "parentId=").dropFirst().first?.components(separatedBy: "&").first ?? ""
-                    return (200, #"{"Items":[\#(state.library[id] ?? "")]}"#)
+                    return (state.libraryAnswer, #"{"Items":[\#(state.library[id] ?? "")]}"#)
                 }
                 if line.contains("ids=future") { return (200, #"{"Items":[{"Id":"future","Name":"Back to the Future","Type":"Movie"}]}"#) }
                 if line.contains("ids=") { return (200, #"{"Items":[]}"#) }
@@ -224,9 +225,20 @@ final class SearchTests: AppTestCase {
         await results.searchOutside("dune", in: model, delay: .zero)
         XCTAssertTrue(results.isLocalFallback)
         XCTAssertEqual(results.scope(canAdd: true), .all, "the library may have it: nobody knows")
+        XCTAssertTrue(results.hasLibraryPage, "a way back from what can be added")
         XCTAssertEqual(results.toAdd(model.requests).map(\.id), [2])
 
         model.isServerUnreachable = false
+        state.withLock { $0.libraryAnswer = 500 }
+        await results.searchLibrary("dune", in: model, delay: .zero)
+        XCTAssertNotNil(results.problem)
+        XCTAssertTrue(results.sections.isEmpty)
+        XCTAssertTrue(results.hasLibraryPage, "to try again")
+        XCTAssertEqual(results.scope(canAdd: true), .all)
+
+        state.withLock { $0.libraryAnswer = 200 }
+        await results.searchLibrary("nothing", in: model, delay: .zero)
+        XCTAssertFalse(results.hasLibraryPage, "nothing to see there")
         state.withLock { ($0.outside, $0.library) = ("broken", ["lib-movies": #"{"Id":"m1","Name":"Dune","Type":"Movie"}"#]) }
         await results.searchLibrary("dune", in: model, delay: .zero)
         await results.searchOutside("dune", in: model, delay: .zero)

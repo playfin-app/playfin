@@ -74,6 +74,9 @@ final class SearchResults {
     /// The text of `sections`.
     private var searched = ""
 
+    /// There is something to come back to from "To add": titles, or why there are none.
+    var hasLibraryPage: Bool { !sections.isEmpty || problem != nil || isLocalFallback }
+
     /// What the user has clicked.
     var chosen = SearchScope.all
 

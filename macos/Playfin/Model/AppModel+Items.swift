@@ -78,6 +78,8 @@ extension AppModel {
                 try await client.markAsUnplayed(itemId: movie.id)
             }
             if self.client === client { markEpisodes(of: movie, watched: watched) }
+            // Another episode comes next.
+            if movie.seriesId != nil || movie.isSeries { await reloadHome(client) }
         } catch {
             // Another profile was opened meanwhile: this answer no longer concerns the app.
             guard self.client === client else { return }

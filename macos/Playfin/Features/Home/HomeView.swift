@@ -61,9 +61,8 @@ struct HomeView: View {
     /// The rows under the banner: Continue watching, then Recently added per library.
     private var rows: some View {
         VStack(alignment: .leading, spacing: 28) {
-            if !model.resume.isEmpty {
-                continueRow(tr("Continue watching"), items: model.resume)
-            }
+            let toContinue = model.toContinue
+            if !toContinue.isEmpty { continueRow(tr("Continue watching"), items: toContinue) }
             if model.latestByLibrary.isEmpty {
                 if !model.latest.isEmpty { posterRow(tr("Recently added"), items: model.latest, opensSeries: true) }
             } else {
@@ -758,11 +757,12 @@ struct ContinueCard: View {
         .contentShape(Rectangle())
         .onHover { isHovered = $0 }
         .contextMenu {
-            Button("Resume playback", systemImage: "play.fill") {
-                model.play(movie, fromStart: false)
-            }
-            Button("Play from the beginning", systemImage: "arrow.counterclockwise") {
-                model.play(movie, fromStart: true)
+            // The next episode of a series has not been started.
+            if movie.resumeSeconds > 0 {
+                Button("Resume playback", systemImage: "play.fill") { model.play(movie, fromStart: false) }
+                Button("Play from the beginning", systemImage: "arrow.counterclockwise") { model.play(movie, fromStart: true) }
+            } else {
+                Button("Play", systemImage: "play.fill") { model.play(movie, fromStart: false) }
             }
             Divider()
             WatchedMenuItems(movie: movie)

@@ -531,7 +531,7 @@ extension AppModel {
     func sendOfflineReports(_ client: JellyfinClient) async {
         let settled = await downloads.flushReports()
         guard !settled.isEmpty, self.client === client else { return }
-        if let home = try? await client.home(), self.client === client { setHome(home) }
+        await reloadHome(client)
         // Watched elsewhere since: the server kept its own position, the app must not show ours any more.
         for id in settled {
             guard let fresh = try? await client.itemDetails(itemId: id), self.client === client else { continue }
@@ -543,7 +543,7 @@ extension AppModel {
     private func refreshAfterPlayback(of movie: Movie) async {
         guard let client else { return }
         await sendOfflineReports(client) // the server answers: those kept after a passing failure
-        if let home = try? await client.home(), self.client === client { setHome(home) }
+        await reloadHome(client)
         if let fresh = try? await client.itemDetails(itemId: movie.id), self.client === client {
             replaceEverywhere(fresh)
         }

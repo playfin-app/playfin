@@ -11,6 +11,7 @@ mod sync_play;
 #[cfg(test)]
 mod tests;
 
+pub use library::{SearchWords, search_words};
 pub use music::*;
 pub use playback::{ConversionRequest, ServerStream};
 pub use playlists::{ListRights, PlaylistEntry};

@@ -188,33 +188,26 @@ impl JellyfinClient {
     /// Search across all of the user's libraries (movies, series, episodes, audiobooks, music,
     /// collections). The server does the sorting: we only download the best `limit` results.
     pub async fn search(&self, term: String, limit: u32) -> Result<Vec<Movie>, JellyfinError> {
-        let term = term.trim().to_string();
-        if term.is_empty() {
-            return Ok(Vec::new());
-        }
-        let user_id = self.user_id()?;
-        let limit = limit.clamp(1, 200).to_string();
-        let response: ItemsResponse<Movie> = self
-            .get_json(
-                "/Items",
-                &[
-                    ("userId", user_id.as_str()),
-                    ("searchTerm", term.as_str()),
-                    ("recursive", "true"),
-                    ("limit", limit.as_str()),
-                    ("enableTotalRecordCount", "false"),
-                    (
-                        "includeItemTypes",
-                        "Movie,Series,Episode,AudioBook,Audio,MusicAlbum,MusicArtist,BoxSet,Playlist",
-                    ),
-                    (
-                        "fields",
-                        "Overview,Genres,DateCreated,SortName,PremiereDate,PrimaryImageAspectRatio,ImageBlurHashes,ParentId,SeriesName,SeriesId,SeasonId,SeasonName,IndexNumber,ParentIndexNumber,Type,UserData",
-                    ),
-                ],
-            )
-            .await?;
-        Ok(response.items)
+        const TYPES: &str =
+            "Movie,Series,Episode,AudioBook,Audio,MusicAlbum,MusicArtist,BoxSet,Playlist";
+        self.find(&term, None, TYPES, limit).await
+    }
+
+    /// The same in one library. Without a library: the collections and the playlists, which belong to none.
+    pub async fn search_library(
+        &self,
+        term: String,
+        library: Option<UserView>,
+        limit: u32,
+    ) -> Result<Vec<Movie>, JellyfinError> {
+        let (parent, types) = match &library {
+            Some(view) => (
+                Some(view.id.as_str()),
+                searched_types(view.collection_type.as_deref()),
+            ),
+            None => (None, "BoxSet,Playlist"),
+        };
+        self.find(&term, parent, types, limit).await
     }
 
     /// Files of an item, the one played by default first (the server's order).
@@ -933,6 +926,119 @@ struct ServerTrack {
     channel_layout: Option<String>,
     dv_profile: Option<i32>,
     bit_depth: Option<i32>,
+}
+
+/// What to look for in a library of this kind. The artists are only asked for in the music: the server gives them for any
+/// library.
+fn searched_types(collection_type: Option<&str>) -> &'static str {
+    match collection_type
+        .unwrap_or_default()
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "movies" => "Movie",
+        "tvshows" => "Series,Episode",
+        "music" => "MusicAlbum,MusicArtist,Audio",
+        "books" => "AudioBook,Book",
+        "boxsets" => "BoxSet",
+        "playlists" => "Playlist",
+        "musicvideos" => "MusicVideo",
+        _ => "Movie,Series,Episode,Video,AudioBook,Book,MusicAlbum,Audio",
+    }
+}
+
+/// What was typed, without the year at its end.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SearchWords {
+    pub words: String,
+    pub year: Option<i32>,
+}
+
+/// "Dune 2021" or "Dune (2021)": the server would look for the year in the titles. A year alone is a title ("1917").
+#[uniffi::export]
+pub fn search_words(text: &str) -> SearchWords {
+    let text = text.trim();
+    let alone = || SearchWords {
+        words: text.into(),
+        year: None,
+    };
+    let Some((words, last)) = text.rsplit_once(char::is_whitespace) else {
+        return alone();
+    };
+    let digits = last
+        .strip_prefix('(')
+        .and_then(|l| l.strip_suffix(')'))
+        .unwrap_or(last);
+    let is_year = digits.len() == 4 && digits.bytes().all(|b| b.is_ascii_digit());
+    match digits.parse() {
+        Ok(year) if is_year && (1870..=2100).contains(&year) => SearchWords {
+            words: words.trim_end().into(),
+            year: Some(year),
+        },
+        _ => alone(),
+    }
+}
+
+impl JellyfinClient {
+    /// The best titles first. With a year at the end of the text: the titles that hold it as it is ("Blade Runner 2049"),
+    /// then those of that year ("Dune 2021").
+    async fn find(
+        &self,
+        text: &str,
+        parent: Option<&str>,
+        types: &str,
+        limit: u32,
+    ) -> Result<Vec<Movie>, JellyfinError> {
+        let text = text.trim();
+        if text.is_empty() {
+            return Ok(Vec::new());
+        }
+        let limit = limit.clamp(1, 200);
+        let SearchWords { words, year } = search_words(text);
+        let Some(year) = year else {
+            return self.find_named(text, None, parent, types, limit).await;
+        };
+        let (named, dated) = tokio::join!(
+            self.find_named(text, None, parent, types, limit),
+            self.find_named(&words, Some(year), parent, types, limit)
+        );
+        let mut found = named?;
+        for item in dated? {
+            if !found.iter().any(|known| known.id == item.id) {
+                found.push(item);
+            }
+        }
+        found.truncate(limit as usize);
+        Ok(found)
+    }
+
+    async fn find_named(
+        &self,
+        name: &str,
+        year: Option<i32>,
+        parent: Option<&str>,
+        types: &str,
+        limit: u32,
+    ) -> Result<Vec<Movie>, JellyfinError> {
+        let user_id = self.user_id()?;
+        let (limit, year) = (limit.to_string(), year.map(|y| y.to_string()));
+        let mut query = vec![
+            ("userId", user_id.as_str()),
+            ("searchTerm", name),
+            ("recursive", "true"),
+            ("limit", limit.as_str()),
+            ("enableTotalRecordCount", "false"),
+            ("includeItemTypes", types),
+            (
+                "fields",
+                "Overview,Genres,DateCreated,SortName,PremiereDate,PrimaryImageAspectRatio,ImageBlurHashes,ParentId,SeriesName,SeriesId,SeasonId,SeasonName,IndexNumber,ParentIndexNumber,Type,UserData",
+            ),
+        ];
+        query.extend(year.as_deref().map(|year| ("years", year)));
+        query.extend(parent.map(|id| ("parentId", id)));
+        let response: ItemsResponse<Movie> = self.get_json("/Items", &query).await?;
+        Ok(response.items)
+    }
 }
 
 impl From<&ServerTrack> for StreamInfo {

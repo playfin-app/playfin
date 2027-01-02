@@ -1,7 +1,9 @@
 //! Integration tests of the core against a fake Jellyfin server (wiremock).
 //! The responses come from `tests/fixtures/`: synthetic data only.
 
-use playfin_core::{JellyfinClient, JellyfinError, ServerAddress, validate_server};
+use playfin_core::{
+    JellyfinClient, JellyfinError, ServerAddress, UserView, search_words, validate_server,
+};
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -408,6 +410,127 @@ async fn search_asks_the_server_across_all_libraries() {
     let before = server.received_requests().await.unwrap().len();
     assert!(client.search("   ".into(), 50).await.unwrap().is_empty());
     assert_eq!(server.received_requests().await.unwrap().len(), before);
+}
+
+fn library(id: &str, kind: Option<&str>) -> UserView {
+    UserView {
+        id: id.into(),
+        name: id.into(),
+        collection_type: kind.map(str::to_string),
+        primary_blur_hash: None,
+    }
+}
+
+async fn searches(server: &MockServer) -> Vec<String> {
+    let requests = server.received_requests().await.unwrap();
+    let queries = requests.iter().filter_map(|r| r.url.query());
+    queries
+        .filter(|q| q.contains("searchTerm"))
+        .map(str::to_string)
+        .collect()
+}
+
+#[tokio::test]
+async fn each_library_is_searched_for_what_it_holds() {
+    let server = MockServer::start().await;
+    let client = logged_in_client(&server, "search_library").await;
+    Mock::given(method("GET"))
+        .and(path("/Items"))
+        .respond_with(json(r#"{"Items":[]}"#))
+        .mount(&server)
+        .await;
+    for view in [
+        Some(library("films", Some("movies"))),
+        Some(library("shows", Some("tvshows"))),
+        Some(library("music", Some("music"))),
+        Some(library("books", Some("books"))),
+        Some(library("mixed", None)),
+        None,
+    ] {
+        client.search_library("a".into(), view, 60).await.unwrap();
+    }
+    let asked = searches(&server).await;
+    let has = |i: usize, text: &str| asked[i].contains(text);
+    assert!(
+        has(0, "parentId=films") && has(0, "includeItemTypes=Movie&"),
+        "{asked:?}"
+    );
+    assert!(has(1, "parentId=shows") && has(1, "Series%2CEpisode"));
+    assert!(has(2, "MusicArtist"));
+    assert!(has(3, "AudioBook"));
+    assert!(has(4, "parentId=mixed") && has(4, "Movie") && has(4, "Episode"));
+    assert!(
+        asked
+            .iter()
+            .enumerate()
+            .all(|(i, q)| i == 2 || !q.contains("MusicArtist")),
+        "the server gives the artists for any library"
+    );
+    assert!(has(5, "BoxSet%2CPlaylist") && !has(5, "parentId"));
+}
+
+/// Jellyfin would look for the year in the titles.
+#[tokio::test]
+async fn a_title_with_its_year_is_found() {
+    use wiremock::matchers::{query_param, query_param_is_missing};
+    let server = MockServer::start().await;
+    let client = logged_in_client(&server, "search_year").await;
+    let answer = async |term: &str, year: Option<&str>, items: &str| {
+        let mock = Mock::given(method("GET"))
+            .and(path("/Items"))
+            .and(query_param("searchTerm", term));
+        let mock = match year {
+            Some(year) => mock.and(query_param("years", year)),
+            None => mock.and(query_param_is_missing("years")),
+        };
+        mock.respond_with(json(&format!(r#"{{"Items":[{items}]}}"#)))
+            .mount(&server)
+            .await;
+    };
+    let item = |id: &str| format!(r#"{{"Id":"{id}","Name":"{id}","Type":"Movie"}}"#);
+    answer("Dune 2021", None, "").await;
+    answer("Dune (2021)", None, "").await;
+    answer("Dune", Some("2021"), &item("dune")).await;
+    answer("Blade Runner 2049", None, &item("2049")).await;
+    answer(
+        "Blade Runner",
+        Some("2049"),
+        &format!("{},{}", item("2049"), item("other")),
+    )
+    .await;
+    answer("1917", None, &item("1917")).await;
+    for (typed, found) in [
+        ("Dune 2021", vec!["dune"]),
+        (" Dune (2021) ", vec!["dune"]),
+        ("Blade Runner 2049", vec!["2049", "other"]),
+        ("1917", vec!["1917"]),
+    ] {
+        let films = library("films", Some("movies"));
+        let items = client.search_library(typed.into(), Some(films), 60).await;
+        let ids: Vec<_> = items.unwrap().into_iter().map(|m| m.id).collect();
+        assert_eq!(ids, found, "{typed}");
+    }
+}
+
+#[test]
+fn the_year_is_only_the_last_word() {
+    let read = |text: &str| {
+        let found = search_words(text);
+        (found.words, found.year)
+    };
+    assert_eq!(read(" Dune 2021 "), ("Dune".into(), Some(2021)));
+    assert_eq!(read("Dune (2021)"), ("Dune".into(), Some(2021)));
+    for alone in [
+        "2012",
+        "Apollo 13",
+        "Route 9999",
+        "Dune (2021",
+        "2001 a",
+        "Dune +202",
+        "",
+    ] {
+        assert_eq!(read(alone), (alone.to_string(), None));
+    }
 }
 
 // ── Segments (skip the intro) ──────────────────────────────

@@ -5,6 +5,7 @@ use crate::JellyfinError;
 use crate::profiles::is_local_address;
 use reqwest::header::{COOKIE, HeaderValue};
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
@@ -463,7 +464,8 @@ impl RequestClient {
         *locked(&self.cookie) = None;
     }
 
-    /// Films and series matching a text, whether the library has them or not. `language`: of the titles ("fr").
+    /// Films and series matching a text, whether the library has them or not, in the order of the site of this server: it shows
+    /// three pages at first. `language`: of the titles ("fr").
     pub async fn search(
         &self,
         text: String,
@@ -473,33 +475,22 @@ impl RequestClient {
         if text.is_empty() {
             return Ok(Vec::new());
         }
-        // This server refuses the "+" that usually stands for a space.
         let base = self.base().await?;
-        let mut url = reqwest::Url::parse(&api(&base, "/search"))
-            .map_err(|_| JellyfinError::InvalidInput("address of the request server".into()))?;
-        let encoded = |value: &str| {
-            value
-                .bytes()
-                .map(|b| match b {
-                    b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                        (b as char).to_string()
-                    }
-                    other => format!("%{other:02X}"),
-                })
-                .collect::<String>()
-        };
-        url.set_query(Some(&format!(
-            "query={}&page=1&language={}",
-            encoded(text),
-            encoded(&language)
-        )));
-        let (answer, gives_posters) =
-            tokio::join!(self.send(self.http()?.get(url)), self.gives_posters(&base));
-        let page: Page = answer?.json().await?;
+        let (first, second, third, gives_posters) = tokio::join!(
+            self.found(&base, text, 1, &language),
+            self.found(&base, text, 2, &language),
+            self.found(&base, text, 3, &language),
+            self.gives_posters(&base)
+        );
+        let mut results = first?;
+        // The best ones are there: the page does without the others.
+        results.extend([second, third].into_iter().flatten().flatten());
         let pictures = Self::pictures(&base, gives_posters);
-        Ok(page
-            .results
+        // With "year:2021", the server answers the same page each time.
+        let mut known = HashSet::new();
+        Ok(results
             .into_iter()
+            .filter(|r| known.insert((r.media_type.clone(), r.id)))
             .filter_map(|r| Self::title(r, &pictures))
             .collect())
     }
@@ -579,6 +570,36 @@ impl RequestClient {
         request: reqwest::RequestBuilder,
     ) -> Result<Vec<SearchResult>, JellyfinError> {
         Ok(self.send(request).await?.json::<Page>().await?.results)
+    }
+
+    /// A page of 20 results: films, series and people.
+    async fn found(
+        &self,
+        base: &str,
+        text: &str,
+        page: u32,
+        language: &str,
+    ) -> Result<Vec<SearchResult>, JellyfinError> {
+        let mut url = reqwest::Url::parse(&api(base, "/search"))
+            .map_err(|_| JellyfinError::InvalidInput("address of the request server".into()))?;
+        // This server refuses the "+" that usually stands for a space.
+        let encoded = |value: &str| {
+            value
+                .bytes()
+                .map(|b| match b {
+                    b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                        (b as char).to_string()
+                    }
+                    other => format!("%{other:02X}"),
+                })
+                .collect::<String>()
+        };
+        url.set_query(Some(&format!(
+            "query={}&page={page}&language={}",
+            encoded(text),
+            encoded(language)
+        )));
+        self.titles(self.http()?.get(url)).await
     }
 
     fn presentation(
@@ -1085,6 +1106,47 @@ mod tests {
             client.search("x".into(), "fr".into()).await,
             Err(JellyfinError::InvalidInput(_))
         ));
+    }
+
+    /// Like its site: three pages, in order, each title once.
+    #[tokio::test]
+    async fn a_search_reads_three_pages() {
+        use wiremock::matchers::query_param;
+        let server = MockServer::start().await;
+        let page = async |number: &str, answer: ResponseTemplate| {
+            Mock::given(method("GET"))
+                .and(path("/api/v1/search"))
+                .and(query_param("page", number))
+                .respond_with(answer)
+                .mount(&server)
+                .await;
+        };
+        let titles = |ids: &[(i64, &str)]| {
+            let all: Vec<_> = ids
+                .iter()
+                .map(|(id, kind)| {
+                    format!(r#"{{"id":{id},"mediaType":"{kind}","title":"Title {id}"}}"#)
+                })
+                .collect();
+            ResponseTemplate::new(200)
+                .set_body_string(format!(r#"{{"results":[{}]}}"#, all.join(",")))
+        };
+        page("1", titles(&[(7, "movie"), (3, "tv")])).await;
+        page("2", titles(&[(3, "tv"), (3, "movie")])).await;
+        page("3", ResponseTemplate::new(500)).await;
+        let client =
+            RequestClient::new(vec![server.uri()], Some("connect.sid=a".into()), None).unwrap();
+        let found = client.search("dune".into(), "fr".into()).await.unwrap();
+        let read: Vec<_> = found.iter().map(|t| (t.id, t.kind)).collect();
+        assert_eq!(
+            read,
+            [
+                (7, RequestKind::Movie),
+                (3, RequestKind::Tv),
+                (3, RequestKind::Movie)
+            ],
+            "the third page failed: the others are enough"
+        );
     }
 
     async fn request_server(key: &str) -> MockServer {

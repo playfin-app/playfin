@@ -85,6 +85,7 @@ ALLOWED_EXACT_DOMAINS = {
     # Ecosystem, standards, and tooling
     "github.com",
     "image.tmdb.org",  # posters of the titles that the library does not have (decision 0017)
+    "www.youtube.com",  # their trailers, opened in the browser (decision 0020)
     "raw.githubusercontent.com",
     "apple.com",
     "developer.apple.com",

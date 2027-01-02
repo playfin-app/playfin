@@ -30,6 +30,31 @@ struct DeleteFromServerButton: View {
     }
 }
 
+private struct DeletionRight: ViewModifier {
+    @Environment(AppModel.self) private var model
+    let id: String
+    @Binding var isAllowed: Bool
+
+    /// Opened without the server: asked once it is back.
+    private struct Question: Equatable {
+        let id: String
+        let isOffline: Bool
+    }
+
+    func body(content: Content) -> some View {
+        content.task(id: Question(id: id, isOffline: model.isServerUnreachable)) {
+            guard !model.isServerUnreachable else { return }
+            let answer = await model.canDelete(id)
+            if !Task.isCancelled { isAllowed = answer }
+        }
+    }
+}
+
+extension View {
+    /// Says whether the account may delete this title. For the whole page: a view that shows nothing yet asks nothing.
+    func deletionRight(of id: String, _ isAllowed: Binding<Bool>) -> some View { modifier(DeletionRight(id: id, isAllowed: isAllowed)) }
+}
+
 /// What to know before deleting (pure functions, tested).
 enum DeletionText {
     static func warning(for item: Movie, isDownloaded: Bool) -> String {

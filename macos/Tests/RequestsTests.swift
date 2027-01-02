@@ -15,6 +15,8 @@ final class RequestsTests: AppTestCase {
         var isSessionValid = true
         var mayRequest = true
         var key: String? = "ours"
+        /// What the library has become of the film asked for.
+        var filmInfo = "null"
         var log: [String] = []
     }
 
@@ -57,7 +59,8 @@ final class RequestsTests: AppTestCase {
                         + #"{"id":2,"mediaType":"movie","title":"Dune (1984)","releaseDate":"1984-12-14"},"#
                         + #"{"id":2,"mediaType":"tv","name":"Dune: Prophecy","firstAirDate":"2024-11-17","mediaInfo":{"status":4}}]}"#)
                 case "GET /api/v1/movie/2":
-                    return allowed(#"{"id":2,"title":"Dune (1984)","releaseDate":"1984-12-14","runtime":137,"genres":[{"name":"Adventure"}]}"#)
+                    return allowed(#"{"id":2,"title":"Dune (1984)","releaseDate":"1984-12-14","runtime":137,"genres":[{"name":"Adventure"}],"#
+                        + #""mediaInfo":\#(state.filmInfo)}"#)
                 case "GET /api/v1/movie/2/recommendations":
                     return allowed(#"{"results":[{"id":1,"title":"Dune","mediaInfo":{"status":5,"jellyfinMediaId":"abc"}},{"id":3,"title":"Other"}]}"#)
                 case "POST /api/v1/request": return state.mayRequest ? allowed(#"{"media":{"status":2}}"#) : (403, "{}")
@@ -117,15 +120,28 @@ final class RequestsTests: AppTestCase {
         try await model.requests.request(details.title)
         XCTAssertEqual(model.requests.current(details.title).status, .pending)
         XCTAssertFalse(RequestText.canRequest(model.requests.current(details.title)), "not twice")
+        // Arrived since: the newer answer counts, also for the list that is still on screen.
+        state.withLock { $0.filmInfo = #"{"status":5,"jellyfinMediaId":"new"}"# }
+        _ = try await model.requests.details(id: 2, kind: .movie)
+        XCTAssertEqual(model.requests.current(details.title).route, .movie("new"))
+        state.withLock { $0.filmInfo = "null" }
+        _ = try await model.requests.details(id: 2, kind: .movie)
+        XCTAssertEqual(model.requests.current(details.title).status, .none, "the request was withdrawn")
+
+        try await model.requests.request(details.title)
         model.requests.close()
         XCTAssertEqual(model.requests.current(details.title).status, .none, "another profile starts anew")
+        model.requests.open(profile: "me")
+        try await model.requests.request(details.title)
+        XCTAssertEqual(model.requests.current(details.title).status, .pending)
 
         state.withLock { $0.isSessionValid = false }
-        model.requests.open(profile: "me")
         do {
             _ = try await model.requests.details(id: 2, kind: .movie)
             XCTFail("expired")
         } catch JellyfinError.NotLoggedIn {}
+        _ = model.requests.disconnect()
+        XCTAssertEqual(model.requests.current(details.title).status, .none, "the next server may not know this request")
     }
 
     func testAnOldServerAsksForThePassword() async throws {

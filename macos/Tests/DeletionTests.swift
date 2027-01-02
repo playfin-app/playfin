@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import Playfin
 
@@ -30,6 +31,9 @@ final class DeletionTests: AppTestCase {
         (model.favorites, model.movies, model.libraryItems) = ([show], [film], [show, film])
         model.latestByLibrary = [AppModel.LibraryLatest(library: model.libraries.first ?? UserView(id: "l", name: "l", collectionType: nil, primaryBlurHash: nil),
                                                         items: [show])]
+        model.savedFeaturedChoice = AppModel.FeaturedChoice(ids: ["show", "film"], chosenAt: Date())
+        defer { model.savedFeaturedChoice = nil }
+        let lists = model.listsRevision
         let isAllowed = await model.canDelete("show")
         XCTAssertTrue(isAllowed)
         let failure = await model.deleteFromServer(show)
@@ -40,7 +44,50 @@ final class DeletionTests: AppTestCase {
         XCTAssertTrue(model.nextUp.isEmpty && model.favorites.isEmpty && model.latestByLibrary.isEmpty)
         XCTAssertEqual(model.movies.map(\.id), ["film"])
         XCTAssertEqual(model.deletedIds, ["show", "e1", "e2"], "the pages that are open forget the episodes too")
-        XCTAssertEqual(model.routeToClose, .movie("show"))
+        XCTAssertEqual(model.savedFeaturedChoice?.ids, ["film"], "the banner would show it again")
+        XCTAssertGreaterThan(model.listsRevision, lists, "the playlists that held it are read again")
+    }
+
+    /// Its place, kept on this Mac, would bring it back in "Continue watching".
+    func testADeletedBookIsNoLongerInProgress() async throws {
+        let model = try await start()
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("jn-places-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        model.bookPlaces.open(profile: "me", in: folder)
+        var book = makeItem(id: "book", type: "AudioBook")
+        book.runTimeTicks = ticks(3600)
+        model.remember([book])
+        model.bookPlaces.reached(ticks(120), in: book, wasWatched: false)
+        model.setHome(Home(resume: [], nextUp: [], latest: []))
+        XCTAssertEqual(model.resume.map(\.id), ["book"])
+        let failure = await model.deleteFromServer(book)
+        XCTAssertNil(failure)
+        model.setHome(Home(resume: [], nextUp: [], latest: []))
+        XCTAssertTrue(model.resume.isEmpty)
+    }
+
+    /// Also the page of an episode under that of its series, and that of an album opened as "the artist of".
+    func testThePagesOfWhatIsDeleted() {
+        let routes: [Route] = [.movie("e1"), .artist(ofItem: "e1"), .movie("film"), .person(id: "e1", name: ""), .requestable(id: 1, kind: .movie, name: "e1")]
+        XCTAssertEqual(routes.map { OpenedPage(route: $0).isOf(anyOf: ["show", "e1"]) }, [true, true, false, false, false])
+    }
+
+    /// A page opened without the server gets its button once it is back.
+    func testTheRightIsAskedAgainOnceTheServerIsBack() async throws {
+        let model = try await start()
+        model.isServerUnreachable = true
+        var isAllowed = false
+        let page = Color.clear.deletionRight(of: "film", Binding(get: { isAllowed }, set: { isAllowed = $0 })).environment(model)
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 50, height: 50), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: page)
+        window.orderFront(nil)
+        defer { window.close() }
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertFalse(isAllowed)
+        model.isServerUnreachable = false
+        await waitUntil { isAllowed }
+        XCTAssertTrue(isAllowed)
     }
 
     func testWhatIsNotDeletedStays() async throws {
@@ -53,7 +100,7 @@ final class DeletionTests: AppTestCase {
         let refusal = await model.deleteFromServer(kept)
         XCTAssertEqual(refusal, tr("You are not allowed to delete this title from the server."))
         XCTAssertEqual(model.resume.count, 2)
-        XCTAssertNil(model.routeToClose)
+        XCTAssertTrue(model.deletedIds.isEmpty, "its page stays")
         XCTAssertTrue(model.isSessionReady, "a refusal is not the end of the session")
 
         // Being played: its file must not go away under the player.

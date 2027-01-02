@@ -53,8 +53,10 @@ final class RequestsModel {
     private(set) var addresses: [String] = []
     var address: String? { addresses.first }
     private(set) var isSignedIn = false
-    /// What was asked for since the profile was opened: the lists already on screen hold the former state.
-    private var requested: [String: RequestStatus] = [:]
+    /// What was asked for since the profile was opened, as last said by the server: the lists already on screen hold a former
+    /// state. `request`: its number, to tell the answers that came before it.
+    private var requested: [String: (title: RequestableTitle, request: Int)] = [:]
+    @ObservationIgnored private var requestCount = 0
     @ObservationIgnored private var client: RequestClient?
     @ObservationIgnored private var profile: String?
     private let logger = Logger(subsystem: "com.playfin.app", category: "Requests")
@@ -165,6 +167,7 @@ final class RequestsModel {
             throw JellyfinError.Storage(message: "requests.json")
         }
         client = candidate
+        requested = [:] // perhaps another server
         addresses = candidate.addresses()
         isSignedIn = true
         return .signedIn
@@ -206,6 +209,7 @@ final class RequestsModel {
         self.client = nil
         addresses = []
         isSignedIn = false
+        requested = [:]
         return client
     }
 
@@ -222,8 +226,10 @@ final class RequestsModel {
     func missingTitles(_ text: String) async throws -> [RequestableTitle] {
         guard let client, isSignedIn else { throw JellyfinError.NotLoggedIn(message: "request server") }
         let hadKey = client.serverKey() != nil
+        let before = requestCount
         do {
             let found = try await client.search(text: text, language: InterfaceLanguage.current)
+            learn(found, askedAfter: before, from: client)
             // Signed in before the key was kept.
             if !hadKey, client.serverKey() != nil, client === self.client, let profile {
                 _ = Self.save(Saved(client, session: client.session()), for: profile)
@@ -237,27 +243,42 @@ final class RequestsModel {
     /// What it takes to recognise a title before asking for it.
     func details(id: Int64, kind: RequestKind) async throws -> RequestableDetails {
         guard let client, isSignedIn else { throw JellyfinError.NotLoggedIn(message: "request server") }
+        let before = requestCount
         do {
-            return try await client.details(id: id, kind: kind, language: InterfaceLanguage.current)
+            let found = try await client.details(id: id, kind: kind, language: InterfaceLanguage.current)
+            learn([found.title] + found.similar, askedAfter: before, from: client)
+            return found
         } catch {
             throw await explained(error, from: client)
         }
     }
 
+    /// A newer answer about what was asked for: accepted, arrived, refused… `askedAfter`: the requests already made then.
+    private func learn(_ titles: [RequestableTitle], askedAfter count: Int, from client: RequestClient) {
+        guard client === self.client else { return }
+        for title in titles {
+            guard let known = requested[title.key], known.request <= count, known.title != title else { continue }
+            requested[title.key] = (title, known.request)
+        }
+    }
+
     /// As it stands now.
     func current(_ title: RequestableTitle) -> RequestableTitle {
-        guard let status = requested[title.key] else { return title }
+        guard let known = requested[title.key]?.title else { return title }
         var title = title
-        title.status = status
+        (title.status, title.libraryId) = (known.status, known.libraryId)
         return title
     }
 
     func request(_ title: RequestableTitle) async throws {
         guard let client, isSignedIn else { throw JellyfinError.NotLoggedIn(message: "request server") }
         do {
-            let status = try await client.request(id: title.id, kind: title.kind)
+            var asked = title
+            asked.status = try await client.request(id: title.id, kind: title.kind)
             // Another server, or another profile, meanwhile.
-            if client === self.client { requested[title.key] = status }
+            guard client === self.client else { return }
+            requestCount += 1
+            requested[title.key] = (asked, requestCount)
         } catch {
             throw await explained(error, from: client)
         }

@@ -109,7 +109,7 @@ struct SeriesDetailView: View {
         .background {
             DetailBackdrop(item: currentSeries)
         }
-        .task { canDelete = await model.canDelete(series.id) }
+        .deletionRight(of: series.id, $canDelete)
         .onChange(of: model.deletedIds) { _, ids in
             related.similar.removeAll { ids.contains($0.id) }
             guard episodesList.contains(where: { ids.contains($0.id) }) else { return }

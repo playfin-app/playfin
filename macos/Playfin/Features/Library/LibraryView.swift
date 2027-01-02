@@ -123,6 +123,7 @@ struct LibraryView: View {
         .onChange(of: model.closeRequests) { _, _ in
             if let route = model.routeToClose { close(route) }
         }
+        .onChange(of: model.deletedIds) { _, ids in closePages { $0.isOf(anyOf: ids) } }
         .onAppear { model.openPendingItem() }
         .onChange(of: model.openRequests) { _, _ in
             if let route = model.requestedRoute { open(route, isSuggestion: model.isRequestedFromSuggestion) }
@@ -289,15 +290,16 @@ struct LibraryView: View {
         return true
     }
 
-    /// Closes the page of a route. On top, like "Back"; under others, it is simply no longer there when one comes back.
-    private func close(_ route: Route) {
-        if pages.last?.route == route {
-            _ = goBack()
-        } else if !swipe.isActive {
-            var transaction = Transaction()
-            transaction.disablesAnimations = true
-            withTransaction(transaction) { pages.removeAll { $0.route == route } }
-        }
+    /// Closes the page of a route.
+    private func close(_ route: Route) { closePages { $0.route == route } }
+
+    /// On top, like "Back"; under others, a page is simply no longer there when one comes back.
+    private func closePages(where isClosed: (OpenedPage) -> Bool) {
+        guard !swipe.isActive, let top = pages.last else { return }
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { pages.removeAll { $0.id != top.id && isClosed($0) } }
+        if isClosed(top) { _ = goBack() }
     }
 
     private func swipeBegan() {

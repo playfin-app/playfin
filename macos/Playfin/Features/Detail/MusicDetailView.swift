@@ -319,7 +319,7 @@ struct MusicAlbumDetailView: View {
         .background(Theme.Colors.background.ignoresSafeArea())
         .background(alignment: .top) { CinemaAmbientTopWash() }
         .task(id: album.id) { await loadTracks() }
-        .task(id: album.id) { canDelete = await model.canDelete(album.id) }
+        .deletionRight(of: album.id, $canDelete)
     }
 
     private var coverColumn: some View {

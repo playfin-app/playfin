@@ -37,6 +37,7 @@ struct AudioBookDetailView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background { AudiobookPageBackground(item: current) }
+        .deletionRight(of: item.id, $canDelete)
         .task(id: current.id) {
             chapters = await model.chapters(for: current)
         }
@@ -131,7 +132,6 @@ struct AudioBookDetailView: View {
             if canDelete { DeleteFromServerButton(item: current) }
         }
         .padding(.top, 6)
-        .task { canDelete = await model.canDelete(item.id) }
     }
 
     private func play(fromStart: Bool) { model.play(current, fromStart: fromStart) }
@@ -479,6 +479,7 @@ private struct MultiPartAudiobookView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background { AudiobookPageBackground(item: book) }
+        .deletionRight(of: book.id, $canDelete)
         .task(id: singleFile?.id) {
             guard let file = singleFile else {
                 embeddedChapters = []
@@ -568,7 +569,6 @@ private struct MultiPartAudiobookView: View {
             if canDelete { DeleteFromServerButton(item: book) }
         }
         .padding(.top, 6)
-        .task { canDelete = await model.canDelete(book.id) }
     }
 
     private func play(fromStart: Bool) {

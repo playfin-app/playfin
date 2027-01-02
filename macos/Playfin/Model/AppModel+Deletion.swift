@@ -26,8 +26,6 @@ extension AppModel {
             return Self.deletionMessage(for: error)
         }
         guard self.client === client else { return nil }
-        // Its page, wherever it is: another one may have been opened over it meanwhile.
-        closePage(.movie(item.id))
         forgetDeleted(item.id)
         Task { await refresh() }
         return nil
@@ -44,7 +42,17 @@ extension AppModel {
     /// Out of everything on screen, without waiting for the server. What was downloaded on this Mac stays.
     private func forgetDeleted(_ id: String) {
         let isGone = { (movie: Movie) in movie.isPart(of: id) }
-        deletedIds.formUnion(known.values.filter(isGone).map(\.id) + [id])
+        let ids = Set(known.values.filter(isGone).map(\.id) + [id])
+        // Closes their pages too, wherever they are (see `LibraryView`).
+        deletedIds.formUnion(ids)
+        // The place in a book would bring it back among those in progress, and the choice of the banner its title.
+        for id in ids where !downloads.downloadedIds.contains(id) { bookPlaces.forget(id) }
+        if let choice = savedFeaturedChoice, !ids.isDisjoint(with: choice.ids) {
+            let left = choice.ids.filter { !ids.contains($0) }
+            savedFeaturedChoice = left.isEmpty ? nil : FeaturedChoice(ids: left, chosenAt: choice.chosenAt)
+        }
+        // The playlists and the collections that held it.
+        listsRevision &+= 1
         resume.removeAll(where: isGone)
         nextUp.removeAll(where: isGone)
         latest.removeAll(where: isGone)

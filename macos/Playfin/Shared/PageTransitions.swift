@@ -19,6 +19,14 @@ struct OpenedPage: Identifiable, Equatable {
         return current.id
     }
 
+    /// Page of something that no longer exists.
+    func isOf(anyOf ids: Set<String>) -> Bool {
+        switch route {
+        case .movie(let id), .artist(let id): ids.contains(id)
+        case .person, .downloadedSeries, .requestable: false
+        }
+    }
+
     /// The pages once the replaced ones are closed. The one on top stays: the user went back to it before it was closed.
     static func closing(_ replaced: Set<UUID>, in pages: [OpenedPage]) -> [OpenedPage] {
         pages.filter { !replaced.contains($0.id) || $0.id == pages.last?.id }

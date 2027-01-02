@@ -166,19 +166,23 @@ extension AppModel {
     }
 
     enum SearchOutcome {
-        case results([Movie])
+        /// By library, with the collections and the playlists after them.
+        case results([SearchSection])
         /// Server unreachable: saved movies only.
-        case localOnly([Movie])
+        case localOnly([SearchSection])
         case failed(String)
     }
 
-    /// Search across all libraries via the server; offline, in the movies already saved.
+    /// What each library gives at most.
+    static let searchLimit = 60
+
+    /// Search in every library via the server; offline, in the movies already saved.
     func search(_ term: String) async -> SearchOutcome {
         guard let client else { return .failed(tr("No server connected.")) }
         if isServerUnreachable { return .localOnly(await localSearch(term, client: client)) }
         do {
-            let found = try await client.search(term: term, limit: 60)
-            remember(found, from: client)
+            let found = try await searchLibraries(term, client: client)
+            remember(found.flatMap(\.items), from: client)
             return .results(found)
         } catch let error as JellyfinError {
             switch error {
@@ -192,11 +196,30 @@ extension AppModel {
         }
     }
 
-    private func localSearch(_ term: String, client: JellyfinClient) async -> [Movie] {
+    private func searchLibraries(_ term: String, client: JellyfinClient) async throws -> [SearchSection] {
+        let limit = UInt32(Self.searchLimit)
+        // Not read yet.
+        if libraries.isEmpty { return SearchGrouping.sections(from: try await client.search(term: term, limit: limit)) }
+        // Nil: the collections and the playlists.
+        let places: [UserView?] = libraries + [nil]
+        let found = try await withThrowingTaskGroup(of: (Int, [Movie]).self) { group in
+            for (index, library) in places.enumerated() {
+                group.addTask { (index, try await client.searchLibrary(term: term, library: library, limit: limit)) }
+            }
+            return try await group.reduce(into: [Int: [Movie]]()) { $0[$1.0] = $1.1 }
+        }
+        let sections = libraries.enumerated().map { SearchSection(title: $1.name, items: found[$0] ?? [], library: $1) }
+        // Some servers also have a library of collections, or of playlists.
+        let shown = Set(sections.flatMap(\.items).map(\.id))
+        let others = (found[libraries.count] ?? []).filter { !shown.contains($0.id) }
+        return sections.filter { !$0.items.isEmpty } + SearchGrouping.sections(from: others)
+    }
+
+    private func localSearch(_ term: String, client: JellyfinClient) async -> [SearchSection] {
         if movies.isEmpty { movies = await client.cachedMovies() }
         let found = MovieSearch.titleMatches(in: movies, query: term)
         remember(found)
-        return found
+        return SearchGrouping.sections(from: found)
     }
 
     func imageURL(_ movie: Movie, _ kind: ImageKind, height: UInt32) -> URL? {

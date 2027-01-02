@@ -107,6 +107,9 @@ struct HomeView: View {
 /// scroll sideways.
 struct Shelf<Content: View>: View {
     var title: String?
+    /// Shown after the title, which then opens the whole list.
+    var count: String?
+    var open: (() -> Void)?
     var horizontalPadding: CGFloat = Theme.Spacing.screenMargin
     var titleColor: Color = .primary
     /// Lazy only for cards of a fixed size (episodes: a season can hold hundreds). A lazy row takes the
@@ -138,7 +141,17 @@ struct Shelf<Content: View>: View {
             // Without a title, the arrows keep their own line: a row that overflows can always be browsed.
             if title != nil || scroller.canScrollBack || scroller.canScrollForward {
                 HStack {
-                    if let title {
+                    if let title, let open {
+                        Button(action: open) {
+                            HStack(spacing: 8) {
+                                SearchHeader(title: title, count: count)
+                                Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.Colors.textTertiary)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help("Show all")
+                    } else if let title {
                         Text(title).font(Theme.Typography.section).foregroundStyle(titleColor).lineLimit(1)
                     }
                     Spacer()

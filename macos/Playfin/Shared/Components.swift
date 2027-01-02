@@ -161,9 +161,19 @@ struct CinemaGlassCircle: View {
 /// Subtle radial ambient wash at the top of browse pages so floating glass controls have gentle depth.
 struct CinemaAmbientTopWash: View {
     @Environment(\.colorScheme) private var colorScheme
+    /// Colour of the light, otherwise white (and nothing in the light appearance).
+    var tint: Color?
 
     var body: some View {
-        if colorScheme == .dark {
+        if let tint {
+            RadialGradient(
+                colors: [tint.opacity(colorScheme == .dark ? 0.24 : 0.2), tint.opacity(0.08), .clear],
+                center: UnitPoint(x: 0.5, y: 0.0), startRadius: 20, endRadius: 460 // its height: it is not cut
+            )
+            .frame(height: 460)
+            .ignoresSafeArea(edges: .top)
+            .allowsHitTesting(false)
+        } else if colorScheme == .dark {
             RadialGradient(
                 colors: [Color.white.opacity(0.065), Color.white.opacity(0.02), .clear],
                 center: UnitPoint(x: 0.5, y: 0.0),

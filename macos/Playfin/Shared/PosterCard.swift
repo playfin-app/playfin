@@ -11,6 +11,8 @@ struct PosterCard: View {
     var imageHeight: UInt32 = 600
     /// Shape imposed by the grid or row (same height for all its cards); otherwise the item's own.
     var aspectRatio: Double? = nil
+    /// Second line under the image (the year, in a search). Empty: its place is kept, as for the other cards.
+    var subtitle: String? = nil
     @State private var isHovered = false
 
     /// With what changed since the list was loaded (watched, position).
@@ -20,6 +22,8 @@ struct PosterCard: View {
     private static let titleHeight: CGFloat = 16
     /// Everything under the image: fixed, so that a grid can work out its height (see `PosterGridLayout`).
     static let captionHeight = captionSpacing + titleHeight
+    /// What `subtitle` adds to it.
+    static let subtitleHeight: CGFloat = 18
 
     private var cardRatio: Double {
         aspectRatio ?? movie.cardAspectRatio
@@ -115,11 +119,20 @@ struct PosterCard: View {
             .scaleEffect(isHovered ? 1.03 : 1)
             .animation(Theme.Motion.hover, value: isHovered)
 
-            Text(movie.displayTitle)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Theme.Colors.textPrimary)
-                .lineLimit(1)
-                .frame(height: Self.titleHeight)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(movie.displayTitle)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.Colors.textPrimary)
+                    .lineLimit(1)
+                    .frame(height: Self.titleHeight)
+                if let subtitle {
+                    Text(subtitle)
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                        .lineLimit(1)
+                        .frame(height: Self.subtitleHeight, alignment: .bottom)
+                }
+            }
         }
         .contentShape(Rectangle())
         .onHover { isHovered = $0 }

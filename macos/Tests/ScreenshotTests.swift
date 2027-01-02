@@ -21,9 +21,9 @@ final class ScreenshotTests: XCTestCase {
     }
 
     /// For a screen that asks a (fake) server for its content: the run loop alone does not let its tasks go on.
-    private func renderOnceLoaded<V: View>(_ view: V, size: CGSize, name: String, to dir: URL) async throws {
-        let window = show(view, size: size, scheme: .dark)
-        try await Task.sleep(for: .seconds(1))
+    private func renderOnceLoaded<V: View>(_ view: V, size: CGSize, name: String, to dir: URL, scheme: ColorScheme = .dark) async throws {
+        let window = show(view, size: size, scheme: scheme)
+        try await Task.sleep(for: .seconds(2))
         try save(window, name: name, to: dir)
     }
 
@@ -474,11 +474,11 @@ final class ScreenshotTests: XCTestCase {
             }.environment(model).padding(20),
             size: CGSize(width: 920, height: 420), name: "check-extras-bookmarks", to: dir
         )
+        let results = SearchResults()
+        await results.searchOutside("alone", in: model, delay: .zero)
         try await renderOnceLoaded(
-            VStack(alignment: .leading, spacing: 20) {
-                MissingTitles(query: "alone", isAlone: false)
-                Spacer()
-            }.environment(model).padding(30).background(Theme.Colors.background),
+            MissingTitles(titles: results.toAdd(model.requests), results: results).environment(model).padding(30)
+                .frame(maxHeight: .infinity, alignment: .top).background(Theme.Colors.background),
             size: CGSize(width: 960, height: 420), name: "check-extras-requests", to: dir
         )
         model.stopMusic()
@@ -588,12 +588,6 @@ final class ScreenshotTests: XCTestCase {
             size: CGSize(width: 1280, height: 1150), name: "check-requestable", to: dir
         )
 
-        try await renderOnceLoaded(
-            MissingTitles(query: "night", isAlone: true).padding(24).frame(maxHeight: .infinity, alignment: .top)
-                .background(Theme.Colors.background).environment(model),
-            size: CGSize(width: 900, height: 300), name: "check-missing-titles", to: dir
-        )
-
         // The smallest window, with every button: the last one deletes.
         let library = try await MockHttpServer.start(handler: { _ in (200, #"{"Items":[{"Id":"demo-5","Name":"x","Type":"Movie","CanDelete":true}]}"#) })
         defer { library.stop() }
@@ -605,6 +599,69 @@ final class ScreenshotTests: XCTestCase {
             MovieDetailView(movie: demoMovie(5, name: "The Great Journey", position: 30_000_000_000)).environment(model),
             size: CGSize(width: 980, height: 660), name: "check-delete-button", to: dir
         )
+    }
+
+    /// The search page in each of its states, with a fake server that plays both Jellyfin and the request server.
+    func testRenderSearch() async throws {
+        guard let dir = outputDirectory else { throw XCTSkip("RENDER_SCREENSHOTS not set") }
+        let (films, shows) = (["Night Train", "The Long Night", "Nights of Glass", "Night Shift"], ["Night Watch", "City by Night"])
+        let missing = ["Night Ferry", "The Night Gardener", "A Night in the Mountains of the Far North", "Midnight Run", "Nightfall", "Night Owls", "One Night"]
+        let server = try await MockHttpServer.start(handler: { request in
+            let line = request.components(separatedBy: " HTTP/").first ?? ""
+            if line.hasPrefix("GET /api/v1/search") {
+                let titles = missing.enumerated().map { index, name in
+                    let isShow = index % 3 == 2
+                    return #"{"id":\#(index),"mediaType":"\#(isShow ? "tv" : "movie")","\#(isShow ? "name" : "title")":"\#(name)","releaseDate":"\#(1990 + index)-01-01","#
+                        + #""posterPath":"/p\#(index).jpg","mediaInfo":{"status":\#([1, 2, 4][index % 3])}}"#
+                }
+                return (200, #"{"results":[\#(titles.joined(separator: ","))]}"#)
+            }
+            guard line.contains("searchTerm=night&") else { return (200, #"{"Items":[],"version":"3.1.0"}"#) }
+            func items(_ names: [String], _ type: String, _ first: Int) -> String {
+                names.enumerated().map { #"{"Id":"n\#(first + $0)","Name":"\#($1)","Type":"\#(type)","ProductionYear":\#(1999 + first + $0)}"# }.joined(separator: ",")
+            }
+            let episodes = (1...4).map {
+                #"{"Id":"e\#($0)","Name":"Night \#($0)","Type":"Episode","SeriesName":"Night Watch","ParentIndexNumber":1,"IndexNumber":\#($0),"Overview":"The city sleeps."}"#
+            }.joined(separator: ",")
+            if line.contains("parentId=lib-movies") { return (200, #"{"Items":[\#(items(films, "Movie", 0))]}"#) }
+            if line.contains("parentId=lib-shows") { return (200, #"{"Items":[\#(items(shows, "Series", 10)),\#(episodes)]}"#) }
+            if line.contains("parentId=lib-music") { return (200, #"{"Items":[\#(items(["Nocturnes", "Night Songs"], "MusicAlbum", 15))]}"#) }
+            return (200, #"{"Items":[]}"#)
+        }, cookie: "connect.sid=abc")
+        defer { server.stop() }
+        let model = AppModel()
+        let address = "http://127.0.0.1:\(server.port)"
+        model.client = JellyfinClient.restore(
+            info: SessionInfo(serverUrl: address, serverId: "demo", userId: "demo", accessToken: "t"),
+            cacheDir: FileManager.default.temporaryDirectory.appendingPathComponent("jn-\(UUID().uuidString)").path
+        )
+        model.libraries = [("lib-movies", "Movies", "movies"), ("lib-shows", "Shows", "tvshows"), ("lib-music", "Music", "music"), ("lib-books", "Audiobooks", "books")]
+            .map { UserView(id: $0.0, name: $0.1, collectionType: $0.2, primaryBlurHash: nil) }
+        model.requests.open(profile: "render-search")
+        _ = try await model.requests.connect(to: address, username: "a", password: "b")
+        defer { _ = model.requests.disconnect() }
+        for text in ["night", "nightfall"] {
+            guard case .results(let found) = await model.search(text) else { continue }
+            seedImages(model: model, items: found.flatMap(\.items), heights: [540, 600])
+        }
+        for (index, title) in try await model.requests.search("night").enumerated() {
+            guard let url = title.posterUrl.flatMap(URL.init(string:)) else { continue }
+            ImageCache.shared.store(image: demoImage(index + 3, size: CGSize(width: 300, height: 450), title: title.title), forKey: ImageCache.shared.cacheKey(for: url))
+        }
+        func page(_ text: String, _ scope: SearchScope) -> some View {
+            ZStack(alignment: .top) {
+                SearchView(text: text, scope: scope)
+                FloatingNavBar(activeSection: .search)
+            }.environment(model)
+        }
+        let wide = CGSize(width: 1280, height: 860)
+        for (name, text, scope, size) in [
+            ("all", "night", SearchScope.all, wide), ("one", "night", .section("lib-shows"), wide), ("add", "night", .toAdd, wide),
+            ("nothing", "nightfall", .all, wide), ("narrow", "night", .all, CGSize(width: 900, height: 700)), ("empty", "", .all, wide)
+        ] {
+            try await renderOnceLoaded(page(text, scope), size: size, name: "check-search-\(name)", to: dir)
+        }
+        try await renderOnceLoaded(page("night", .all), size: wide, name: "check-search-light", to: dir, scheme: .light)
     }
 
     func testRenderLayoutChecks() throws {

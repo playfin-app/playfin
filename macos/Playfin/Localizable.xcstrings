@@ -847,6 +847,22 @@
         }
       }
     },
+    "All (results)" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tout"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All"
+          }
+        }
+      }
+    },
     "All genres" : {
       "localizations" : {
         "fr" : {
@@ -2540,6 +2556,16 @@
         }
       }
     },
+    "Films and series that your library does not have" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les films et séries que ta bibliothèque n’a pas"
+          }
+        }
+      }
+    },
     "Filters" : {
       "localizations" : {
         "fr" : {
@@ -3598,6 +3624,16 @@
         }
       }
     },
+    "Movies, series, music, books…" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Films, séries, musique, livres…"
+          }
+        }
+      }
+    },
     "Much clearer" : {
       "localizations" : {
         "fr" : {
@@ -4078,16 +4114,6 @@
         }
       }
     },
-    "Not in your library" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Absents de ta bibliothèque"
-          }
-        }
-      }
-    },
     "Nothing answers at this address." : {
       "localizations" : {
         "fr" : {
@@ -4134,6 +4160,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Rien dans tes bibliothèques"
+          }
+        }
+      }
+    },
+    "Nothing in your library for “%@”" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rien dans ta bibliothèque pour « %@ »"
           }
         }
       }
@@ -5729,16 +5765,6 @@
         }
       }
     },
-    "Search your library…" : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cherche dans ta bibliothèque…"
-          }
-        }
-      }
-    },
     "Searching…" : {
       "localizations" : {
         "fr" : {
@@ -5941,6 +5967,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Court métrage"
+          }
+        }
+      }
+    },
+    "Show all" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tout afficher"
           }
         }
       }
@@ -7565,6 +7601,16 @@
         }
       }
     },
+    "To add" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "À ajouter"
+          }
+        }
+      }
+    },
     "Top rated" : {
       "localizations" : {
         "fr" : {
@@ -7641,6 +7687,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Chargement impossible"
+          }
+        }
+      }
+    },
+    "Under another name" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sous un autre nom"
           }
         }
       }

@@ -37,6 +37,28 @@ final class LiveLibraryTests: LiveTestCase {
         XCTAssertTrue(libraries.contains { $0.id == library.id })
     }
 
+    /// By library, with the year: the server itself would look for "1984" in the titles, and gives its artists for any library.
+    func testASearchGoesThroughEachLibrary() async throws {
+        let model = try await model(.viewer)
+        model.libraries = try await XCTUnwrap(model.client).userViews()
+        func titles(_ text: String) async -> [String: [String]] {
+            guard case .results(let found) = await model.search(text) else { XCTFail("results expected"); return [:] }
+            return Dictionary(uniqueKeysWithValues: found.map { ($0.title, $0.items.map(\.name)) })
+        }
+        for typed in ["1984 bis", "1984 bis 1984", "1984 bis (1984)"] {
+            let found = await titles(typed)
+            XCTAssertEqual(found, ["Films": ["1984 bis"]], typed)
+        }
+        let wrongYear = await titles("1984 bis 1985")
+        XCTAssertTrue(wrongYear.isEmpty)
+        guard case .results(let all) = await model.search("a") else { return XCTFail("results expected") }
+        XCTAssertEqual(all.map(\.title), model.libraries.map(\.name).filter { $0 != "Empty" }, "the order of the server")
+        for section in all where section.title != "Music" {
+            XCTAssertFalse(section.items.contains(where: \.isMusicArtist), section.title)
+        }
+        XCTAssertFalse(all.first { $0.title == "Series" }?.episodes.isEmpty ?? true)
+    }
+
     func testTheNextEpisodeIsInContinueWatching() async throws {
         let model = try await model(.friend)
         let client = try XCTUnwrap(model.client)

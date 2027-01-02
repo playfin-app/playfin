@@ -95,8 +95,9 @@ final class RequestsTests: AppTestCase {
         XCTAssertNil(later.address)
         later.open(profile: "me")
         XCTAssertTrue(later.isSignedIn)
-        let found = try await later.missingTitles("dune")
-        XCTAssertEqual(found.map(\.title), ["Dune (1984)", "Dune: Prophecy"], "not what the library has")
+        let all = try await later.search("dune")
+        XCTAssertEqual(all.map(\.title), ["Dune", "Dune (1984)", "Dune: Prophecy"], "three pages, each title once")
+        let found = Array(all.dropFirst())
         XCTAssertEqual(found.map(RequestText.canRequest), [true, true])
         try await later.request(found[0])
         XCTAssertEqual(found.map { later.current($0).status }, [.pending, .partlyAvailable], "where it is shown, and there only")
@@ -174,7 +175,7 @@ final class RequestsTests: AppTestCase {
 
         state.withLock { $0.isSessionValid = false }
         do {
-            _ = try await model.requests.missingTitles("dune")
+            _ = try await model.requests.search("dune")
             XCTFail("expired")
         } catch JellyfinError.NotLoggedIn {}
         XCTAssertFalse(model.requests.isSignedIn)
@@ -226,7 +227,7 @@ final class RequestsTests: AppTestCase {
         later.open(profile: "me")
         XCTAssertTrue(later.isSignedIn)
         XCTAssertEqual(later.addresses, [outside, "http://127.0.0.1:1"])
-        let found = try await later.missingTitles("dune")
+        let found = try await later.search("dune")
         XCTAssertEqual(found.map(\.title), ["From outside"])
         XCTAssertTrue(askedOutside.withLock { $0.contains { $0.contains("cookie: connect.sid=abc") } })
         XCTAssertFalse(askedStranger.withLock { $0.contains { $0.contains("cookie:") } })
@@ -240,18 +241,18 @@ final class RequestsTests: AppTestCase {
     func testTheAddressIsCheckedAgainOnAnotherNetwork() async throws {
         let (model, address, state) = try await start()
         _ = try await model.requests.connect(to: address, approvedBy: try XCTUnwrap(model.client))
-        _ = try await model.requests.missingTitles("dune")
+        _ = try await model.requests.search("dune")
         state.withLock { ($0.key, $0.log) = ("other", []) }
         model.scheduleNetworkPathUpdate(isSatisfied: true, signature: "true-en0")
         do {
-            _ = try await model.requests.missingTitles("dune")
+            _ = try await model.requests.search("dune")
             XCTFail("not this server")
         } catch JellyfinError.ServerUnreachable {}
         XCTAssertEqual(state.withLock { $0.log }, ["GET /api/v1/settings/public"])
         XCTAssertTrue(model.requests.isSignedIn, "only for now")
         state.withLock { $0.key = "ours" }
-        let found = try await model.requests.missingTitles("dune")
-        XCTAssertEqual(found.count, 2)
+        let found = try await model.requests.search("dune")
+        XCTAssertEqual(found.count, 3)
     }
 
     /// Signing in again keeps both addresses, unless it is another server.
@@ -262,7 +263,7 @@ final class RequestsTests: AppTestCase {
         let (_, outside, _) = try await startOther(key: "ours")
         _ = try await requests.addAddress(outside)
         state.withLock { $0.isSessionValid = false }
-        _ = try? await requests.missingTitles("dune")
+        _ = try? await requests.search("dune")
         XCTAssertFalse(requests.isSignedIn)
         XCTAssertEqual(requests.addresses, [address, outside])
         state.withLock { $0.isSessionValid = true }
@@ -287,7 +288,7 @@ final class RequestsTests: AppTestCase {
         requests.open(profile: "me")
         XCTAssertTrue(requests.isSignedIn)
         XCTAssertEqual(requests.addresses, [address])
-        _ = try await requests.missingTitles("dune")
+        _ = try await requests.search("dune")
         XCTAssertTrue(try String(contentsOf: file, encoding: .utf8).contains(#""serverKey":"ours""#), "kept as soon as it is known")
         let (_, outside, _) = try await startOther(key: "ours")
         let added = try await requests.addAddress(outside)

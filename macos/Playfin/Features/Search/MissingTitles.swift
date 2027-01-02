@@ -1,127 +1,164 @@
 import SwiftUI
 
-/// Films and series that the library does not have, found by the request server, under the results of a search.
+/// Films and series that the library does not have, found by the request server: each kind apart, the one of the best result
+/// first.
 struct MissingTitles: View {
-    @Environment(AppModel.self) private var model
-    let query: String
-    /// Nothing was found in the library: this is then all there is.
-    let isAlone: Bool
-
-    @State private var titles: [RequestableTitle] = []
-    @State private var isSearching = true
+    let titles: [RequestableTitle]
+    let results: SearchResults
+    /// The last request that was refused.
     @State private var problem: String?
 
-    /// Searched again after a new sign-in, too.
-    private struct Asked: Equatable {
-        let query: String
-        let server: String?
-        let isSignedIn: Bool
+    private var kinds: [RequestKind] {
+        titles.first?.kind == .tv ? [.tv, .movie] : [.movie, .tv]
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 10) {
-                Text("Not in your library").font(.title2.bold())
-                if isSearching { ProgressView().controlSize(.small) }
-            }
-            if let problem {
+        VStack(alignment: .leading, spacing: 30) {
+            if let problem = results.outsideProblem ?? problem {
                 Text(problem).font(.callout).foregroundStyle(Theme.Colors.warning)
-            } else if titles.isEmpty, !isSearching {
-                Text(isAlone ? "Nothing was found, in your library or outside it." : "Nothing else was found.")
-                    .font(.callout).foregroundStyle(.secondary)
             }
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 380), spacing: 14)], alignment: .leading, spacing: 14) {
-                ForEach(titles, id: \.key) { title in
-                    let current = model.requests.current(title)
-                    RouteLink(value: current.route) { MissingTitleRow(title: current) }
-                        .buttonStyle(CardButtonStyle())
+            if titles.isEmpty, results.outsideProblem == nil {
+                Group {
+                    if results.isSearchingOutside {
+                        ProgressView()
+                    } else {
+                        Text(results.hasNothing ? "Nothing was found, in your library or outside it." : "Nothing else was found.")
+                            .foregroundStyle(Theme.Colors.textSecondary)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.top, 80)
+            }
+            ForEach(kinds, id: \.self) { kind in
+                let titles = titles.filter { $0.kind == kind }
+                if !titles.isEmpty {
+                    VStack(alignment: .leading, spacing: 14) {
+                        SearchHeader(title: kind == .movie ? tr("Movies") : tr("Series"), count: String(titles.count))
+                        LazyVGrid(
+                            columns: [GridItem(.adaptive(minimum: SearchView.columns.min, maximum: SearchView.columns.max),
+                                               spacing: PosterGridLayout.columnSpacing, alignment: .top)],
+                            alignment: .leading, spacing: PosterGridLayout.rowSpacing
+                        ) {
+                            ForEach(titles, id: \.key) { MissingTitleCard(title: $0, problem: $problem) }
+                        }
+                    }
                 }
             }
-        }
-        .task(id: Asked(query: query, server: model.requests.address, isSignedIn: model.requests.isSignedIn)) {
-            isSearching = true
-            // Longer than for the library: this server asks another one.
-            try? await Task.sleep(for: .milliseconds(500))
-            guard !Task.isCancelled else { return }
-            do {
-                let found = try await model.requests.missingTitles(query)
-                guard !Task.isCancelled else { return }
-                titles = found
-                problem = nil
-            } catch {
-                guard !Task.isCancelled else { return }
-                titles = []
-                problem = RequestText.message(for: error)
-            }
-            isSearching = false
         }
     }
 }
 
-private struct MissingTitleRow: View {
+/// A poster like those of the library, with what it takes to ask for the title.
+private struct MissingTitleCard: View {
     @Environment(AppModel.self) private var model
     let title: RequestableTitle
+    @Binding var problem: String?
     @State private var isHovered = false
     @State private var isAsking = false
-    @State private var problem: String?
+
+    private var details: String {
+        [title.year.map(String.init), RequestText.status(title.status)].compactMap { $0 }.joined(separator: " · ")
+    }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 14) {
-            RequestablePoster(title: title)
-                .frame(width: 60, height: 90)
-                .clipShape(RoundedRectangle(cornerRadius: 6))
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title.title).font(.headline).lineLimit(1)
-                Text([RequestText.kind(title.kind), title.year.map(String.init)].compactMap { $0 }.joined(separator: " · "))
-                    .font(.caption).foregroundStyle(.secondary)
-                if let problem {
-                    Text(problem).font(.caption).foregroundStyle(Theme.Colors.warning).fixedSize(horizontal: false, vertical: true)
-                } else {
-                    Text(title.overview).font(.caption).foregroundStyle(.secondary).lineLimit(2).multilineTextAlignment(.leading)
-                }
-                HStack(spacing: 10) {
-                    RequestStatusPill(status: title.status)
-                    if RequestText.canRequest(title) {
-                        Button(RequestText.ask(for: title.kind), action: request)
-                            .buttonStyle(.bordered) // not that of the card around it
-                            .controlSize(.small)
-                            .disabled(isAsking)
-                        if isAsking { ProgressView().controlSize(.small) }
+        VStack(alignment: .leading, spacing: 8) {
+            RouteLink(value: title.route) { RequestableArtwork(title: title, isHovered: isHovered) }
+                .buttonStyle(CardButtonStyle())
+                // The same page as the name under it.
+                .accessibilityHidden(true)
+            HStack(alignment: .top, spacing: 8) {
+                RouteLink(value: title.route) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(title.title)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Theme.Colors.textPrimary)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                        Text(details)
+                            .font(.system(size: 12))
+                            .foregroundStyle(Theme.Colors.textSecondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
                 }
-                .padding(.top, 2)
+                .buttonStyle(.plain)
+                .help(title.title)
+                if RequestText.canRequest(title) { requestButton }
             }
-            Spacer(minLength: 0)
+            // The same for every card: a lazy grid whose cards differ never stops measuring them.
+            .frame(height: 50, alignment: .top)
         }
-        .padding(12)
-        .background(RoundedRectangle(cornerRadius: 10).fill(isHovered ? Theme.Colors.surfaceHover : Theme.Colors.surface))
-        .contentShape(Rectangle())
         .onHover { isHovered = $0 }
+    }
+
+    private var requestButton: some View {
+        Button(action: request) {
+            Group {
+                if isAsking {
+                    ProgressView().controlSize(.mini)
+                } else {
+                    Image(systemName: "plus").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.Colors.textPrimary)
+                }
+            }
+            .frame(width: 28, height: 28)
+            .background(Circle().fill(Theme.Colors.surfaceHover))
+            .overlay(Circle().strokeBorder(Theme.Colors.glassBorder, lineWidth: 0.7))
+            .contentShape(Circle())
+        }
+        .buttonStyle(PressableButtonStyle())
+        .disabled(isAsking)
+        .help(RequestText.ask(for: title.kind))
+        .accessibilityLabel(Text(verbatim: "\(RequestText.ask(for: title.kind)), \(title.title)"))
     }
 
     private func request() {
         isAsking = true
         problem = nil
         Task {
-            defer { isAsking = false }
             do {
                 try await model.requests.request(title)
             } catch {
-                problem = RequestText.message(for: error)
+                problem = "\(title.title) — \(RequestText.message(for: error))"
             }
+            isAsking = false
         }
     }
 }
 
-struct RequestablePoster: View {
+/// Picture of a title known to the request server, marked when it opens in the library.
+struct RequestableArtwork: View {
     let title: RequestableTitle
+    let isHovered: Bool
 
     var body: some View {
-        AsyncArtwork(url: title.posterUrl.flatMap(URL.init(string:)), blurHash: nil, contentMode: .fill) {
-            Theme.Colors.surfaceHover.overlay(
-                Image(systemName: title.kind == .movie ? "film" : "tv").font(.title2).foregroundStyle(Theme.Colors.textTertiary)
+        Color.clear
+            .aspectRatio(2.0 / 3.0, contentMode: .fit)
+            .overlay {
+                AsyncArtwork(url: title.posterUrl.flatMap(URL.init(string:)), blurHash: nil, contentMode: .fill) {
+                    Theme.Colors.surface.overlay(
+                        Image(systemName: title.kind == .movie ? "film" : "tv")
+                            .font(.system(size: 32)).foregroundStyle(Theme.Colors.textTertiary)
+                    )
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
+                    .strokeBorder(isHovered ? Theme.Colors.accent.opacity(0.72) : Theme.Colors.hairline, lineWidth: isHovered ? 1.5 : 0.6)
             )
-        }
+            .overlay(alignment: .topTrailing) {
+                if case .movie = title.route {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 18))
+                        .foregroundStyle(.black, .white)
+                        .padding(8)
+                        .accessibilityLabel("In the library")
+                }
+            }
+            .contentShape(Rectangle())
+            .animation(Theme.Motion.hover, value: isHovered)
     }
 }
 

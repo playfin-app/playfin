@@ -222,8 +222,8 @@ final class RequestsModel {
 
     // MARK: Requests
 
-    /// Titles that the library does not have (entirely).
-    func missingTitles(_ text: String) async throws -> [RequestableTitle] {
+    /// Films and series with this name, those of the library too, in the order of the site of this server.
+    func search(_ text: String) async throws -> [RequestableTitle] {
         guard let client, isSignedIn else { throw JellyfinError.NotLoggedIn(message: "request server") }
         let hadKey = client.serverKey() != nil
         let before = requestCount
@@ -234,7 +234,7 @@ final class RequestsModel {
             if !hadKey, client.serverKey() != nil, client === self.client, let profile {
                 _ = Self.save(Saved(client, session: client.session()), for: profile)
             }
-            return found.filter { $0.status != .available }
+            return found
         } catch {
             throw await explained(error, from: client)
         }

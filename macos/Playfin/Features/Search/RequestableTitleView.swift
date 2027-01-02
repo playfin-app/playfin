@@ -161,23 +161,7 @@ private struct RequestableCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Color.clear
-                .aspectRatio(2.0 / 3.0, contentMode: .fit)
-                .overlay { RequestablePoster(title: title) }
-                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
-                        .strokeBorder(isHovered ? Theme.Colors.accent.opacity(0.72) : Theme.Colors.hairline, lineWidth: isHovered ? 1.5 : 0.6)
-                )
-                .overlay(alignment: .topTrailing) {
-                    if case .movie = title.route {
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.system(size: 18))
-                            .foregroundStyle(.black, .white)
-                            .padding(8)
-                            .accessibilityLabel("In the library")
-                    }
-                }
+            RequestableArtwork(title: title, isHovered: isHovered)
             Text(title.title)
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Theme.Colors.textPrimary)
@@ -185,6 +169,5 @@ private struct RequestableCard: View {
         }
         .contentShape(Rectangle())
         .onHover { isHovered = $0 }
-        .animation(Theme.Motion.hover, value: isHovered)
     }
 }

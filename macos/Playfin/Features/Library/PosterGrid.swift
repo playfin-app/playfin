@@ -18,6 +18,7 @@ struct PosterGrid: View {
     private let isCentered: Bool
     private let scroller: PosterGridScroller?
     private let route: (Movie) -> Route
+    private let subtitle: ((Movie) -> String)?
 
     /// A library.
     init(content: GridContent, showsLetterSections: Bool, cardSize: CardSize, scroller: PosterGridScroller) {
@@ -29,11 +30,12 @@ struct PosterGrid: View {
         isCentered = !showsLetterSections
         self.scroller = scroller
         route = { .movie($0.id) }
+        subtitle = nil
     }
 
     /// Any other list. The cards all take the most common shape among them.
     init(items: [Movie], columnRange: (min: CGFloat, max: CGFloat) = (Theme.Layout.posterWidth, Theme.Layout.posterWidth),
-         route: @escaping (Movie) -> Route = { .movie($0.id) }) {
+         route: @escaping (Movie) -> Route = { .movie($0.id) }, subtitle: ((Movie) -> String)? = nil) {
         self.items = items
         letters = nil
         self.columnRange = columnRange
@@ -42,6 +44,7 @@ struct PosterGrid: View {
         isCentered = false
         scroller = nil
         self.route = route
+        self.subtitle = subtitle
     }
 
     @State private var width: CGFloat = 0
@@ -52,14 +55,14 @@ struct PosterGrid: View {
     var body: some View {
         let layout = PosterGridLayout(
             width: width, columnRange: columnRange, cardAspectRatio: aspectRatio,
-            captionHeight: PosterCard.captionHeight, headerHeight: LetterSectionHeader.height,
+            captionHeight: PosterCard.captionHeight + (subtitle == nil ? 0 : PosterCard.subtitleHeight), headerHeight: LetterSectionHeader.height,
             itemCount: items.count, sections: letters?.map(\.count), isCentered: isCentered
         )
         let cells = mounted.clamped(to: items.indices).map { Cell(index: $0, movie: items[$0]) }
         ExactPlacement(height: layout.height) {
             ForEach(cells) { cell in
                 RouteLink(value: route(cell.movie)) {
-                    PosterCard(movie: cell.movie, imageHeight: imageHeight, aspectRatio: aspectRatio)
+                    PosterCard(movie: cell.movie, imageHeight: imageHeight, aspectRatio: aspectRatio, subtitle: subtitle?(cell.movie))
                 }
                 .buttonStyle(CardButtonStyle())
                 .layoutValue(key: PlacementKey.self, value: layout.frame(ofItem: cell.index))

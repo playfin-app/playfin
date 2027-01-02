@@ -34,9 +34,14 @@ macos/Tests/                 one file per area; Support/ holds AppTestCase and M
 
 After adding or moving a Swift file: `cd macos && xcodegen generate`.
 
-Publishing a version, from `dev` with nothing left to commit: `scripts/release.sh X.Y.Z` (add `--dry-run` to check
-first). It writes the version, commits, moves `main` to `dev` and pushes the tag `vX.Y.Z`, which runs the Release
-workflow: tests, universal app, GitHub release and Homebrew cask.
+Checks, heavier as a release comes closer (`docs/decisions/0019`): `scripts/check.sh quick` before a commit, `normal` when
+a feature is finished, `dev` before a branch goes into `dev`, and `release X.Y.Z` before publishing.
+
+Publishing a version, from `dev` with nothing left to commit: `scripts/release.sh X.Y.Z` (add `--dry-run` to build
+and test without publishing). Everything is built on your Mac, not on GitHub: the script writes the version, builds the
+universal app, runs all the tests, and only then commits, moves `main` to `dev`, pushes the tag `vX.Y.Z`, creates the
+GitHub release and updates the Homebrew cask. If it stops after the push, run the same command again. You need `gh`,
+signed in with an account that can write to this repository and to `homebrew-tap`.
 
 ## Code Conventions
 

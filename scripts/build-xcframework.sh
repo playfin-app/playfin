@@ -9,13 +9,16 @@ OUTPUT_XCFRAMEWORK="$ROOT/macos/PlayfinCore.xcframework"
 
 export MACOSX_DEPLOYMENT_TARGET=14.0
 
+# The core that goes in the app. Rust writes the path of its sources in it: without the home folder of this Mac.
+build_core() { RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$HOME=/build" cargo build --release "$@"; }
+
 cd "$CORE_DIR"
 
 echo "▶ Building the Rust core"
 if rustup target list --installed 2>/dev/null | grep -q "x86_64-apple-darwin"; then
     echo "  → arm64 and x86_64 targets detected, creating a universal binary"
-    cargo build --release --target aarch64-apple-darwin
-    cargo build --release --target x86_64-apple-darwin
+    build_core --target aarch64-apple-darwin
+    build_core --target x86_64-apple-darwin
 
     mkdir -p "$TARGET_DIR/universal"
     lipo -create \
@@ -32,7 +35,7 @@ if rustup target list --installed 2>/dev/null | grep -q "x86_64-apple-darwin"; t
     DYLIB="$TARGET_DIR/universal/libplayfin_core.dylib"
 else
     echo "  → Local native target"
-    cargo build --release
+    build_core
     STATIC_LIB="$TARGET_DIR/release/libplayfin_core.a"
     DYLIB="$TARGET_DIR/release/libplayfin_core.dylib"
 fi

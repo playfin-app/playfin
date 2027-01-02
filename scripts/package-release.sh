@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 BUILD_DIR="$ROOT/build/Release"
 
-# Version: VERSION variable (e.g. provided by the v1.2.0 tag in CI), otherwise the project's.
+# Version: VERSION variable (given by release.sh), otherwise the project's.
 VERSION="${VERSION:-}"
 VERSION_PARAMS=()
 if [ -n "$VERSION" ]; then
@@ -52,6 +52,14 @@ APP_PATH="$BUILD_DIR/Playfin.app"
 
 if [ ! -d "$APP_PATH" ]; then
     echo "❌ Error: $APP_PATH not found."
+    exit 1
+fi
+
+# The debug symbols contain the paths of this Mac: they must not be in an app that everyone downloads.
+strip -S "$APP_PATH/Contents/MacOS/Playfin"
+if grep -rqaF "$HOME/" "$APP_PATH"; then
+    echo "❌ Error: the app contains the path of your home folder:" >&2
+    grep -rlaF "$HOME/" "$APP_PATH" >&2
     exit 1
 fi
 

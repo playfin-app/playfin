@@ -224,9 +224,11 @@ final class WatchTogetherTests: AppTestCase {
         await waitUntil(4) { Double(players[1].view.mpvProperty("speed")) ?? 1 > 1.01 }
         XCTAssertGreaterThan(Double(players[1].view.mpvProperty("speed")) ?? 1, 1.01)
         XCTAssertEqual(players[1].controller.playbackSpeed, 1, "nothing to see in the interface")
-        // Far behind: a jump.
+        // Far behind: a jump. AVFoundation (see `SoundDeviceTests.length`) starts the sound a third of a second later: what is left
+        // is made up for by the speed, which takes four seconds.
+        let isSlowToStart = players[1].view.mpvProperty("current-ao") == "avfoundation"
         players[1].view.seek(absolute: 0)
-        try await Task.sleep(nanoseconds: 2_500_000_000)
+        try await Task.sleep(nanoseconds: isSlowToStart ? 6_000_000_000 : 2_500_000_000)
         let afterJump = await gap()
         XCTAssertLessThan(afterJump, 0.3)
 

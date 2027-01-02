@@ -23,6 +23,10 @@ final class SoundDeviceTests: AppTestCase {
         try await Task.sleep(nanoseconds: 150_000_000)
     }
 
+    /// Longer than what is read ahead. CoreAudio refuses some devices (headphones on a dock): mpv then goes through AVFoundation,
+    /// which takes four seconds of sound at once. With a shorter video, all the sound is read as soon as it starts.
+    private static let length = 8
+
     private func video(channels: Int, seconds: Int = 2) async throws -> URL {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("jn-device-\(UUID().uuidString).mp4")
         try await TestVideo.make(seconds: seconds, sound: true, channels: channels).write(to: file)
@@ -59,8 +63,8 @@ final class SoundDeviceTests: AppTestCase {
         defer { player.close() }
         var ends = 0
         player.view.onFinished = { ends += 1 }
-        player.play(try await video(channels: 2)) // longer than the last second, where nothing is opened again
-        await waitUntil { ends == 1 }
+        player.play(try await video(channels: 2, seconds: Self.length)) // the last second is too late to open the sound again
+        await waitUntil(20) { ends == 1 }
         try await Task.sleep(nanoseconds: 300_000_000)
         for _ in 0..<3 {
             NotificationCenter.default.post(name: SoundDevice.changed, object: nil)
@@ -75,7 +79,7 @@ final class SoundDeviceTests: AppTestCase {
         player.view.replay(from: 0)
         await waitUntil { player.view.soundChanges >= changes + 2 }
         XCTAssertGreaterThanOrEqual(player.view.soundChanges, changes + 2, "the sound is closed, then opened again now")
-        await waitUntil { ends == 2 }
+        await waitUntil(20) { ends == 2 }
         // What the player is doing, if it does not get there.
         let names = ["time-pos", "pause", "eof-reached", "current-ao", "core-idle", "seeking"]
         XCTAssertEqual(ends, 2, names.map { "\($0)=\(player.view.mpvProperty($0))" }.joined(separator: " "))
@@ -92,11 +96,11 @@ final class SoundDeviceTests: AppTestCase {
         defer { player.close() }
         var ends = 0
         player.view.onFinished = { ends += 1 }
-        player.play(try await video(channels: 2))
+        player.play(try await video(channels: 2, seconds: Self.length))
         await waitUntil { (Double(player.view.mpvProperty("time-pos")) ?? 0) > 0.3 }
         // The moments that matter last a few milliseconds: each jump tries another one.
         for jump in 0..<50 {
-            player.view.replay(from: 1.84 + Double(jump % 7) * 0.02)
+            player.view.replay(from: Double(Self.length) - 0.16 + Double(jump % 7) * 0.02)
             let moment = Date().addingTimeInterval(Double(jump % 25) * 0.004)
             while Date() < moment { await Task.yield() }
             NotificationCenter.default.post(name: SoundDevice.changed, object: nil)

@@ -80,7 +80,9 @@ final class SoundDeviceTests: AppTestCase {
         }
         XCTAssertTrue(wasClosed, "the sound is opened again now")
         await waitUntil { ends == 2 }
-        XCTAssertEqual(ends, 2)
+        // Failed three times on 2027-01-01, never since, without a known reason: what the player was doing then.
+        let names = ["time-pos", "pause", "eof-reached", "current-ao", "core-idle", "seeking"]
+        XCTAssertEqual(ends, 2, names.map { "\($0)=\(player.view.mpvProperty($0))" }.joined(separator: " "))
         XCTAssertFalse(player.view.mpvProperty("current-ao").isEmpty)
         try await Task.sleep(nanoseconds: 400_000_000)
         XCTAssertEqual(ends, 2)

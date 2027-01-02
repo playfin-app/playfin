@@ -52,16 +52,17 @@ echo ""
 echo "=========================================="
 echo " 4. Unit tests and macOS build (Xcode)"
 echo "=========================================="
-cd "$ROOT/macos"
 if ! command -v xcodebuild &> /dev/null; then
     echo "ERROR: xcodebuild is required but not installed (the Swift tests cannot run)." >&2
     exit 1
 fi
-xcodebuild -project Playfin.xcodeproj \
-    -scheme Playfin \
-    -destination "platform=macOS" \
-    -derivedDataPath "$HOME/Library/Caches/Playfin/DerivedData" \
-    test
+"$ROOT/scripts/test-swift.sh"
+
+echo ""
+echo "=========================================="
+echo " 5. French translations"
+echo "=========================================="
+python3 "$ROOT/scripts/check-translations.py" "$HOME/Library/Caches/Playfin/DerivedData"
 
 echo ""
 echo "✔ All tests and checks passed!"

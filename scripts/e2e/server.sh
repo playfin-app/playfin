@@ -24,7 +24,8 @@ install() {
     [ -x "$E2E/jellyfin/jellyfin/jellyfin" ] && return
     local file="jellyfin_$VERSION-$ARCH.tar.xz"
     mkdir -p "$E2E/download" "$E2E/jellyfin"
-    [ -f "$E2E/download/$file" ] || curl -fL --progress-bar -o "$E2E/download/$file" "https://repo.jellyfin.org/files/server/macos/stable/v$VERSION/$ARCH/$file"
+    [ -f "$E2E/download/$file" ] || echo "▶ Downloading Jellyfin $VERSION (86 MB, once)"
+    [ -f "$E2E/download/$file" ] || curl -fsSL -o "$E2E/download/$file" "https://repo.jellyfin.org/files/server/macos/stable/v$VERSION/$ARCH/$file"
     if [ "$ARCH" = arm64 ]; then echo "$SUM_ARM64  $E2E/download/$file" | shasum -a 256 -c - >/dev/null; fi
     tar -xf "$E2E/download/$file" -C "$E2E/jellyfin"
 }

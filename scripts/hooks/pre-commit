@@ -1,0 +1,5 @@
+#!/bin/bash
+# The quick checks before each commit (3 seconds). Turned on once for this copy of the project:
+#   git config core.hooksPath scripts/hooks
+# For one commit without them: git commit --no-verify
+exec "$(git rev-parse --show-toplevel)/scripts/check.sh" quick

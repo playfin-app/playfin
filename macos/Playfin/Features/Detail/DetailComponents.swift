@@ -83,35 +83,46 @@ private struct CastAvatar: View {
 
     var body: some View {
         RouteLink(value: Route.person(id: person.id ?? "", name: person.name)) {
-            VStack(spacing: 8) {
-                AsyncArtwork(url: person.id.flatMap { model.personImageURL($0, height: 240) }, contentMode: .fill) {
-                    Circle()
-                        .fill(Theme.Colors.surface)
-                        .overlay(Image(systemName: "person.fill").font(.title2).foregroundStyle(Theme.Colors.textTertiary))
-                }
-                .frame(width: 100, height: 100)
-                .clipShape(Circle())
-                .overlay(Circle().strokeBorder(Theme.Colors.hairline, lineWidth: 0.8))
-
-                VStack(spacing: 3) {
-                    Text(person.name)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Theme.Colors.textPrimary)
-                        .lineLimit(1)
-                    if let role = person.role, !role.isEmpty {
-                        Text(role)
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(Theme.Colors.textSecondary)
-                            .lineLimit(1)
-                    }
-                }
-                .frame(width: 124)
-            }
-            .contentShape(Rectangle())
+            PersonAvatar(name: person.name, role: person.role, url: person.id.flatMap { model.personImageURL($0, height: 240) })
         }
         .buttonStyle(CardButtonStyle())
         .disabled(person.id == nil)
         .help("See everything \(person.name) appears in")
+    }
+}
+
+/// Someone's picture, name and role.
+struct PersonAvatar: View {
+    let name: String
+    let role: String?
+    let url: URL?
+
+    var body: some View {
+        VStack(spacing: 8) {
+            AsyncArtwork(url: url, contentMode: .fill) {
+                Circle()
+                    .fill(Theme.Colors.surface)
+                    .overlay(Image(systemName: "person.fill").font(.title2).foregroundStyle(Theme.Colors.textTertiary))
+            }
+            .frame(width: 100, height: 100)
+            .clipShape(Circle())
+            .overlay(Circle().strokeBorder(Theme.Colors.hairline, lineWidth: 0.8))
+
+            VStack(spacing: 3) {
+                Text(name)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.Colors.textPrimary)
+                    .lineLimit(1)
+                if let role, !role.isEmpty {
+                    Text(role)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                        .lineLimit(1)
+                }
+            }
+            .frame(width: 124)
+        }
+        .contentShape(Rectangle())
     }
 }
 
@@ -168,15 +179,23 @@ extension Person {
 /// horizontal gradient that darkens the left so the text stays readable on any image.
 struct DetailBackdrop: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.colorScheme) private var colorScheme
     let item: Movie
+
+    var body: some View { BackdropPicture(url: model.imageURL(item, .backdrop, height: 1080), blurHash: item.backdropBlurHash) }
+}
+
+/// The picture itself, also for a title that the library does not have.
+struct BackdropPicture: View {
+    @Environment(\.colorScheme) private var colorScheme
+    let url: URL?
+    let blurHash: String?
 
     var body: some View {
         ZStack(alignment: .top) {
             Theme.Colors.background
             AsyncArtwork(
-                url: model.imageURL(item, .backdrop, height: 1080),
-                blurHash: item.backdropBlurHash,
+                url: url,
+                blurHash: blurHash,
                 targetBlurHashSize: CGSize(width: 64, height: 36),
                 contentMode: .fill
             ) {
@@ -349,35 +368,38 @@ struct DetailCredits: View {
     var body: some View {
         VStack(alignment: .trailing, spacing: 8) {
             if let directors = item.directorsText {
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text("Directed by")
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(Theme.Colors.textTertiary)
-                    Text(directors)
-                        .font(.system(size: 13.5, weight: .medium))
-                        .foregroundStyle(Theme.Colors.textPrimary)
-                        .lineLimit(1)
-                }
+                CreditLine(title: tr("Directed by"), names: directors)
             } else if let actors = item.starringText {
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text("Starring")
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(Theme.Colors.textTertiary)
-                    Text(actors)
-                        .font(.system(size: 13.5, weight: .medium))
-                        .foregroundStyle(Theme.Colors.textPrimary)
-                        .lineLimit(2)
-                }
+                CreditLine(title: tr("Starring"), names: actors, lineLimit: 2)
             }
         }
-        .multilineTextAlignment(.trailing)
         .frame(maxWidth: 320, alignment: .trailing)
+    }
+}
+
+/// "Directed by", and who did.
+struct CreditLine: View {
+    let title: String
+    let names: String
+    var lineLimit = 1
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 2) {
+            Text(title)
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(Theme.Colors.textTertiary)
+            Text(names)
+                .font(.system(size: 13.5, weight: .medium))
+                .foregroundStyle(Theme.Colors.textPrimary)
+                .lineLimit(lineLimit)
+        }
+        .multilineTextAlignment(.trailing)
     }
 }
 
 /// Above the title, so that the picture behind it can be seen: the same place for a film, a series and an episode.
 struct DetailTopSpace: View {
-    static func height(in page: CGFloat) -> CGFloat { max(90, page * 0.28) + 24 }
+    static func height(in page: CGFloat) -> CGFloat { max(90, page * 0.33) + 24 }
 
     var body: some View {
         Color.clear.frame(height: 1).containerRelativeFrame(.vertical) { height, _ in Self.height(in: height) }

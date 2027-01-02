@@ -85,29 +85,31 @@ struct PlayerControlsOverlay: View {
 
             Spacer()
 
-            VStack(spacing: 2) {
-                Text(movie.displayTitle)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                if let episode = movie.episodeSubtitle {
-                    Text(episode).font(.system(size: 12)).foregroundStyle(.white.opacity(0.68)).lineLimit(1)
-                } else if let meta = headerMetadata {
-                    Text(meta).font(.system(size: 12)).foregroundStyle(.white.opacity(0.68)).lineLimit(1)
-                }
-            }
-            .shadow(color: .black.opacity(0.6), radius: 6)
-
-            Spacer()
-
             HStack(spacing: 10) {
                 PlayerIconButton(systemImage: "pip.enter", help: tr("Picture in picture"), action: onToggleMiniPlayer)
                 PlayerIconButton(systemImage: "arrow.up.left.and.arrow.down.right", help: tr("Full screen (F)"), action: onToggleFullScreen)
             }
         }
+        // In the middle of the window: there are more buttons on the right than on the left.
+        .overlay { headerTitle.padding(.horizontal, 96 + headerLeadingInset) }
         .padding(.horizontal, 24)
         .padding(.top, 24)
         .offset(y: isVisible ? 0 : -8)
+    }
+
+    private var headerTitle: some View {
+        VStack(spacing: 2) {
+            Text(movie.displayTitle)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+            if let episode = movie.episodeSubtitle {
+                Text(episode).font(.system(size: 12)).foregroundStyle(.white.opacity(0.68)).lineLimit(1)
+            } else if let meta = headerMetadata {
+                Text(meta).font(.system(size: 12)).foregroundStyle(.white.opacity(0.68)).lineLimit(1)
+            }
+        }
+        .shadow(color: .black.opacity(0.6), radius: 6)
     }
 
     private var headerMetadata: String? {

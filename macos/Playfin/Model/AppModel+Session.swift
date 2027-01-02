@@ -309,6 +309,7 @@ extension AppModel {
         openDownloads(for: client)
         if let key = activeProfileKey {
             bookmarks.open(profile: key)
+            bookPlaces.open(profile: key)
             requests.open(profile: key)
         }
         if bookmarks.wasDamaged { offlineAlertMessage = tr("Your bookmarks could not be read. Their file was put aside.") }
@@ -330,7 +331,10 @@ extension AppModel {
             isServerUnreachable = false
             stopBackgroundProber()
             sessionIsReady()
-            Task { await sendOfflineReports(client) }
+            Task {
+                await sendOfflineReports(client)
+                await loadBooksInProgress(client)
+            }
             // The server answers at the right address: the banner titles can be picked now. If that fails too,
             // the banner stops waiting and shows the titles in progress.
             Task {
@@ -386,6 +390,7 @@ extension AppModel {
         loginPrefillServer = nil
         downloads.close()
         bookmarks.close()
+        bookPlaces.close()
         requests.close()
         together.reset()
         showsTogether = false

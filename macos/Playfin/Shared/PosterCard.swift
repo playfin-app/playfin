@@ -5,6 +5,7 @@ import SwiftUI
 struct PosterCard: View {
     @Environment(AppModel.self) private var model
     @Environment(\.removeFromCollection) private var removeFromCollection
+    @Environment(\.folderSymbol) private var folderSymbol
     let movie: Movie
     /// Height requested from the server (chosen by the grid or row depending on the display size).
     var imageHeight: UInt32 = 600
@@ -39,7 +40,7 @@ struct PosterCard: View {
         if movie.isMusicAlbum || movie.isMusicTrack { return "music.note" }
         if movie.isAudioBook { return "headphones" }
         if movie.isBook { return "book.closed" }
-        return "film"
+        return movie.isFolder ? folderSymbol : "film"
     }
 
     private var artwork: some View {

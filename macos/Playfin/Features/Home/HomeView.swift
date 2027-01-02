@@ -70,6 +70,7 @@ struct HomeView: View {
                 ForEach(model.latestByLibrary, id: \.library.id) { row in
                     posterRow(tr("Recently added in \(row.library.name)"), items: row.items, opensSeries: true,
                               isMusicLibrary: row.library.collectionType?.lowercased() == "music")
+                        .environment(\.folderSymbol, row.library.folderSymbol)
                 }
             }
         }

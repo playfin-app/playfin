@@ -184,7 +184,7 @@ extension AppModel {
             let cached = isDefaultSort ? await client.cachedLibraryItems(parentId: libraryId) : []
             guard generation == libraryLoadGeneration else { return }
             remember(cached) // without this, opening a page from the cached list would do nothing
-            libraryItems = cached.map(downloads.withPendingPosition)
+            libraryItems = cached.map(atKnownPlace)
             libraryTotalCount = UInt32(cached.count)
             isLoadingLibrary = cached.isEmpty
         } else {
@@ -376,11 +376,12 @@ extension AppModel {
 
     func setHome(_ home: Home) {
         // What was finished offline is no longer to be continued, even if the server does not know it yet.
-        resume = home.resume.map(downloads.withPendingPosition)
-            .filter { downloads.pendingPositions[$0.id] == nil || !$0.isWatched }
-        nextUp = home.nextUp.map(downloads.withPendingPosition)
-        latest = home.latest
         remember(home.resume + home.nextUp + home.latest)
+        resume = withBooksInProgress(
+            home.resume.map(atKnownPlace).filter { downloads.pendingPositions[$0.id] == nil || !$0.isWatched }
+        )
+        nextUp = home.nextUp.map(atKnownPlace)
+        latest = home.latest
     }
 
     private func setMovies(_ list: [Movie]) {

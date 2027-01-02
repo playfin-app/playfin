@@ -82,9 +82,19 @@ enum TrackGrouping {
         }
     }
 
+    /// Without what is shown beside it. Jellyfin names a track "Québec - French (Canada) - SUBRIP - External": its title, its
+    /// language, then the format and the rest, in the language of the server.
+    private static func ownTitle(of track: TrackItem, languageName: String?) -> String {
+        let title = track.title.trimmingCharacters(in: .whitespaces)
+        guard let codec = track.codec, !codec.isEmpty else { return title }
+        let parts = title.components(separatedBy: " - ")
+        guard let format = parts.lastIndex(where: { $0.caseInsensitiveCompare(codec) == .orderedSame }) else { return title }
+        return parts[..<format].filter { $0.caseInsensitiveCompare(languageName ?? "") != .orderedSame }.joined(separator: " · ")
+    }
+
     static func detail(_ track: TrackItem, languageName: String?) -> String {
         var parts: [String] = []
-        let title = track.title.trimmingCharacters(in: .whitespaces)
+        let title = ownTitle(of: track, languageName: languageName)
         if !title.isEmpty, title.caseInsensitiveCompare(languageName ?? "") != .orderedSame,
            title.lowercased() != (track.language ?? "").lowercased() {
             parts.append(title)

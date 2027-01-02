@@ -317,7 +317,7 @@ extension AppModel {
         // Without the server, there is no group any more: a downloaded one plays here.
         if together.group != nil, isServerUnreachable { together.leave() }
         if together.group != nil, !movie.isAudio, !isForGroup {
-            together.play(movie, at: startSeconds ?? (fromStart ? 0 : downloads.withPendingPosition(movie).resumeSeconds))
+            together.play(movie, at: startSeconds ?? (fromStart ? 0 : atKnownPlace(movie).resumeSeconds))
             return
         }
         if movie.isAudio {
@@ -328,7 +328,7 @@ extension AppModel {
         // Stop background audio before starting video so sound never overlaps.
         if musicPlayback != nil { stopMusic() }
         // The list it was clicked in may hold an older position than the one reached offline.
-        let resolvedStart = startSeconds ?? (fromStart ? 0.0 : downloads.withPendingPosition(movie).resumeSeconds)
+        let resolvedStart = startSeconds ?? (fromStart ? 0.0 : atKnownPlace(movie).resumeSeconds)
         // The position does not depend on the file: the server gives the one of the file watched last.
         let versionId = playedVersion(of: movie.id, chosen: version)
         // Another file than the downloaded one was asked for: it is streamed, unless the server is unreachable.
@@ -415,7 +415,7 @@ extension AppModel {
 
     private func startMusicPlayback(_ song: Movie, fromStart: Bool, startSeconds: Double? = nil) {
         if playback != nil { playback = nil }
-        let resolvedStart = startSeconds ?? (fromStart ? 0 : downloads.withPendingPosition(song).resumeSeconds)
+        let resolvedStart = startSeconds ?? (fromStart ? 0 : atKnownPlace(song).resumeSeconds)
         prepareMusicQueue(for: song)
         // Already open (another chapter, a bookmark, the first song of a mix made from it): not loaded again.
         if musicPlayback?.movie.id == song.id {
@@ -484,6 +484,7 @@ extension AppModel {
         send: @escaping @MainActor (JellyfinClient, Int64) async throws -> Void
     ) {
         guard let client else { return }
+        if movie.isAudioBook { bookPlaces.reached(ticks, in: movie, wasWatched: self.movie(id: movie.id)?.isWatched ?? movie.isWatched) }
         reportCount += 1
         let number = reportCount
         if isServerUnreachable {
@@ -521,7 +522,7 @@ extension AppModel {
         settledReports[movie.id] = number
         downloads.queueReport(itemId: movie.id, kind: kind, ticks: ticks)
         guard kind == "stopped" else { return }
-        let updated = downloads.withPendingPosition(self.movie(id: movie.id) ?? movie)
+        let updated = atKnownPlace(self.movie(id: movie.id) ?? movie)
         replaceEverywhere(updated)
         if updated.isWatched { resume.removeAll { $0.id == movie.id } }
     }

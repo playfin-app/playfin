@@ -93,6 +93,19 @@ final class PlayerComfortTests: AppTestCase {
         XCTAssertEqual(TrackMemory.subtitleChoice(inFile, preference: old), .some(1))
     }
 
+    /// The format and "external" are not said twice, whatever the language of the server.
+    func testTheNameGivenByTheServerIsNotRepeated() {
+        func detail(_ title: String, external: Bool = true, language: String = "en") -> String {
+            TrackGrouping.detail(
+                TrackItem(id: 1, type: "sub", title: title, language: language, isSelected: false, codec: "subrip", isExternal: external), languageName: "English"
+            )
+        }
+        XCTAssertEqual(detail("Québec - French (Canada) - SUBRIP - Externe", language: "fr"), "Québec · French (Canada) · SUBRIP · external")
+        XCTAssertEqual(detail("English - SUBRIP"), "SUBRIP · external")
+        XCTAssertEqual(detail("English SDH - Hearing Impaired - SUBRIP"), "English SDH · Hearing Impaired · SUBRIP · external")
+        XCTAssertEqual(detail("My - own title", external: false), "My - own title · SUBRIP", "the title of a file stays as it is")
+    }
+
     /// The files arrive one by one: the first one of the right language is only kept until the right one comes.
     func testABetterSubtitleReplacesTheFirstOne() {
         let controller = PlayerController()

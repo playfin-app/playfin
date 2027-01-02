@@ -39,6 +39,36 @@ final class LiveResumeTests: LiveTestCase {
         }
     }
 
+    /// What it forgets, the app keeps: stopped after three minutes, then four minutes before the end.
+    func testThePlaceOfAnAudiobook() async throws {
+        let model = try await model(.friend)
+        let client = try XCTUnwrap(model.client)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("jn-places-\(UUID().uuidString)")
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        model.bookPlaces.open(profile: "live", in: folder)
+        let book = try await fresh("Book with Chapters", client)
+        model.remember([book])
+        for (minutes, isFinishedThere) in [(3.0, false), (16, true)] {
+            let playback = Playback(movie: book, url: "http://localhost", httpHeader: "", startSeconds: 0, subtitles: [])
+            model.reportStart(playback, seconds: 0)
+            model.reportStopped(playback, seconds: minutes * 60)
+            var server = book
+            for _ in 0..<60 {
+                server = try await client.itemDetails(itemId: book.id)
+                if server.isWatched == isFinishedThere, model.resume.contains(where: { $0.id == book.id }) { break }
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            XCTAssertEqual(server.resumeSeconds, 0, "\(minutes): the server forgets it")
+            XCTAssertEqual(server.isWatched, isFinishedThere)
+            XCTAssertEqual(model.movie(id: book.id)?.resumeSeconds, minutes * 60)
+            XCTAssertEqual(model.movie(id: book.id)?.isWatched, false)
+            XCTAssertTrue(model.resume.contains { $0.id == book.id }, "in Continue watching")
+        }
+        let loaded = try await client.itemDetails(itemId: book.id)
+        await model.setWatched(loaded, watched: false)
+        XCTAssertEqual(model.movie(id: book.id)?.resumeSeconds, 0, "the user has the last word")
+    }
+
     /// Stopped in the middle, then opened again from another Mac.
     func testAFilmGoesOnWhereItWasStopped() async throws {
         let model = try await model(.admin)

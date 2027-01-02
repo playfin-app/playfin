@@ -139,6 +139,7 @@ struct LibraryGridView: View {
                         if let content {
                             PosterGrid(content: content, showsLetterSections: showsLetterSections, cardSize: cardSize,
                                        scroller: gridScroller)
+                                .environment(\.folderSymbol, library?.folderSymbol ?? "film")
                                 .padding(.horizontal, Theme.Spacing.screenMargin)
                                 .padding(.trailing, showsLetterSections ? 28 : 0) // room for the alphabet bar
                                 .padding(.vertical, 16)

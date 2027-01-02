@@ -8271,9 +8271,6 @@
         }
       }
     },
-    "https://jellyfin.example.com:8096" : {
-      "shouldTranslate" : false
-    },
     "https://requests.example.com or 192.0.2.10:5055" : {
       "localizations" : {
         "fr" : {

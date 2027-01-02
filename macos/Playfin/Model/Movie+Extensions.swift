@@ -275,6 +275,9 @@ extension Movie {
         typeIs(["AudioBook"])
     }
 
+    /// Folder of files, whatever they are.
+    var isFolder: Bool { typeIs(["Folder"]) }
+
     /// Music track (`Audio` item in a music library).
     var isMusicTrack: Bool {
         typeIs(["Audio"])
@@ -423,5 +426,16 @@ enum OverviewText {
         }
         result += text[last...]
         return result
+    }
+}
+
+extension UserView {
+    /// See `EnvironmentValues.folderSymbol`.
+    var folderSymbol: String {
+        switch collectionType?.lowercased() {
+        case "books": "book.closed"
+        case "music": "music.note"
+        default: "film"
+        }
     }
 }

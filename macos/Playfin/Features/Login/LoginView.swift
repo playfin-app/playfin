@@ -152,7 +152,8 @@ struct LoginView: View {
                     .font(.headline)
 
                 HStack {
-                    TextField("https://jellyfin.example.com:8096", text: $serverUrl)
+                    // Verbatim: a text with an address in it becomes a link, in blue.
+                    TextField("Address", text: $serverUrl, prompt: Text(verbatim: "https://jellyfin.example.com:8096"))
                         .textFieldStyle(.roundedBorder)
                         .onSubmit { validateAndProceed() }
 
@@ -173,7 +174,7 @@ struct LoginView: View {
                         .foregroundStyle(Theme.Colors.error)
                 } else {
                     // The disabled "Check" button explains nothing by itself: what to type.
-                    Text("The address you use to open Jellyfin in a browser, e.g. http://jellyfin.local:8096")
+                    Text(verbatim: tr("The address you use to open Jellyfin in a browser, e.g. http://jellyfin.local:8096"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

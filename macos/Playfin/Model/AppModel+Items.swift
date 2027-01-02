@@ -12,7 +12,7 @@ extension AppModel {
     func remember(_ list: [Movie]) {
         var changed: [(String, Movie)] = []
         for received in list {
-            var item = downloads.withPendingPosition(received)
+            var item = atKnownPlace(received)
             let old = known[item.id]
             // The lists do not include the cast: we keep the one from an already loaded record.
             if item.people.isEmpty, let old, !old.people.isEmpty { item.people = old.people }
@@ -37,7 +37,7 @@ extension AppModel {
     func loadDetails(of id: String) async {
         guard let client, known[id]?.people.isEmpty ?? true else { return }
         if let detailed = try? await client.itemDetails(itemId: id), self.client === client {
-            known[id] = detailed
+            known[id] = atKnownPlace(detailed)
         }
     }
 
@@ -56,6 +56,7 @@ extension AppModel {
         // The user's choice is more recent than a position reached offline.
         let pending = downloads.pendingPositions[movie.id]
         downloads.discardReports(for: movie.id)
+        bookPlaces.forget(movie.id)
 
         // Immediate local optimistic update
         var updatedMovie = movie
@@ -149,7 +150,8 @@ extension AppModel {
     }
 
     /// Replaces an item in all the lists that display it, without reloading from the server.
-    func replaceEverywhere(_ updated: Movie) {
+    func replaceEverywhere(_ received: Movie) {
+        let updated = atKnownPlace(received)
         remember([updated])
         changedItems[updated.id] = known[updated.id]
         if let idx = featured.firstIndex(where: { $0.id == updated.id }) { featured[idx] = updated }

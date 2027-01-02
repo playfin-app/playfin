@@ -204,6 +204,8 @@ final class AppModel {
     @ObservationIgnored var spotlightTask: Task<Void, Never>?
     /// Moments of the audiobooks to come back to (see `BookmarksModel`).
     let bookmarks = BookmarksModel()
+    /// Of audiobooks, where the server does not keep them.
+    @ObservationIgnored let bookPlaces = BookPlaces()
     /// Lyrics already read.
     @ObservationIgnored var lyricsCache: [String: [LyricLine]] = [:]
     /// The big music player shows the lyrics next to the cover.

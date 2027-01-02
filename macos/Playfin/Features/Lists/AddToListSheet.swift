@@ -183,11 +183,21 @@ private struct ListRowButtonStyle: ButtonStyle {
     }
 }
 
+private struct FolderSymbolKey: EnvironmentKey {
+    static let defaultValue = "film"
+}
+
 private struct RemoveFromCollectionKey: EnvironmentKey {
     static let defaultValue: (@MainActor @Sendable (Movie) -> Void)? = nil
 }
 
 extension EnvironmentValues {
+    /// Symbol of a card without a picture that does not say what it holds: a folder (an author, a book in several files).
+    var folderSymbol: String {
+        get { self[FolderSymbolKey.self] }
+        set { self[FolderSymbolKey.self] = newValue }
+    }
+
     /// Given by the page of a collection that the user may change: its cards then offer to take an item out of it.
     var removeFromCollection: (@MainActor @Sendable (Movie) -> Void)? {
         get { self[RemoveFromCollectionKey.self] }

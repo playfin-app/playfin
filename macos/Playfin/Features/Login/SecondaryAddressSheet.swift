@@ -33,7 +33,7 @@ struct SecondaryAddressSheet: View {
                 .foregroundStyle(.secondary)
 
             VStack(alignment: .leading, spacing: 8) {
-                TextField("https://jellyfin.example.com or 192.0.2.10:8096", text: $secondaryAddressUrl)
+                TextField("Address", text: $secondaryAddressUrl, prompt: Text(verbatim: tr("https://jellyfin.example.com or 192.0.2.10:8096")))
                     .textFieldStyle(.roundedBorder)
 
                 HStack {

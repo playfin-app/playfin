@@ -154,6 +154,7 @@ struct SearchView: View {
                                 .buttonStyle(CardButtonStyle())
                             }
                         }
+                        .environment(\.folderSymbol, row.library.folderSymbol)
                     }
                 } else if !model.latest.isEmpty {
                     let recentItems = Array(model.latest.prefix(12))

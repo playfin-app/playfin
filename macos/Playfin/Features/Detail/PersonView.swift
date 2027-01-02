@@ -66,6 +66,7 @@ struct PersonView: View {
         }
         .background(Theme.Colors.background)
         .task { await load() }
+        .onChange(of: model.deletedIds) { _, ids in items.removeAll { ids.contains($0.id) } }
     }
 
     private func load() async {

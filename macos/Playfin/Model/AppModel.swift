@@ -88,6 +88,8 @@ final class AppModel {
 
     /// Movies in progress (home).
     var resume: [Movie] = []
+    /// Deleted from the server since the profile was opened: the pages already open still hold them in their own lists.
+    var deletedIds: Set<String> = []
     /// Next episodes to watch (home).
     var nextUp: [Movie] = []
     /// Recently added movies (home).

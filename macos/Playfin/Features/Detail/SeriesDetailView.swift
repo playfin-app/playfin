@@ -22,6 +22,7 @@ struct SeriesDetailView: View {
     @State private var isLoadingEpisodes = false
     /// Season whose episodes are displayed (differs from `selectedSeasonId` while another season is loading).
     @State private var shownSeasonId: String?
+    @State private var canDelete = false
 
     private var currentSeries: Movie {
         model.movie(id: series.id) ?? series
@@ -107,6 +108,14 @@ struct SeriesDetailView: View {
         }
         .background {
             DetailBackdrop(item: currentSeries)
+        }
+        .task { canDelete = await model.canDelete(series.id) }
+        .onChange(of: model.deletedIds) { _, ids in
+            related.similar.removeAll { ids.contains($0.id) }
+            guard episodesList.contains(where: { ids.contains($0.id) }) else { return }
+            episodesList.removeAll { ids.contains($0.id) }
+            // The last episode takes its season with it.
+            Task { await loadSeasons() }
         }
         .task {
             await model.loadDetails(of: series.id)
@@ -214,6 +223,7 @@ struct SeriesDetailView: View {
             if let nextEp = nextEpisode {
                 DetailVersionButton(itemId: nextEp.id, versions: versions, selection: $versionId)
             }
+            if canDelete { DeleteFromServerButton(item: currentSeries) }
         }
         .fixedSize()
     }

@@ -15,6 +15,7 @@ struct MovieDetailView: View {
     @State private var versionId: String?
     /// The other episodes of its season, for an episode.
     @State private var season: [Movie] = []
+    @State private var canDelete = false
 
     private var currentMovie: Movie {
         model.movie(id: movie.id) ?? movie
@@ -73,6 +74,11 @@ struct MovieDetailView: View {
         // Opened from a list that does not give the season: known with the details.
         .task(id: currentMovie.seasonId) {
             await model.loadSeason(of: currentMovie) { episodes in withAnimation(Theme.Motion.fade) { season = episodes } }
+        }
+        .task { canDelete = await model.canDelete(movie.id) }
+        .onChange(of: model.deletedIds) { _, ids in
+            season.removeAll { ids.contains($0.id) }
+            related.similar.removeAll { ids.contains($0.id) }
         }
         .task {
             let files = await model.mediaVersions(for: movie.id)
@@ -154,6 +160,7 @@ struct MovieDetailView: View {
             AddToListButton(item: currentMovie)
             // Last: it only exists for some films, and arrives a moment after the others.
             DetailVersionButton(itemId: currentMovie.id, versions: versions, selection: $versionId)
+            if canDelete { DeleteFromServerButton(item: currentMovie) }
         }
         .fixedSize()
     }

@@ -58,6 +58,7 @@ struct MusicArtistDetailView: View {
             .padding(.bottom, 64)
             .musicMiniBarBottomClearance()
         }
+        .onChange(of: model.deletedIds) { _, ids in albums.removeAll { ids.contains($0.id) } }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.Colors.background.ignoresSafeArea())
         .background(alignment: .top) { CinemaAmbientTopWash() }
@@ -291,6 +292,7 @@ struct MusicAlbumDetailView: View {
 
     @State private var tracks: [Movie] = []
     @State private var isLoading = true
+    @State private var canDelete = false
 
     private var current: Movie { model.movie(id: album.id) ?? album }
 
@@ -317,6 +319,7 @@ struct MusicAlbumDetailView: View {
         .background(Theme.Colors.background.ignoresSafeArea())
         .background(alignment: .top) { CinemaAmbientTopWash() }
         .task(id: album.id) { await loadTracks() }
+        .task(id: album.id) { canDelete = await model.canDelete(album.id) }
     }
 
     private var coverColumn: some View {
@@ -373,6 +376,7 @@ struct MusicAlbumDetailView: View {
                     ) {
                         model.playAudioQueue(tracks, startingAt: 0, shuffle: true)
                     }
+                    if canDelete { DeleteFromServerButton(item: current) }
                 }
                 .padding(.top, 4)
             }

@@ -7,6 +7,7 @@ struct AudioBookDetailView: View {
     @Environment(AppModel.self) private var model
     let item: Movie
     @State private var chapters: [AudiobookChapter] = []
+    @State private var canDelete = false
 
     private var current: Movie { model.movie(id: item.id) ?? item }
 
@@ -127,8 +128,10 @@ struct AudioBookDetailView: View {
             )
 
             DownloadButton(item: current)
+            if canDelete { DeleteFromServerButton(item: current) }
         }
         .padding(.top, 6)
+        .task { canDelete = await model.canDelete(item.id) }
     }
 
     private func play(fromStart: Bool) { model.play(current, fromStart: fromStart) }
@@ -173,6 +176,11 @@ struct FolderDetailView: View {
         .task(id: folder.id) { if folder.isCollection { await model.loadListRights() } }
         // A film was added or removed, here or from another page.
         .task(id: model.listsRevision) { await refreshCollection() }
+        .onChange(of: model.deletedIds) { _, ids in
+            // Not for its own deletion: the page is closing.
+            guard !ids.contains(folder.id), children.contains(where: { ids.contains($0.id) }) || audiobookShelf != nil else { return }
+            Task { await reloadChildren() }
+        }
     }
 
     private var folderBody: some View {
@@ -417,6 +425,7 @@ private struct MultiPartAudiobookView: View {
     let book: Movie
     let parts: [Movie]
     @State private var embeddedChapters: [AudiobookChapter] = []
+    @State private var canDelete = false
 
     private var currentParts: [Movie] { parts.map { model.movie(id: $0.id) ?? $0 } }
     /// First part: gives what a folder often lacks (summary, year, genres, people).
@@ -556,8 +565,10 @@ private struct MultiPartAudiobookView: View {
             )
 
             PartsDownloadButton(parts: currentParts)
+            if canDelete { DeleteFromServerButton(item: book) }
         }
         .padding(.top, 6)
+        .task { canDelete = await model.canDelete(book.id) }
     }
 
     private func play(fromStart: Bool) {

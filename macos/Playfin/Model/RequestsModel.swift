@@ -305,11 +305,11 @@ extension RequestableTitle {
     /// A film and a series can have the same number.
     var key: String { "\(kind)-\(id)" }
 
+    /// Its page in the library, even if some seasons are missing there.
+    var libraryPage: String? { status == .available || status == .partlyAvailable ? libraryId : nil }
+
     /// Its page: the one of the library once it is there, otherwise its presentation.
-    var route: Route {
-        if let libraryId, status == .available || status == .partlyAvailable { return .movie(libraryId) }
-        return .requestable(id: id, kind: kind, name: title)
-    }
+    var route: Route { libraryPage.map(Route.movie) ?? .requestable(id: id, kind: kind, name: title) }
 }
 
 /// Texts of a title that can be asked for (pure functions, tested).

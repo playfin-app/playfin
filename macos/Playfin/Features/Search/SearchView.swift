@@ -8,6 +8,8 @@ struct SearchView: View {
     @FocusState private var fieldFocused: Bool
     @State private var results: SearchResults
     @State private var tint: Color?
+    /// Times that "Try again" was clicked.
+    @State private var attempts = 0
 
     /// Width of the cards of a grid: as many as possible, widened to fill the row.
     static let columns: (min: CGFloat, max: CGFloat) = (160, 210)
@@ -21,6 +23,11 @@ struct SearchView: View {
 
     private var trimmedQuery: String {
         query.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private struct Attempt: Equatable {
+        let text: String
+        let number: Int
     }
 
     /// Searched again after a new sign-in, too.
@@ -50,7 +57,7 @@ struct SearchView: View {
         .task { await model.loadMoviesIfNeeded() }
         .onDeletion { results.forget($0) }
         // `task(id:)` cancels the previous search.
-        .task(id: trimmedQuery) { await results.searchLibrary(trimmedQuery, in: model) }
+        .task(id: Attempt(text: trimmedQuery, number: attempts)) { await results.searchLibrary(trimmedQuery, in: model) }
         .task(id: Asked(text: trimmedQuery, server: model.requests.address, isSignedIn: model.requests.isSignedIn)) {
             await results.searchOutside(trimmedQuery, in: model)
         }
@@ -60,7 +67,7 @@ struct SearchView: View {
     @ViewBuilder
     private func page(_ scope: SearchScope, toAdd: [RequestableTitle]) -> some View {
         if scope != .toAdd, let problem = results.problem {
-            ErrorStateView(title: tr("Search failed"), message: problem, retry: { Task { await results.searchLibrary(trimmedQuery, in: model) } })
+            ErrorStateView(title: tr("Search failed"), message: problem, retry: { attempts += 1 })
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if scope != .toAdd, results.sections.isEmpty, results.hasNothing || results.isLocalFallback {
             VStack {

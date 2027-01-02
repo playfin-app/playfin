@@ -46,11 +46,13 @@ final class SearchTests: AppTestCase {
         var lines: [String] = []
     }
 
+    /// `gate`: each search in the library stops there.
     @MainActor
-    private func start() async throws -> (AppModel, OSAllocatedUnfairLock<Fake>) {
+    private func start(gate: AsyncLatch? = nil) async throws -> (AppModel, OSAllocatedUnfairLock<Fake>) {
         let state = OSAllocatedUnfairLock(initialState: Fake())
         let server = try await MockHttpServer.start(handler: { request in
             let line = request.components(separatedBy: " HTTP/").first ?? ""
+            if let gate, line.contains("searchTerm=") { gate.requestReceived() }
             return state.withLock { state in
                 state.lines.append(line)
                 if line.hasPrefix("GET /api/v1/search") { return (200, #"{"results":\#(state.outside)}"#) }
@@ -97,6 +99,40 @@ final class SearchTests: AppTestCase {
         XCTAssertNotNil(model.movie(id: "d1"), "a result must be openable")
         XCTAssertEqual(SearchSection.count(59), "59")
         XCTAssertEqual(SearchSection.count(60), "60+", "there may be more")
+    }
+
+    /// The list read on the server replaces the one kept on this Mac while a search waits for its answers.
+    @MainActor
+    func testTheLibrariesChangeDuringASearch() async throws {
+        let gate = AsyncLatch()
+        let (model, state) = try await start(gate: gate)
+        state.withLock {
+            $0.library = ["lib-movies": #"{"Id":"m1","Name":"Alien","Type":"Movie"}"#, "": #"{"Id":"c1","Name":"Alien","Type":"BoxSet"}"#]
+        }
+        async let outcome = model.search("alien")
+        try await gate.waitForRequest()
+        model.libraries.insert(UserView(id: "new", name: "New", collectionType: "movies", primaryBlurHash: nil), at: 0)
+        gate.unblock()
+        guard case .results(let found) = await outcome else { return XCTFail("results expected") }
+        XCTAssertEqual(found.map(\.title), ["Films", "Collections"])
+        XCTAssertEqual(found.map { $0.items.map(\.id) }, [["m1"], ["c1"]])
+    }
+
+    /// Something else was typed, or the page closed: a late answer changes nothing.
+    @MainActor
+    func testAnAbandonedSearchChangesNothing() async throws {
+        let gate = AsyncLatch()
+        let (model, state) = try await start(gate: gate)
+        state.withLock { $0.library = ["lib-movies": #"{"Id":"m1","Name":"Alien","Type":"Movie"}"#] }
+        let results = SearchResults()
+        let search = Task { await results.searchLibrary("alien", in: model, delay: .zero) }
+        try await gate.waitForRequest()
+        search.cancel()
+        gate.unblock()
+        await search.value
+        XCTAssertTrue(results.sections.isEmpty)
+        XCTAssertFalse(results.hasNothing)
+        XCTAssertNil(results.problem)
     }
 
     /// What is not in the library is never more than a click away, and comes alone when there is nothing else.
@@ -153,12 +189,27 @@ final class SearchTests: AppTestCase {
         XCTAssertEqual(results.scope(canAdd: true), .all)
         XCTAssertEqual(results.toAdd(model.requests).map(\.id), [3])
 
+        // The same for a series of which seasons are missing: it is there, and can be completed.
+        state.withLock { $0.outside = #"[{"id":4,"mediaType":"tv","name":"Le futur","mediaInfo":{"status":4,"jellyfinMediaId":"future"}}]"# }
+        await results.searchLibrary("le futur", in: model, delay: .zero)
+        await results.searchOutside("le futur", in: model, delay: .zero)
+        XCTAssertEqual(results.sections.map { $0.items.map(\.id) }, [["future"]])
+        XCTAssertEqual(results.toAdd(model.requests).map(\.id), [4])
+
         // The best result is not in the library: this is what was looked for.
         state.withLock { $0.outside = "[\(other),\(owned)]" }
         await results.searchLibrary("retou", in: model, delay: .zero)
         await results.searchOutside("retou", in: model, delay: .zero)
         XCTAssertTrue(results.sections.isEmpty)
         XCTAssertEqual(results.scope(canAdd: true), .toAdd)
+
+        // Without this server any more, what it said is forgotten.
+        state.withLock { $0.outside = "[\(owned)]" }
+        await results.searchOutside("retour", in: model, delay: .zero)
+        _ = model.requests.disconnect()
+        await results.searchOutside("retour", in: model, delay: .zero)
+        await results.searchLibrary("retour", in: model, delay: .zero)
+        XCTAssertTrue(results.sections.isEmpty)
     }
 
     /// An expired session must not hide the library, and the other way round.

@@ -69,8 +69,8 @@ final class SearchResults {
     private(set) var isSearchingOutside = false
     private(set) var outsideProblem: String?
     private var outside: [RequestableTitle] = []
-    /// What the request server says that the library has, when this is what it finds first.
-    private var known: (text: String, titles: [RequestableTitle]) = ("", [])
+    /// What the request server says that the library has, when this is what it finds first (identifiers of the library).
+    private var known: (text: String, ids: [String]) = ("", [])
     /// The text of `sections`.
     private var searched = ""
 
@@ -102,7 +102,8 @@ final class SearchResults {
     /// `delay`: not one request per typed letter.
     func searchLibrary(_ text: String, in model: AppModel, delay: Duration = .milliseconds(250)) async {
         guard !text.isEmpty else {
-            (sections, problem, isSearching, isLocalFallback, hasNothing, chosen) = ([], nil, false, false, false, .all)
+            (sections, searched, problem) = ([], "", nil)
+            (isSearching, isLocalFallback, hasNothing, chosen) = (false, false, false, .all)
             return
         }
         isSearching = true
@@ -125,7 +126,7 @@ final class SearchResults {
     /// The delay is longer than for the library: this server asks another one.
     func searchOutside(_ text: String, in model: AppModel, delay: Duration = .milliseconds(500)) async {
         guard !text.isEmpty, model.requests.address != nil else {
-            (outside, outsideProblem, isSearchingOutside) = ([], nil, false)
+            (outside, known, outsideProblem, isSearchingOutside) = ([], ("", []), nil, false)
             return
         }
         isSearchingOutside = true
@@ -135,10 +136,10 @@ final class SearchResults {
             let found = try await model.requests.search(text)
             guard !Task.isCancelled else { return }
             (outside, outsideProblem) = (found, nil)
-            known = (text, found.first?.status == .available ? found.filter { $0.status == .available } : [])
+            known = (text, found.first?.libraryPage == nil ? [] : found.compactMap(\.libraryPage))
         } catch {
             guard !Task.isCancelled else { return }
-            (outside, outsideProblem) = ([], RequestText.message(for: error))
+            (outside, known, outsideProblem) = ([], ("", []), RequestText.message(for: error))
         }
         isSearchingOutside = false
         await findOtherNames(in: model)
@@ -149,7 +150,7 @@ final class SearchResults {
     private func findOtherNames(in model: AppModel) async {
         let text = searched
         guard hasNothing, known.text == text, let client = model.client else { return }
-        let ids = known.titles.compactMap(\.libraryId).prefix(8)
+        let ids = known.ids.prefix(8)
         let found = await withTaskGroup(of: Movie?.self) { group in
             // Nil: no longer in the library.
             for id in ids { group.addTask { try? await client.itemDetails(itemId: id) } }

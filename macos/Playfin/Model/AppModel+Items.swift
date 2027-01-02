@@ -198,6 +198,8 @@ extension AppModel {
 
     private func searchLibraries(_ term: String, client: JellyfinClient) async throws -> [SearchSection] {
         let limit = UInt32(Self.searchLimit)
+        // As they are now: the list can change before the answers come.
+        let libraries = libraries
         // Not read yet.
         if libraries.isEmpty { return SearchGrouping.sections(from: try await client.search(term: term, limit: limit)) }
         // Nil: the collections and the playlists.

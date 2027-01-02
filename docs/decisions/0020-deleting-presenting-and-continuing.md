@@ -8,7 +8,7 @@ Date: 2027-01-01. Asked by the maintainer.
 - A folder is allowed: this is what a book in several files is. The page of an author, which is a folder too, has no button: it would erase all their books.
 - The button only shows when the server says `CanDelete` for this item and this account. It answers 401 to a refusal: this is not the end of the session.
 - Always confirmed, with what goes away. Not while the title is being played. What was downloaded on this Mac stays.
-- The title leaves every list at once (`deletedIds` for the pages already open), then everything is read again.
+- The title leaves every list at once (`onDeletion` for the pages already open), then everything is read again.
 
 ## Presenting a title that the library does not have
 
@@ -20,5 +20,5 @@ Date: 2027-01-01. Asked by the maintainer.
 ## Next episodes in "Continue watching"
 
 - One card for a series: its episode in progress, otherwise the next one. `/Shows/NextUp` also gives the episode in progress.
-- The server does not say when a series was last watched. The dates of the last 200 episodes played do: a next episode takes the place that its series has among the titles in progress.
+- The server does not say when a series was last watched. The dates of the last 100 episodes played do: a next episode takes the place that its series has among the titles in progress.
 - A series left for a year is no longer proposed, as on the pages of Jellyfin.

@@ -176,7 +176,7 @@ struct FolderDetailView: View {
         .task(id: folder.id) { if folder.isCollection { await model.loadListRights() } }
         // A film was added or removed, here or from another page.
         .task(id: model.listsRevision) { await refreshCollection() }
-        .onChange(of: model.deletedIds) { _, ids in
+        .onDeletion { ids in
             // Not for its own deletion: the page is closing.
             guard !ids.contains(folder.id), children.contains(where: { ids.contains($0.id) }) || audiobookShelf != nil else { return }
             Task { await reloadChildren() }

@@ -420,7 +420,7 @@ extension AppModel {
         isLoadingMoreLibraryItems = false
         resume = []
         nextUp = []
-        deletedIds = []
+        deletions = Deletions()
         latest = []
         favorites = []
         featured = []

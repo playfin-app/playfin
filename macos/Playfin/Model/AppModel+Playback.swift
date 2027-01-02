@@ -524,7 +524,9 @@ extension AppModel {
         guard kind == "stopped" else { return }
         let updated = atKnownPlace(self.movie(id: movie.id) ?? movie)
         replaceEverywhere(updated)
-        if updated.isWatched { resume.removeAll { $0.id == movie.id } }
+        guard updated.isWatched else { return }
+        resume.removeAll { $0.id == movie.id }
+        nextUp.removeAll { $0.id == movie.id }
     }
 
     /// Once the server answers again: sends the reports made offline, then shows the home that takes them into account.

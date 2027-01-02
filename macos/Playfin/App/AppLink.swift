@@ -66,9 +66,9 @@ extension AppModel {
         return false
     }
 
-    /// Last title started, otherwise the next episode to watch.
+    /// The first one of "Continue watching".
     private func resumeLast() {
-        if let item = resume.first ?? nextUp.first { play(item) } else { offlineAlertMessage = tr("Nothing to resume.") }
+        if let item = toContinue.first { play(item) } else { offlineAlertMessage = tr("Nothing to resume.") }
     }
 
     /// `request`: something else played meanwhile wins.

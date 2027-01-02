@@ -22,6 +22,7 @@ struct SpotlightTitle: Equatable, Sendable {
 /// Index of the Mac. Another one takes its place in the tests.
 protocol SearchIndex: Sendable {
     func add(_ titles: [SpotlightTitle], to profile: String) async throws
+    func remove(_ ids: Set<String>, from profile: String) async throws
     func remove(profile: String) async throws
     func removeAll() async throws
 }
@@ -40,6 +41,10 @@ struct SystemSearchIndex: SearchIndex {
             return item
         }
         try await CSSearchableIndex.default().indexSearchableItems(items)
+    }
+
+    func remove(_ ids: Set<String>, from profile: String) async throws {
+        try await CSSearchableIndex.default().deleteSearchableItems(withIdentifiers: ids.map { SpotlightItem(profile: profile, itemId: $0).identifier })
     }
 
     func remove(profile: String) async throws {
@@ -168,6 +173,12 @@ extension AppModel {
             model.spotlightDates[profile] = nil
             try? await model.searchIndex?.remove(profile: profile)
         }
+    }
+
+    /// Deleted from the server: without waiting for the next time the library is given.
+    func removeFromSpotlight(_ ids: Set<String>) {
+        guard let profile = activeProfileKey else { return }
+        inTurn { try? await $0.searchIndex?.remove(ids, from: profile) }
     }
 
     /// A title was chosen in Spotlight. Its page opens once the session of its profile is open.

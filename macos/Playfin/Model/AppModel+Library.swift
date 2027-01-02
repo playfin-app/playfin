@@ -377,10 +377,9 @@ extension AppModel {
     func setHome(_ home: Home) {
         // What was finished offline is no longer to be continued, even if the server does not know it yet.
         remember(home.resume + home.nextUp + home.latest)
-        resume = withBooksInProgress(
-            home.resume.map(atKnownPlace).filter { downloads.pendingPositions[$0.id] == nil || !$0.isWatched }
-        )
-        nextUp = home.nextUp.map(atKnownPlace)
+        let isLeft = { (item: Movie) in self.downloads.pendingPositions[item.id] == nil || !item.isWatched }
+        resume = withBooksInProgress(home.resume.map(atKnownPlace).filter(isLeft))
+        nextUp = home.nextUp.map(atKnownPlace).filter(isLeft)
         latest = home.latest
     }
 

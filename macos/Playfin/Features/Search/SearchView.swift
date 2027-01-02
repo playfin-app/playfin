@@ -71,7 +71,7 @@ struct SearchView: View {
         .background(Theme.Colors.background)
         .background(alignment: .top) { CinemaAmbientTopWash() }
         .task { await model.loadMoviesIfNeeded() }
-        .onChange(of: model.deletedIds) { _, ids in
+        .onDeletion { ids in
             sections = sections.map { section in SearchSection(title: section.title, items: section.items.filter { !ids.contains($0.id) }) }
                 .filter { !$0.items.isEmpty }
         }

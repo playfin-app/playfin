@@ -83,6 +83,7 @@ private struct MissingTitleRow: View {
                     RequestStatusPill(status: title.status)
                     if RequestText.canRequest(title) {
                         Button(RequestText.ask(for: title.kind), action: request)
+                            .buttonStyle(.bordered) // not that of the card around it
                             .controlSize(.small)
                             .disabled(isAsking)
                         if isAsking { ProgressView().controlSize(.small) }

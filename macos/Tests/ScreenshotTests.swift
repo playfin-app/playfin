@@ -569,6 +569,9 @@ final class ScreenshotTests: XCTestCase {
                     + #""overview":"A keeper alone in a lighthouse hears a voice on the radio that answers before he speaks. Winter comes, and the boat does not.","#
                     + #""genres":[{"name":"Drama"},{"name":"Mystery"}],"relatedVideos":[{"site":"YouTube","key":"abc","type":"Trailer"}],"#
                     + #""credits":{"cast":[\#(cast)],"crew":[{"id":9,"name":"Iris Vale","job":"Director"}]}}"#)
+            case "/search":
+                return (200, #"{"results":[{"id":2,"mediaType":"movie","title":"The Long Night","releaseDate":"1984-12-14","overview":"A keeper alone."},"#
+                    + #"{"id":5,"mediaType":"tv","name":"Night Shift","firstAirDate":"2020-01-01","overview":"A ward, at night.","mediaInfo":{"status":2}}]}"#)
             case "/movie/2/recommendations":
                 let others = (3...9).map { #"{"id":\#($0),"title":"Another film \#($0)","mediaInfo":{"status":\#($0 == 4 ? 5 : 1),"jellyfinMediaId":"x\#($0)"}}"# }
                 return (200, #"{"results":[\#(others.joined(separator: ","))]}"#)
@@ -583,6 +586,12 @@ final class ScreenshotTests: XCTestCase {
         try await renderOnceLoaded(
             RequestableTitleView(id: 2, kind: .movie, name: "The Long Night").environment(model),
             size: CGSize(width: 1280, height: 1150), name: "check-requestable", to: dir
+        )
+
+        try await renderOnceLoaded(
+            MissingTitles(query: "night", isAlone: true).padding(24).frame(maxHeight: .infinity, alignment: .top)
+                .background(Theme.Colors.background).environment(model),
+            size: CGSize(width: 900, height: 300), name: "check-missing-titles", to: dir
         )
 
         // The smallest window, with every button: the last one deletes.

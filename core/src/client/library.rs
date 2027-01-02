@@ -656,7 +656,7 @@ impl JellyfinClient {
             ("filters", "IsPlayed"),
             ("sortBy", "DatePlayed"),
             ("sortOrder", "Descending"),
-            ("limit", "200"),
+            ("limit", "100"),
             ("enableImages", "false"),
             ("enableTotalRecordCount", "false"),
         ];

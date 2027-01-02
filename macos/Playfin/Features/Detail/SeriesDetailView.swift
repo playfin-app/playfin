@@ -110,7 +110,7 @@ struct SeriesDetailView: View {
             DetailBackdrop(item: currentSeries)
         }
         .deletionRight(of: series.id, $canDelete)
-        .onChange(of: model.deletedIds) { _, ids in
+        .onDeletion { ids in
             related.similar.removeAll { ids.contains($0.id) }
             guard episodesList.contains(where: { ids.contains($0.id) }) else { return }
             episodesList.removeAll { ids.contains($0.id) }

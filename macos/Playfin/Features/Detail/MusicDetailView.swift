@@ -58,7 +58,12 @@ struct MusicArtistDetailView: View {
             .padding(.bottom, 64)
             .musicMiniBarBottomClearance()
         }
-        .onChange(of: model.deletedIds) { _, ids in albums.removeAll { ids.contains($0.id) } }
+        .onDeletion { ids in
+            looseTracks.removeAll { ids.contains($0.id) }
+            // An album goes away with its last song.
+            albums = albums.filter { !ids.contains($0.id) }.map { AlbumEntry(album: $0.album, tracks: $0.tracks.filter { !ids.contains($0.id) }) }
+                .filter { !$0.tracks.isEmpty }
+        }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.Colors.background.ignoresSafeArea())
         .background(alignment: .top) { CinemaAmbientTopWash() }
@@ -320,6 +325,7 @@ struct MusicAlbumDetailView: View {
         .background(alignment: .top) { CinemaAmbientTopWash() }
         .task(id: album.id) { await loadTracks() }
         .deletionRight(of: album.id, $canDelete)
+        .onDeletion { ids in tracks.removeAll { ids.contains($0.id) } }
     }
 
     private var coverColumn: some View {
@@ -365,16 +371,18 @@ struct MusicAlbumDetailView: View {
                 }
             }
 
-            if !tracks.isEmpty {
+            if !tracks.isEmpty || canDelete {
                 HStack(spacing: 12) {
-                    PlayButton(title: tr("Play")) {
-                        model.playAudioQueue(tracks, startingAt: 0)
-                    }
-                    DetailCircleButton(
-                        systemName: "shuffle",
-                        help: tr("Shuffle album")
-                    ) {
-                        model.playAudioQueue(tracks, startingAt: 0, shuffle: true)
+                    if !tracks.isEmpty {
+                        PlayButton(title: tr("Play")) {
+                            model.playAudioQueue(tracks, startingAt: 0)
+                        }
+                        DetailCircleButton(
+                            systemName: "shuffle",
+                            help: tr("Shuffle album")
+                        ) {
+                            model.playAudioQueue(tracks, startingAt: 0, shuffle: true)
+                        }
                     }
                     if canDelete { DeleteFromServerButton(item: current) }
                 }

@@ -123,7 +123,7 @@ struct LibraryView: View {
         .onChange(of: model.closeRequests) { _, _ in
             if let route = model.routeToClose { close(route) }
         }
-        .onChange(of: model.deletedIds) { _, ids in closePages { $0.isOf(anyOf: ids) } }
+        .onDeletion { ids in closePages { $0.isOf(anyOf: ids) } }
         .onAppear { model.openPendingItem() }
         .onChange(of: model.openRequests) { _, _ in
             if let route = model.requestedRoute { open(route, isSuggestion: model.isRequestedFromSuggestion) }
@@ -516,6 +516,8 @@ struct ArtistPageLoaderView: View {
         .task {
             pageId = await model.artistPageId(ofItem: itemId) ?? itemId
         }
+        // The artist stays when the song or the album that led here goes away. Without an artist, this is the page of that item.
+        .onDeletion { ids in if let pageId, ids.contains(pageId) { model.closePage(.artist(ofItem: itemId)) } }
     }
 }
 

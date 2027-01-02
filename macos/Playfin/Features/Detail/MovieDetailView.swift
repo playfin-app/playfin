@@ -76,7 +76,7 @@ struct MovieDetailView: View {
             await model.loadSeason(of: currentMovie) { episodes in withAnimation(Theme.Motion.fade) { season = episodes } }
         }
         .deletionRight(of: movie.id, $canDelete)
-        .onChange(of: model.deletedIds) { _, ids in
+        .onDeletion { ids in
             season.removeAll { ids.contains($0.id) }
             related.similar.removeAll { ids.contains($0.id) }
         }

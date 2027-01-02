@@ -19,12 +19,9 @@ struct OpenedPage: Identifiable, Equatable {
         return current.id
     }
 
-    /// Page of something that no longer exists.
+    /// Page of something that no longer exists. The page of an artist sees to itself (`ArtistPageLoaderView`).
     func isOf(anyOf ids: Set<String>) -> Bool {
-        switch route {
-        case .movie(let id), .artist(let id): ids.contains(id)
-        case .person, .downloadedSeries, .requestable: false
-        }
+        if case .movie(let id) = route { ids.contains(id) } else { false }
     }
 
     /// The pages once the replaced ones are closed. The one on top stays: the user went back to it before it was closed.

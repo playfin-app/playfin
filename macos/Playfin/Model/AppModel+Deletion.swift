@@ -1,4 +1,30 @@
-import Foundation
+import SwiftUI
+
+/// Titles deleted, and how many times: put back in the same place, a title keeps its identifier and can be deleted again.
+struct Deletions: Equatable {
+    private var times: [String: Int] = [:]
+
+    mutating func add(_ ids: Set<String>) { for id in ids { times[id, default: 0] += 1 } }
+
+    func ids(since former: Deletions) -> Set<String> { Set(times.filter { $0.value != former.times[$0.key] }.keys) }
+}
+
+private struct DeletionObserver: ViewModifier {
+    @Environment(AppModel.self) private var model
+    let forget: (Set<String>) -> Void
+
+    func body(content: Content) -> some View {
+        content.onChange(of: model.deletions) { former, all in
+            let ids = all.ids(since: former)
+            if !ids.isEmpty { forget(ids) }
+        }
+    }
+}
+
+extension View {
+    /// Titles have just been deleted from the server: a page that is open still holds them in its own lists.
+    func onDeletion(_ forget: @escaping (Set<String>) -> Void) -> some View { modifier(DeletionObserver(forget: forget)) }
+}
 
 extension AppModel {
     /// May this account delete this title from the server? No, when it cannot be asked.
@@ -10,7 +36,8 @@ extension AppModel {
     /// Deletes a title from the server, with its files. Returns the message to show if it was not done.
     func deleteFromServer(_ item: Movie) async -> String? {
         guard let client, !isServerUnreachable else { return tr("The server could not be reached.") }
-        guard ![playback?.movie, musicPlayback?.movie].contains(where: { $0?.isPart(of: item.id) ?? false }) else {
+        let ids = titles(in: item.id)
+        guard ![playback?.movie, musicPlayback?.movie].contains(where: { $0?.isPart(ofAny: ids) ?? false }) else {
             return tr("“\(item.name)” is being played. Stop it first.")
         }
         do {
@@ -26,7 +53,7 @@ extension AppModel {
             return Self.deletionMessage(for: error)
         }
         guard self.client === client else { return nil }
-        forgetDeleted(item.id)
+        forgetDeleted(titles(in: item.id))
         Task { await refresh() }
         return nil
     }
@@ -39,12 +66,22 @@ extension AppModel {
         }
     }
 
+    /// A title and all that is known in it: seasons, episodes, the files of a book, even in folders of their own.
+    private func titles(in id: String) -> Set<String> {
+        var ids: Set<String> = [id]
+        while true {
+            let more = known.values.filter { !ids.contains($0.id) && $0.isPart(ofAny: ids) }.map(\.id)
+            guard !more.isEmpty else { return ids }
+            ids.formUnion(more)
+        }
+    }
+
     /// Out of everything on screen, without waiting for the server. What was downloaded on this Mac stays.
-    private func forgetDeleted(_ id: String) {
-        let isGone = { (movie: Movie) in movie.isPart(of: id) }
-        let ids = Set(known.values.filter(isGone).map(\.id) + [id])
+    private func forgetDeleted(_ ids: Set<String>) {
+        let isGone = { (movie: Movie) in movie.isPart(ofAny: ids) }
         // Closes their pages too, wherever they are (see `LibraryView`).
-        deletedIds.formUnion(ids)
+        deletions.add(ids)
+        removeFromSpotlight(ids)
         // The place in a book would bring it back among those in progress, and the choice of the banner its title.
         for id in ids where !downloads.downloadedIds.contains(id) { bookPlaces.forget(id) }
         if let choice = savedFeaturedChoice, !ids.isDisjoint(with: choice.ids) {
@@ -64,10 +101,18 @@ extension AppModel {
             .filter { !$0.items.isEmpty }
         gridCache = [:]
         for key in Array(relatedCache.keys) { relatedCache[key]?.similar.removeAll(where: isGone) }
+        // What comes after the title being played.
+        videoQueue.removeAll(where: isGone)
+        if upNext.map(isGone) == true { upNext = nil }
+        if previousEpisode.map(isGone) == true { previousEpisode = nil }
+        if musicQueue.contains(where: isGone) {
+            musicQueue.removeAll(where: isGone)
+            if let song = musicPlayback?.movie { findNeighbours(of: song) }
+        }
     }
 }
 
 private extension Movie {
-    /// This title, or an episode, a season or a file of it.
-    func isPart(of id: String) -> Bool { [self.id, seriesId, seasonId, parentId].contains(id) }
+    /// One of these titles, or an episode, a season or a file of one.
+    func isPart(ofAny ids: Set<String>) -> Bool { [id, seriesId, seasonId, parentId].contains { $0.map(ids.contains) ?? false } }
 }

@@ -43,7 +43,7 @@ final class DeletionTests: AppTestCase {
         XCTAssertEqual(model.libraryItems.map(\.id), ["film"])
         XCTAssertTrue(model.nextUp.isEmpty && model.favorites.isEmpty && model.latestByLibrary.isEmpty)
         XCTAssertEqual(model.movies.map(\.id), ["film"])
-        XCTAssertEqual(model.deletedIds, ["show", "e1", "e2"], "the pages that are open forget the episodes too")
+        XCTAssertEqual(model.deletions.ids(since: Deletions()), ["show", "e1", "e2"], "the pages that are open forget the episodes too")
         XCTAssertEqual(model.savedFeaturedChoice?.ids, ["film"], "the banner would show it again")
         XCTAssertGreaterThan(model.listsRevision, lists, "the playlists that held it are read again")
     }
@@ -66,10 +66,10 @@ final class DeletionTests: AppTestCase {
         XCTAssertTrue(model.resume.isEmpty)
     }
 
-    /// Also the page of an episode under that of its series, and that of an album opened as "the artist of".
+    /// Also the page of an episode under that of its series. An artist stays when the song that led to them goes away.
     func testThePagesOfWhatIsDeleted() {
-        let routes: [Route] = [.movie("e1"), .artist(ofItem: "e1"), .movie("film"), .person(id: "e1", name: ""), .requestable(id: 1, kind: .movie, name: "e1")]
-        XCTAssertEqual(routes.map { OpenedPage(route: $0).isOf(anyOf: ["show", "e1"]) }, [true, true, false, false, false])
+        let routes: [Route] = [.movie("e1"), .movie("film"), .artist(ofItem: "e1"), .person(id: "e1", name: ""), .requestable(id: 1, kind: .movie, name: "e1")]
+        XCTAssertEqual(routes.map { OpenedPage(route: $0).isOf(anyOf: ["show", "e1"]) }, [true, false, false, false, false])
     }
 
     /// A page opened without the server gets its button once it is back.
@@ -100,21 +100,53 @@ final class DeletionTests: AppTestCase {
         let refusal = await model.deleteFromServer(kept)
         XCTAssertEqual(refusal, tr("You are not allowed to delete this title from the server."))
         XCTAssertEqual(model.resume.count, 2)
-        XCTAssertTrue(model.deletedIds.isEmpty, "its page stays")
+        XCTAssertEqual(model.deletions, Deletions(), "its page stays")
         XCTAssertTrue(model.isSessionReady, "a refusal is not the end of the session")
 
         // Being played: its file must not go away under the player.
         model.playback = Playback(movie: episode("e1", of: "show"), url: "", httpHeader: "", startSeconds: 0, subtitles: [])
         let playing = await model.deleteFromServer(makeItem(id: "show", type: "Series"))
         XCTAssertNotNil(playing)
-        XCTAssertTrue(model.deletedIds.isEmpty)
+        XCTAssertEqual(model.deletions, Deletions())
         model.playback = nil
 
         // Deleted from somewhere else meanwhile: this is what was wanted.
         let already = await model.deleteFromServer(gone)
         XCTAssertNil(already)
         XCTAssertEqual(model.resume.map(\.id), ["kept"])
-        XCTAssertEqual(model.deletedIds, ["gone"])
+        XCTAssertEqual(model.deletions.ids(since: Deletions()), ["gone"])
+    }
+
+    /// Put back in the same place, a title keeps its identifier: its page must close once more, and that of the others stay.
+    func testATitleDeletedTwice() {
+        var deletions = Deletions()
+        deletions.add(["a"])
+        let first = deletions
+        deletions.add(["b"])
+        XCTAssertEqual(deletions.ids(since: first), ["b"], "not those deleted before")
+        let second = deletions
+        deletions.add(["a"])
+        XCTAssertEqual(deletions.ids(since: second), ["a"])
+    }
+
+    /// The discs of a book are folders of their own. The song being played goes on, without the deleted one after it.
+    func testTheFilesInTheFoldersOfABook() async throws {
+        let model = try await start()
+        var (disc, file, song, other) = (makeItem(id: "cd1", type: "Folder"), makeItem(id: "f1", type: "AudioBook"),
+                                         makeItem(id: "song", type: "Audio"), makeItem(id: "other", type: "Audio"))
+        (disc.parentId, file.parentId, song.parentId, other.parentId) = ("film", "cd1", "album", "album")
+        model.remember([disc, file, song, other])
+        model.resume = [file]
+        model.musicQueue = [song, file, other]
+        model.musicPlayback = Playback(movie: song, url: "", httpHeader: "", startSeconds: 0, subtitles: [])
+        model.nextMusicTrack = file
+        let failure = await model.deleteFromServer(makeItem(id: "film", type: "Folder"))
+        XCTAssertNil(failure)
+        XCTAssertTrue(model.resume.isEmpty)
+        XCTAssertEqual(model.musicQueue.map(\.id), ["song", "other"])
+        XCTAssertEqual(model.nextMusicTrack?.id, "other")
+        XCTAssertEqual(model.musicPlayback?.movie.id, "song")
+        model.musicPlayback = nil
     }
 
     func testTheWarning() {

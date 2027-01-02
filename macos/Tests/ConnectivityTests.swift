@@ -1024,7 +1024,21 @@ final class SessionContinuityTests: AppTestCase {
         relaunched.reportStopped(old, seconds: 119 * 60)
         XCTAssertTrue(relaunched.resume.isEmpty)
         XCTAssertEqual(relaunched.movie(id: "m")?.isWatched, true)
+        // Nor proposed as the next episode, now and at the next launch.
+        relaunched.setHome(Home(resume: [], nextUp: [old], latest: []))
+        XCTAssertTrue(relaunched.toContinue.isEmpty)
         relaunched.reset()
+    }
+
+    func testANextEpisodeFinishedOfflineIsNoLongerProposed() {
+        let model = openModel(session(deadURL, user: UUID().uuidString))
+        let next = movie()
+        model.setHome(Home(resume: [], nextUp: [next], latest: []))
+        XCTAssertEqual(model.toContinue.map(\.id), ["m"])
+        model.isServerUnreachable = true
+        model.reportStopped(next, seconds: 119 * 60)
+        XCTAssertTrue(model.toContinue.isEmpty)
+        model.reset()
     }
 
     func testRefreshSendsTheReportsMadeOffline() async throws {

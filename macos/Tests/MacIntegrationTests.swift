@@ -16,6 +16,9 @@ final class MacIntegrationTests: AppTestCase {
             if fails.withLock({ $0 }) { throw Refused() }
             titles.withLock { $0[profile, default: []] += new }
         }
+        func remove(_ ids: Set<String>, from profile: String) async throws {
+            titles.withLock { $0[profile]?.removeAll { ids.contains($0.id) } }
+        }
         func remove(profile: String) async throws { titles.withLock { $0[profile] = nil } }
         func removeAll() async throws { titles.withLock { $0 = [:] } }
         func names(_ profile: String) -> [String] { titles.withLock { $0[profile]?.map(\.name) ?? [] } }
@@ -178,6 +181,20 @@ final class MacIntegrationTests: AppTestCase {
         let types = try XCTUnwrap(Bundle.main.infoDictionary?["CFBundleURLTypes"] as? [[String: Any]])
         XCTAssertEqual(types.first?["CFBundleURLSchemes"] as? [String], [AppLink.scheme])
         XCTAssertNotNil(Bundle.main.infoDictionary?["NSLocalNetworkUsageDescription"], "the generated part is still there")
+    }
+
+    /// A title deleted from the server does not stay in Spotlight until the next day.
+    func testADeletedTitleLeavesSpotlight() async throws {
+        let (model, index, profile, _) = try await signedIn { line in
+            if line.hasPrefix("DELETE") { return (204, "") }
+            return line.contains("ids=m1") ? (200, #"{"Items":[{"Id":"m1","Name":"Alien","Type":"Movie"}]}"#) : Self.answer(line)
+        }
+        await model.updateSpotlight(force: true)
+        XCTAssertEqual(index.names(profile), ["Alien", "Dark"])
+        let failure = await model.deleteFromServer(makeItem(id: "m1", type: "Movie"))
+        XCTAssertNil(failure)
+        await waitUntil { index.names(profile) == ["Dark"] }
+        XCTAssertEqual(index.names(profile), ["Dark"])
     }
 
     func testALinkWaitsForTheSession() async throws {

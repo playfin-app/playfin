@@ -41,6 +41,38 @@ pub struct RequestableTitle {
     pub overview: String,
     pub poster_url: Option<String>,
     pub status: RequestStatus,
+    /// Its identifier on the Jellyfin server, once it is there.
+    #[uniffi(default = None)]
+    pub library_id: Option<String>,
+}
+
+/// Someone who plays in a film or a series, or made it.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct RequestablePerson {
+    pub id: i64,
+    pub name: String,
+    pub role: String,
+    pub picture_url: Option<String>,
+}
+
+/// What it takes to recognise a title before asking for it.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct RequestableDetails {
+    pub title: RequestableTitle,
+    pub tagline: String,
+    pub backdrop_url: Option<String>,
+    /// Of the film, or of an episode.
+    pub minutes: Option<i32>,
+    /// Out of ten.
+    pub rating: Option<f64>,
+    pub genres: Vec<String>,
+    pub seasons: Option<i32>,
+    /// On YouTube.
+    pub trailer_url: Option<String>,
+    pub cast: Vec<RequestablePerson>,
+    /// Who directed the film, or created the series.
+    pub made_by: Vec<String>,
+    pub similar: Vec<RequestableTitle>,
 }
 
 /// Code to approve with the Jellyfin account, and the secret to finish the sign-in with.
@@ -67,9 +99,70 @@ struct SearchResult {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct MediaInfo {
     status: Option<i32>,
+    jellyfin_media_id: Option<String>,
 }
+
+#[derive(Deserialize, Default)]
+struct Page {
+    #[serde(default)]
+    results: Vec<SearchResult>,
+}
+
+#[derive(Deserialize)]
+struct Named {
+    name: Option<String>,
+}
+
+/// An actor, or someone of the crew.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Credit {
+    id: i64,
+    name: Option<String>,
+    character: Option<String>,
+    job: Option<String>,
+    profile_path: Option<String>,
+}
+
+#[derive(Deserialize, Default)]
+struct Credits {
+    #[serde(default)]
+    cast: Vec<Credit>,
+    #[serde(default)]
+    crew: Vec<Credit>,
+}
+
+#[derive(Deserialize)]
+struct Video {
+    site: Option<String>,
+    key: Option<String>,
+    #[serde(rename = "type")]
+    kind: Option<String>,
+}
+
+/// `/movie/x` or `/tv/x`: most fields are missing for a title that nobody has described.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Details {
+    #[serde(flatten)]
+    title: SearchResult,
+    tagline: Option<String>,
+    backdrop_path: Option<String>,
+    runtime: Option<i32>,
+    episode_run_time: Option<Vec<i32>>,
+    vote_average: Option<f64>,
+    genres: Option<Vec<Named>>,
+    number_of_seasons: Option<i32>,
+    related_videos: Option<Vec<Video>>,
+    credits: Option<Credits>,
+    created_by: Option<Vec<Named>>,
+}
+
+/// Enough for a row of faces.
+const CAST_SHOWN: usize = 20;
 
 fn status_of(info: Option<&MediaInfo>) -> RequestStatus {
     match info.and_then(|i| i.status) {
@@ -159,6 +252,32 @@ fn clean_address(address: &str) -> Result<String, JellyfinError> {
 
 fn api(base: &str, path: &str) -> String {
     format!("{base}/api/v1{path}")
+}
+
+/// `pictures`: where they are ("https://image.tmdb.org").
+fn picture(path: Option<String>, size: &str, pictures: &str) -> Option<String> {
+    path.filter(|p| p.starts_with('/') && !p.contains(".."))
+        .map(|p| format!("{pictures}/t/p/{size}{p}"))
+}
+
+/// The first trailer, otherwise a teaser. Its address is made here: the one of the answer could lead anywhere.
+fn trailer(videos: &[Video]) -> Option<String> {
+    let key = |kind: &str| {
+        videos.iter().find_map(|video| {
+            let key = video.key.as_deref()?;
+            let is_safe = !key.is_empty()
+                && key
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+            (video.site.as_deref() == Some("YouTube")
+                && video.kind.as_deref() == Some(kind)
+                && is_safe)
+                .then_some(key)
+        })
+    };
+    key("Trailer")
+        .or_else(|| key("Teaser"))
+        .map(|key| format!("https://www.youtube.com/watch?v={key}"))
 }
 
 fn locked<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -350,11 +469,6 @@ impl RequestClient {
         text: String,
         language: String,
     ) -> Result<Vec<RequestableTitle>, JellyfinError> {
-        #[derive(Deserialize)]
-        struct Page {
-            #[serde(default)]
-            results: Vec<SearchResult>,
-        }
         let text = text.trim();
         if text.is_empty() {
             return Ok(Vec::new());
@@ -382,17 +496,48 @@ impl RequestClient {
         let (answer, gives_posters) =
             tokio::join!(self.send(self.http()?.get(url)), self.gives_posters(&base));
         let page: Page = answer?.json().await?;
-        // Without the session nor anything else about the account: only the name of a picture.
-        let pictures = if gives_posters {
-            format!("{base}/imageproxy/tmdb")
-        } else {
-            "https://image.tmdb.org".into()
-        };
+        let pictures = Self::pictures(&base, gives_posters);
         Ok(page
             .results
             .into_iter()
             .filter_map(|r| Self::title(r, &pictures))
             .collect())
+    }
+
+    /// The presentation of a title, with others like it. `language`: of its texts ("fr").
+    pub async fn details(
+        &self,
+        id: i64,
+        kind: RequestKind,
+        language: String,
+    ) -> Result<RequestableDetails, JellyfinError> {
+        let base = self.base().await?;
+        let name = match kind {
+            RequestKind::Movie => "movie",
+            RequestKind::Tv => "tv",
+        };
+        let address = api(&base, &format!("/{name}/{id}"));
+        let language = [("language", language.as_str())];
+        let http = self.http()?;
+        let (answer, liked, gives_posters) = tokio::join!(
+            self.send(http.get(&address).query(&language)),
+            self.titles(
+                http.get(format!("{address}/recommendations"))
+                    .query(&language)
+            ),
+            self.gives_posters(&base)
+        );
+        let found: Details = answer?.json().await?;
+        // What people who liked it also liked; for a title little known, what looks like it. The page does without.
+        let similar = match liked {
+            Ok(titles) if !titles.is_empty() => titles,
+            _ => self
+                .titles(http.get(format!("{address}/similar")).query(&language))
+                .await
+                .unwrap_or_default(),
+        };
+        Self::presentation(found, similar, kind, &Self::pictures(&base, gives_posters))
+            .ok_or_else(|| JellyfinError::Decode("a title without a name".into()))
     }
 
     /// Asks for a film, or for every season of a series. Returns where it stands now.
@@ -420,6 +565,87 @@ impl RequestClient {
 }
 
 impl RequestClient {
+    /// Where the pictures are. They are asked for without the session nor anything else about the account.
+    fn pictures(base: &str, gives_posters: bool) -> String {
+        if gives_posters {
+            format!("{base}/imageproxy/tmdb")
+        } else {
+            "https://image.tmdb.org".into()
+        }
+    }
+
+    async fn titles(
+        &self,
+        request: reqwest::RequestBuilder,
+    ) -> Result<Vec<SearchResult>, JellyfinError> {
+        Ok(self.send(request).await?.json::<Page>().await?.results)
+    }
+
+    fn presentation(
+        found: Details,
+        similar: Vec<SearchResult>,
+        kind: RequestKind,
+        pictures: &str,
+    ) -> Option<RequestableDetails> {
+        let media_type = match kind {
+            RequestKind::Movie => "movie",
+            RequestKind::Tv => "tv",
+        };
+        let titled = |mut result: SearchResult| {
+            // Only said where films and series are mixed.
+            result.media_type = media_type.into();
+            Self::title(result, pictures)
+        };
+        let id = found.title.id;
+        let picture = |path: Option<String>, size: &str| picture(path, size, pictures);
+        let names = |list: Option<Vec<Named>>| -> Vec<String> {
+            list.unwrap_or_default()
+                .into_iter()
+                .filter_map(|n| n.name.filter(|n| !n.is_empty()))
+                .collect()
+        };
+        let credits = found.credits.unwrap_or_default();
+        let directors = credits.crew.into_iter().filter_map(|person| {
+            (person.job.as_deref() == Some("Director")).then_some(person.name)?
+        });
+        let made_by = match kind {
+            RequestKind::Movie => directors.collect(),
+            RequestKind::Tv => names(found.created_by),
+        };
+        Some(RequestableDetails {
+            title: titled(found.title)?,
+            tagline: found.tagline.unwrap_or_default(),
+            backdrop_url: picture(found.backdrop_path, "w1920_and_h1080_multi_faces"),
+            minutes: found
+                .runtime
+                .or_else(|| found.episode_run_time?.first().copied())
+                .filter(|minutes| *minutes > 0),
+            rating: found.vote_average.filter(|rating| *rating > 0.0),
+            genres: names(found.genres),
+            seasons: found.number_of_seasons.filter(|count| *count > 0),
+            trailer_url: trailer(&found.related_videos.unwrap_or_default()),
+            cast: credits
+                .cast
+                .into_iter()
+                .filter_map(|person| {
+                    Some(RequestablePerson {
+                        id: person.id,
+                        name: person.name.filter(|n| !n.is_empty())?,
+                        role: person.character.unwrap_or_default(),
+                        picture_url: picture(person.profile_path, "w300_and_h450_face"),
+                    })
+                })
+                .take(CAST_SHOWN)
+                .collect(),
+            made_by,
+            similar: similar
+                .into_iter()
+                .filter(|other| other.id != id)
+                .filter_map(titled)
+                .collect(),
+        })
+    }
+
     /// Where to ask: the best address that answers on this network, once it has shown to be this server. The session goes
     /// nowhere else.
     async fn base(&self) -> Result<String, JellyfinError> {
@@ -513,11 +739,12 @@ impl RequestClient {
             title: result.title.or(result.name).filter(|t| !t.is_empty())?,
             year: date.and_then(|d| d.get(..4)?.parse().ok()),
             overview: result.overview.unwrap_or_default(),
-            poster_url: result
-                .poster_path
-                .filter(|p| p.starts_with('/') && !p.contains(".."))
-                .map(|p| format!("{pictures}/t/p/w300_and_h450_face{p}")),
+            poster_url: picture(result.poster_path, "w300_and_h450_face", pictures),
             status: status_of(result.media_info.as_ref()),
+            library_id: result
+                .media_info
+                .and_then(|info| info.jellyfin_media_id)
+                .filter(|id| !id.is_empty()),
         })
     }
 
@@ -712,6 +939,100 @@ mod tests {
                 assert!(poster.ends_with("/t/p/w300_and_h450_face/a.jpg"));
             }
         }
+    }
+
+    #[tokio::test]
+    async fn the_presentation_of_a_title() {
+        let server = MockServer::start().await;
+        let answers = [
+            (
+                "/api/v1/movie/1",
+                r#"{"id":1,"title":"Alien","releaseDate":"1979-05-25","overview":"In space.","tagline":"Nobody hears you.",
+                "posterPath":"/p.jpg","backdropPath":"/b.jpg","runtime":117,"voteAverage":8.2,"genres":[{"id":1,"name":"Horror"}],
+                "relatedVideos":[
+                    {"site":"YouTube","key":"first","type":"Teaser","url":"https://elsewhere.example.com"},
+                    {"site":"Vimeo","key":"no","type":"Trailer"},
+                    {"site":"YouTube","key":"a&b=c","type":"Trailer"},
+                    {"site":"YouTube","key":"jQ5lPt9edzQ","type":"Trailer"}],
+                "credits":{"cast":[
+                    {"id":10,"name":"Sigourney Weaver","character":"Ripley","profilePath":"/w.jpg"},
+                    {"id":11,"name":"","character":"Nobody"},
+                    {"id":12,"name":"John Hurt"}],
+                  "crew":[{"id":13,"name":"Ridley Scott","job":"Director"},{"id":14,"name":"Someone","job":"Editor"}]},
+                "mediaInfo":{"status":5,"jellyfinMediaId":"abc"}}"#,
+            ),
+            (
+                "/api/v1/movie/1/recommendations",
+                r#"{"results":[{"id":1,"title":"Alien"},{"id":2,"title":"Aliens","mediaInfo":{"status":1}}]}"#,
+            ),
+            // Little known: nothing but a name, and no recommendation.
+            (
+                "/api/v1/tv/7",
+                r#"{"id":7,"name":"Small","runtime":null,"episodeRunTime":[],"voteAverage":0,"createdBy":[{"id":1,"name":"Her"}],
+                "numberOfSeasons":2,"posterPath":null,"mediaInfo":null}"#,
+            ),
+            ("/api/v1/tv/7/recommendations", r#"{"results":[]}"#),
+            (
+                "/api/v1/tv/7/similar",
+                r#"{"results":[{"id":8,"name":"Other"}]}"#,
+            ),
+        ];
+        for (address, body) in answers {
+            Mock::given(method("GET"))
+                .and(path(address))
+                .and(wiremock::matchers::query_param("language", "fr"))
+                .and(header("cookie", "connect.sid=a"))
+                .respond_with(ResponseTemplate::new(200).set_body_string(body))
+                .mount(&server)
+                .await;
+        }
+        let client =
+            RequestClient::new(vec![server.uri()], Some("connect.sid=a".into()), None).unwrap();
+        let alien = client
+            .details(1, RequestKind::Movie, "fr".into())
+            .await
+            .unwrap();
+        assert_eq!(alien.title.title, "Alien");
+        assert_eq!(alien.title.kind, RequestKind::Movie);
+        assert_eq!(alien.title.library_id.as_deref(), Some("abc"));
+        assert_eq!((alien.minutes, alien.rating), (Some(117), Some(8.2)));
+        assert_eq!(alien.genres, ["Horror"]);
+        assert_eq!(
+            alien.trailer_url.as_deref(),
+            Some("https://www.youtube.com/watch?v=jQ5lPt9edzQ"),
+            "a real trailer first, and never an address given by the answer"
+        );
+        let cast: Vec<_> = alien
+            .cast
+            .iter()
+            .map(|p| (p.name.as_str(), p.role.as_str()))
+            .collect();
+        assert_eq!(cast, [("Sigourney Weaver", "Ripley"), ("John Hurt", "")]);
+        assert_eq!(alien.made_by, ["Ridley Scott"]);
+        assert!(alien.backdrop_url.unwrap().ends_with("/b.jpg"));
+        let similar: Vec<_> = alien.similar.iter().map(|t| (t.id, t.kind)).collect();
+        assert_eq!(similar, [(2, RequestKind::Movie)], "not itself");
+
+        let small = client
+            .details(7, RequestKind::Tv, "fr".into())
+            .await
+            .unwrap();
+        assert_eq!(
+            (small.minutes, small.rating, small.seasons),
+            (None, None, Some(2))
+        );
+        assert_eq!(small.made_by, ["Her"]);
+        assert_eq!((small.trailer_url, small.backdrop_url), (None, None));
+        assert_eq!(small.title.status, RequestStatus::None);
+        assert_eq!(small.similar[0].title, "Other");
+
+        assert!(
+            matches!(
+                client.details(99, RequestKind::Movie, "fr".into()).await,
+                Err(JellyfinError::NotFound(_))
+            ),
+            "the page says so"
+        );
     }
 
     #[tokio::test]

@@ -1509,6 +1509,135 @@ async fn only_a_playlist_can_be_deleted() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// Never a library, nor all that a person or a genre groups: the server would take their files as well.
+#[tokio::test]
+async fn only_a_title_can_be_deleted_from_the_server() {
+    let server = wiremock::MockServer::start().await;
+    for (id, kind, can_delete) in [
+        ("film", "Movie", true),
+        ("kept", "Movie", false),
+        ("library", "CollectionFolder", true),
+        ("artist", "MusicArtist", true),
+        ("gone", "", false),
+    ] {
+        let body = if kind.is_empty() {
+            r#"{"Items":[]}"#.to_string()
+        } else {
+            format!(
+                r#"{{"Items":[{{"Id":"{id}","Name":"x","Type":"{kind}","CanDelete":{can_delete}}}]}}"#
+            )
+        };
+        // Once for the right, and once more before the deletion.
+        let right = [("ids", id), ("fields", "CanDelete")];
+        expect_request(&server, "GET", "/Items", &right, 200, &body).await;
+        expect_request(&server, "GET", "/Items", &[("ids", id)], 200, &body).await;
+    }
+    expect_request(&server, "DELETE", "/Items/film", &[], 204, "").await;
+    expect_request(
+        &server,
+        "DELETE",
+        "/Items/kept",
+        &[],
+        401,
+        "Unauthorized access",
+    )
+    .await;
+    let (client, dir) = client_of(&server);
+    for (id, expected) in [
+        ("film", true),
+        ("kept", false),
+        ("library", false),
+        ("artist", false),
+        ("gone", false),
+    ] {
+        assert_eq!(
+            client.can_delete(id.into()).await.unwrap(),
+            expected,
+            "{id}"
+        );
+    }
+    client.delete_item("film".into()).await.unwrap();
+    assert!(
+        matches!(
+            client.delete_item("kept".into()).await,
+            Err(JellyfinError::Forbidden(_))
+        ),
+        "never taken for an expired session"
+    );
+    for id in ["library", "artist", "gone"] {
+        assert!(client.delete_item(id.into()).await.is_err(), "{id}");
+    }
+    let asked = server.received_requests().await.unwrap();
+    let deleted: Vec<_> = asked
+        .iter()
+        .filter(|r| r.method.as_str() == "DELETE")
+        .map(|r| r.url.path())
+        .collect();
+    assert_eq!(deleted, ["/Items/film", "/Items/kept"]);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The server does not say when a series was last watched: its last episode played does.
+#[tokio::test]
+async fn the_next_episodes_know_when_their_series_was_watched() {
+    let server = wiremock::MockServer::start().await;
+    let next = r#"{"Items":[
+        {"Id":"b2","Name":"B2","Type":"Episode","SeriesId":"b","UserData":{"Played":false}},
+        {"Id":"c2","Name":"C2","Type":"Episode","SeriesId":"c","UserData":{"Played":false}}]}"#;
+    let watched = r#"{"Items":[
+        {"Id":"b1","Name":"B1","Type":"Episode","SeriesId":"b","UserData":{"Played":true,"LastPlayedDate":"2027-01-01T20:00:00Z"}},
+        {"Id":"b0","Name":"B0","Type":"Episode","SeriesId":"b","UserData":{"Played":true,"LastPlayedDate":"2026-12-01T20:00:00Z"}}]}"#;
+    expect_request(
+        &server,
+        "GET",
+        "/UserItems/Resume",
+        &[],
+        200,
+        r#"{"Items":[]}"#,
+    )
+    .await;
+    expect_request(&server, "GET", "/Shows/NextUp", &[], 200, next).await;
+    expect_request(&server, "GET", "/Items/Latest", &[], 200, "[]").await;
+    expect_request(
+        &server,
+        "GET",
+        "/Items",
+        &[("filters", "IsPlayed")],
+        200,
+        watched,
+    )
+    .await;
+    let (client, dir) = client_of(&server);
+    let dates: Vec<_> = client
+        .home()
+        .await
+        .unwrap()
+        .next_up
+        .into_iter()
+        .map(|e| e.user_data.unwrap().last_played_date)
+        .collect();
+    assert_eq!(dates, [Some("2027-01-01T20:00:00Z".to_string()), None]);
+    let _ = std::fs::remove_dir_all(dir);
+
+    // Without this answer, the home is complete all the same.
+    let server = wiremock::MockServer::start().await;
+    expect_request(
+        &server,
+        "GET",
+        "/UserItems/Resume",
+        &[],
+        200,
+        r#"{"Items":[]}"#,
+    )
+    .await;
+    expect_request(&server, "GET", "/Shows/NextUp", &[], 200, next).await;
+    expect_request(&server, "GET", "/Items/Latest", &[], 200, "[]").await;
+    expect_request(&server, "GET", "/Items", &[], 500, "").await;
+    let (client, dir) = client_of(&server);
+    assert_eq!(client.home().await.unwrap().next_up.len(), 2);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[tokio::test]
 async fn collections_are_changed_with_the_right_to_do_it() {
     let server = wiremock::MockServer::start().await;

@@ -24,6 +24,10 @@ pub struct UserData {
     #[serde(default)]
     #[uniffi(default = false)]
     pub is_favorite: bool,
+    /// When it was last played. For the next episode of a series (`Home.next_up`): when the one before it was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[uniffi(default = None)]
+    pub last_played_date: Option<String>,
 }
 
 /// A person linked to a movie (actor, director...).

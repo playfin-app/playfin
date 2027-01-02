@@ -462,6 +462,49 @@ impl JellyfinClient {
             .ok_or(JellyfinError::NotFound(item_id))
     }
 
+    /// May this account delete this item from the server, with its files?
+    pub async fn can_delete(&self, item_id: String) -> Result<bool, JellyfinError> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "PascalCase")]
+        struct Right {
+            #[serde(default)]
+            can_delete: bool,
+            #[serde(rename = "Type")]
+            item_type: Option<String>,
+        }
+        let user_id = self.user_id()?;
+        let query = [
+            ("userId", user_id.as_str()),
+            ("ids", item_id.as_str()),
+            ("fields", "CanDelete"),
+            ("enableImages", "false"),
+        ];
+        let found = self
+            .get_json::<ItemsResponse<Right>>("/Items", &query)
+            .await?
+            .items;
+        Ok(found
+            .first()
+            .is_some_and(|item| item.can_delete && is_deletable(item.item_type.as_deref())))
+    }
+
+    /// Deletes an item from the server, with its files, for everyone. For good.
+    pub async fn delete_item(&self, item_id: String) -> Result<(), JellyfinError> {
+        // The server would delete a whole library as well, or what a person, a studio or a genre groups.
+        let item = self.item_details(item_id.clone()).await?;
+        if item.id != item_id || !is_deletable(item.item_type.as_deref()) {
+            return Err(JellyfinError::InvalidInput(
+                "not a film, a series or a book".into(),
+            ));
+        }
+        match self.delete(&format!("/Items/{item_id}")).await {
+            // The server answers 401 when the user may not delete this item: the session itself is fine (it has just
+            // been used), the app must not sign out.
+            Err(JellyfinError::Unauthorized) => Err(JellyfinError::Forbidden("item".into())),
+            other => other,
+        }
+    }
+
     /// Latest known seasons of a series (empty if none). Read from disk, no network.
     pub async fn cached_seasons(&self, series_id: String) -> Vec<Movie> {
         self.cache_read(&format!("seasons_{series_id}"))
@@ -596,11 +639,26 @@ impl JellyfinClient {
             ("enableImages", "true"),
         ];
 
+        // A series left for more than a year is no longer being watched: as on the pages of Jellyfin.
+        let a_year_ago = crate::dates::format_iso8601_utc(unix_now() - 365 * 24 * 3600);
         let next_up_query = [
             ("userId", user_id.as_str()),
             ("limit", "20"),
             ("fields", fields),
             ("enableImages", "true"),
+            ("nextUpDateCutoff", a_year_ago.as_str()),
+        ];
+        // The server does not say when a series was last watched: its last episodes do.
+        let watched_query = [
+            ("userId", user_id.as_str()),
+            ("includeItemTypes", "Episode"),
+            ("recursive", "true"),
+            ("filters", "IsPlayed"),
+            ("sortBy", "DatePlayed"),
+            ("sortOrder", "Descending"),
+            ("limit", "200"),
+            ("enableImages", "false"),
+            ("enableTotalRecordCount", "false"),
         ];
 
         let latest_query = [
@@ -673,13 +731,22 @@ impl JellyfinClient {
             }
         };
 
-        let (resume_res, next_up_res, latest_res) =
-            tokio::join!(resume_fut, next_up_fut, latest_fut);
+        // 4. Only to put the next episodes at their place: without it, they come after the rest.
+        let watched_fut = async {
+            self.get_json::<ItemsResponse<Movie>>("/Items", &watched_query)
+                .await
+                .map(|r| r.items)
+                .unwrap_or_default()
+        };
+
+        let (resume_res, next_up_res, latest_res, watched) =
+            tokio::join!(resume_fut, next_up_fut, latest_fut, watched_fut);
 
         // If one of the requests failed (network, unreachable server, expired auth),
         // propagate the error and DO NOT overwrite the existing valid cache!
         let resume = resumable_only(resume_res?);
-        let next_up = next_up_res?;
+        let mut next_up = next_up_res?;
+        date_by_series(&mut next_up, &watched);
         let latest = latest_res?;
 
         let home = Home {
@@ -790,6 +857,40 @@ fn resumable_only(mut items: Vec<Movie>) -> Vec<Movie> {
         )
     });
     items
+}
+
+/// A single title, with what it is made of. Never what groups titles that have nothing else in common. "Folder": a book in
+/// several files.
+fn is_deletable(item_type: Option<&str>) -> bool {
+    matches!(
+        item_type,
+        Some(
+            "Movie"
+                | "Series"
+                | "Season"
+                | "Episode"
+                | "Video"
+                | "MusicVideo"
+                | "AudioBook"
+                | "Audio"
+                | "MusicAlbum"
+                | "Book"
+                | "Folder"
+        )
+    )
+}
+
+/// `watched`: episodes already played, the last one first.
+fn date_by_series(next_up: &mut [Movie], watched: &[Movie]) {
+    for episode in next_up {
+        let last = watched
+            .iter()
+            .find(|seen| seen.series_id.is_some() && seen.series_id == episode.series_id)
+            .and_then(|seen| seen.user_data.as_ref()?.last_played_date.clone());
+        if let (Some(date), Some(data)) = (last, episode.user_data.as_mut()) {
+            data.last_played_date = Some(date);
+        }
+    }
 }
 
 fn is_web_address(url: &str) -> bool {

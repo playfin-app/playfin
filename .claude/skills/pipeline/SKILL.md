@@ -36,7 +36,8 @@ Merging into `dev` needs no other permission, as long as `scripts/land.sh` does 
 - **A test fails**: find the cause. Never delete, loosen or skip a test to pass.
 - **Gemini finds a defect**: check it in the code.
   - Right: fix it with a test, commit, `scripts/land.sh` again.
-  - Wrong: `scripts/review.sh dev answer "WHY"`, with the proof. Gemini judges the answer.
+  - Wrong: `scripts/review.sh dev answer "WHY"`, with the proof, one answer for all
+    the wrong ones. Gemini judges it.
 - **The app is open**: it is not replaced. Say it, and run `scripts/land.sh app` once it is closed.
 
 ## 5. Stop and ask

@@ -29,11 +29,6 @@ changes() { git diff --no-renames "$BASE...HEAD" -- "$@"; }
 
 git rev-parse --verify -q "$BASE^{commit}" > /dev/null || cannot "there is no branch $BASE here"
 [ -z "$(git status --porcelain)" ] || cannot "commit the changes first, only committed files are sent"
-if [ -z "$(git diff --name-only "$BASE...HEAD" -- "${CODE[@]}")" ]; then
-    echo "✔ review: no code to review since $BASE"
-    exit 0
-fi
-
 BRANCH="$(git branch --show-current)"
 SLUG="$(echo "${BRANCH:-detached}" | tr / -)"
 NAME=".reviews/$BASE-$SLUG"
@@ -43,12 +38,23 @@ REQUEST="/dev/null"
 [ "$BASE" = dev ] && [ -f ".reviews/request-$SLUG.md" ] && REQUEST=".reviews/request-$SLUG.md"
 mkdir -p .reviews
 
-if [ "${2:-}" = "answer" ]; then
-    [ -n "${3:-}" ] || { echo "❌ say why: scripts/review.sh $BASE answer \"WHY\"" >&2; exit 2; }
-    printf -- '- %s\n' "$(echo "$3" | tr '\n' ' ')" >> "$ANSWERS"
+if [ -z "$(git diff --name-only "$BASE...HEAD" -- "${CODE[@]}")" ]; then
+    if [ ! -s "$REQUEST" ] || git diff --quiet "$BASE...HEAD"; then
+        echo "✔ review: no code to review since $BASE"
+        exit 0
+    fi
+    # Only texts: they may be all that was asked for, or something was forgotten.
+    CODE=(.)
 fi
 
-REPORT="$NAME-$({ changes "${CODE[@]}"; cat "$REQUEST"; cat "$ANSWERS" 2> /dev/null || true; } | shasum | cut -c1-12).md"
+# Kept with the report only, at the end: an answer that nobody has judged must not change anything.
+answers="$(cat "$ANSWERS" 2> /dev/null || true)"
+if [ "${2:-}" = "answer" ]; then
+    [ -n "${3:-}" ] || { echo "❌ say why: scripts/review.sh $BASE answer \"WHY\"" >&2; exit 2; }
+    answers="$answers${answers:+$'\n'}- $(echo "$3" | tr '\n' ' ')"
+fi
+
+REPORT="$NAME-$({ changes "${CODE[@]}"; cat "$REQUEST"; echo "$answers"; } | shasum | cut -c1-12).md"
 
 # The latest first. The name of another branch can begin like this one: only the end made by shasum counts.
 former_reports() { ls -t "$NAME"-*.md 2> /dev/null | grep -E "^$NAME-[0-9a-f]{12}\.md$" || true; }
@@ -111,7 +117,7 @@ git archive HEAD | tar -x -C "$WORK/playfin"
 former_reports | head -5 | while IFS= read -r former; do
     cat "$former" >> "$WORK/playfin/FORMER_REVIEWS.md"
 done
-[ ! -f "$ANSWERS" ] || cp "$ANSWERS" "$WORK/playfin/ANSWERS.txt"
+[ -z "$answers" ] || echo "$answers" > "$WORK/playfin/ANSWERS.txt"
 [ ! -s "$REQUEST" ] || cp "$REQUEST" "$WORK/playfin/REQUEST.md"
 
 parts=1
@@ -197,4 +203,5 @@ done
     printf '\nVERDICT: %s\n' "$result"
 } > "$WORK/report"
 mv "$WORK/report" "$REPORT"
+[ -z "$answers" ] || echo "$answers" > "$ANSWERS"
 conclude

@@ -2,7 +2,8 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-BUILD_DIR="$ROOT/build/Release"
+# Elsewhere for an app to try (scripts/land.sh): an absolute path.
+BUILD_DIR="${BUILD_DIR:-$ROOT/build/Release}"
 
 # Version: VERSION variable (given by release.sh), otherwise the project's.
 VERSION="${VERSION:-}"
@@ -98,4 +99,4 @@ echo "  xattr -dr com.apple.quarantine /Applications/Playfin.app"
 
 # The caches make rebuilds fast but grow over time: cleaned once they exceed 10 GB.
 echo ""
-"$ROOT/scripts/clean.sh" --if-over 10
+[ "$BUILD_DIR" != "$ROOT/build/Release" ] || "$ROOT/scripts/clean.sh" --if-over 10

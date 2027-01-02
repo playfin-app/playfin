@@ -37,7 +37,7 @@ After adding or moving a Swift file: `cd macos && xcodegen generate`.
 Checks, heavier as a release comes closer (`docs/decisions/0019`): `scripts/check.sh quick` before a commit, `normal` when
 a feature is finished, `dev` before a branch goes into `dev`, and `release X.Y.Z` before publishing. From `normal` on, the
 committed changes are also reviewed by Gemini (`scripts/review.sh`): it needs `agy`, signed in. Without it, `normal` says
-so and goes on.
+so and goes on. `scripts/land.sh` ends the work of a branch: all of this, then the branch goes into `dev`.
 
 Publishing a version, from `dev` with nothing left to commit: `scripts/release.sh X.Y.Z` (add `--dry-run` to build
 and test without publishing). Everything is built on your Mac, not on GitHub: the script writes the version, builds the

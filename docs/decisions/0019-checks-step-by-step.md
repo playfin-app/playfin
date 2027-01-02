@@ -23,8 +23,17 @@ Date: 2027-01-01. Decided by the maintainer: not every test at every commit.
 - It runs beside the tests. It took from 1 to 5 minutes for small changes (2027-01-01).
 - It gets a copy of the **committed** files, and nothing else of the Mac. It changes nothing.
 - The same changes are reviewed once. Documentation alone is not reviewed. A merge into `dev` is not reviewed again, but everything is read a second time, together, before it goes into `main`.
-- Only high and medium defects count, and they stop the step. Each one is checked in the code first, because Gemini can be wrong. Then either it is fixed, and the new changes are reviewed with the former report, or `scripts/review.sh dev accept "WHY"` keeps the reason in the report (`.reviews/`).
+- It also gets what was asked for (`.reviews/request-BRANCH.md`), and says for each point whether it is done: a point forgotten is a defect.
+- Only high and medium defects count, and they stop the step. Each one is checked in the code first, because Gemini can be wrong. Then either it is fixed, or `scripts/review.sh dev answer "WHY"` answers. Both ask for a new review, with the former reports (`.reviews/`): Gemini judges the answer.
+- After three reviews in a row with defects, it stops: the maintainer decides. Only a person, in a Terminal, can `accept` a defect.
 - No network, no quota or no `agy`: `normal` says ⚠️ and goes on, `dev` and `release` do not pass.
+
+## From a request to dev
+
+The maintainer gives a list, and finds the result in `dev` with an app to try. Claude does the steps between, written in `.claude/skills/pipeline/SKILL.md`; the scripts refuse to skip the checks.
+
+- `scripts/land.sh` ends the work of a branch: the `dev` step, the review against what was asked for, the app built, and only then `dev` moves to the branch. It pushes nothing.
+- The app to try, `build/Release/nouvelle-version`, is never replaced while it is open: `scripts/land.sh app`, once it is closed.
 
 ## A test that fails once
 

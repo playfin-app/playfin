@@ -76,6 +76,7 @@ end_review() {
     0) ;;
     3) REVIEWED=false ;;
     4) fail "the review found defects" ;;
+    5) fail "no agreement after several reviews: the maintainer decides" ;;
     *) fail "the review stopped on an error" ;;
     esac
 }

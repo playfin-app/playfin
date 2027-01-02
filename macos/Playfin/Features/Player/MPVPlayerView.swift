@@ -171,7 +171,7 @@ final class MPVNSView: NSView {
     private var deviceChangesHeard = 0
     private var isOpeningSound = false
 
-    /// Tried again at each beat of `updatePlaybackState`, until the moment is right. It is not:
+    /// Tried again until the moment is right. It is not:
     /// - at the end of a file: mpv would forget that it is over;
     /// - during a jump, in the last second, or after a sound shorter than the picture: once mpv has read all the sound, it would
     ///   wait for ever, without opening an output nor reaching the end (the next episode would not start).
@@ -181,21 +181,23 @@ final class MPVNSView: NSView {
         let (handle, changes) = (handle, deviceChanges)
         Self.pollQueue.async { [weak self] in
             let isDone = handle.withHandle { mpv in
-                // Without a duration (a live channel), there is no end to come.
+                // Without a duration (a live channel), there is no end to come. Counted at the speed of the playback.
                 var (isJumping, left, sound) = (Int32(0), Double.infinity, Double(0))
                 mpv_get_property(mpv, "seeking", MPV_FORMAT_FLAG, &isJumping)
-                mpv_get_property(mpv, "time-remaining", MPV_FORMAT_DOUBLE, &left)
+                mpv_get_property(mpv, "playtime-remaining", MPV_FORMAT_DOUBLE, &left)
                 // No place in the sound: not started yet, or over.
                 let isSoundOn = mpv_get_property(mpv, "audio-pts", MPV_FORMAT_DOUBLE, &sound) >= 0
-                guard isJumping == 0, left > 1, isSoundOn else { return false }
-                let output = mpv_get_property_string(mpv, "current-ao")
+                guard isJumping == 0, left > 1, isSoundOn, let output = mpv_get_property_string(mpv, "current-ao") else { return false }
                 defer { mpv_free(output) }
-                if let output, String(cString: output) != "coreaudio_exclusive" { mpv_command_string(mpv, "ao-reload") }
+                if String(cString: output) != "coreaudio_exclusive" { mpv_command_string(mpv, "ao-reload") }
                 return true
             }
-            DispatchQueue.main.async {
-                self?.isOpeningSound = false
-                if isDone == true { self?.deviceChangesHeard = changes }
+            guard let isDone else { return } // closed
+            DispatchQueue.main.asyncAfter(deadline: .now() + (isDone ? 0 : 0.2)) {
+                guard let self else { return }
+                self.isOpeningSound = false
+                if isDone { self.deviceChangesHeard = changes }
+                self.openSoundIfItChanged()
             }
         }
     }
@@ -640,7 +642,6 @@ final class MPVNSView: NSView {
                 self.pollInFlight = false
                 guard let snapshot, !self.isDestroyed else { return }
                 self.apply(snapshot, isCurrentItem: generation == self.loadGeneration)
-                self.openSoundIfItChanged()
                 if generation == self.loadGeneration, soundChanges == self.soundChanges {
                     self.audioIsKnown(track: snapshot.audioId, channels: snapshot.audioChannels)
                 }
@@ -878,6 +879,7 @@ final class MPVNSView: NSView {
             // Not sooner: still at the end, mpv would pause again at once.
             if isReplaying { command(["set", "pause", "no"]) }
             isReplaying = false
+            openSoundIfItChanged()
             return
         }
         let pos = max(position, lastKnownPosition)
@@ -890,6 +892,7 @@ final class MPVNSView: NSView {
     private func fileLoaded() {
         isFileLoaded = true
         didReportFinished = false
+        openSoundIfItChanged()
         if let placeToReach {
             command(["seek", String(max(placeToReach, 0)), "absolute"])
             lastKnownPosition = placeToReach

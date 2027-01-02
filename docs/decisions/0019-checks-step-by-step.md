@@ -29,4 +29,5 @@ Date: 2027-01-01. Decided by the maintainer: not every test at every commit.
 ## A test that fails once
 
 - It is tried a second time. If it passes, the step passes and **says so** (⚠️): it can hide a real defect.
-- Two cases are known and not explained (2027-01-01): `SoundDeviceTests.testAnotherDeviceAtTheEndOfAVideo` (three failures, then more than 35 passes) and `Playback4KTests.test4KPlaybackThroughMPVPlayerView` (one). Each time, the player had not opened its sound or its file after 8 seconds. Suspected, not proven: the sound service of macOS, when several players open together. To look at again if they come back.
+- `SoundDeviceTests.testAnotherDeviceAtTheEndOfAVideo` asked mpv all the time whether its sound was closed, and could miss it. It now counts what mpv announces (2027-01-01: 28 passes out of 28, four at the same time).
+- Not explained: this same test (three times) and `Playback4KTests.test4KPlaybackThroughMPVPlayerView` (once) had not opened their sound or their file after 8 seconds. Suspected, not proven: the sound service of macOS, when several players open together. To look at again if it comes back.

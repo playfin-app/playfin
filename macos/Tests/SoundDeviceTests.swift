@@ -71,14 +71,10 @@ final class SoundDeviceTests: AppTestCase {
         XCTAssertEqual(player.view.mpvProperty("pause"), "yes")
 
         // Played again: in the new device, to its end, once more.
+        let changes = player.view.soundChanges
         player.view.replay(from: 0)
-        var wasClosed = false
-        let limit = Date().addingTimeInterval(0.9)
-        while Date() < limit, !wasClosed {
-            wasClosed = player.view.mpvProperty("current-ao").isEmpty
-            await Task.yield()
-        }
-        XCTAssertTrue(wasClosed, "the sound is opened again now")
+        await waitUntil { player.view.soundChanges >= changes + 2 }
+        XCTAssertGreaterThanOrEqual(player.view.soundChanges, changes + 2, "the sound is closed, then opened again now")
         await waitUntil { ends == 2 }
         // Failed three times on 2027-01-01, never since, without a known reason: what the player was doing then.
         let names = ["time-pos", "pause", "eof-reached", "current-ao", "core-idle", "seeking"]
@@ -144,14 +140,12 @@ final class SoundDeviceTests: AppTestCase {
         await waitUntil { !player.view.mpvProperty("current-ao").isEmpty && (Double(player.view.mpvProperty("time-pos")) ?? 0) > 0.5 }
 
         func openAgain() async -> Bool {
+            // mpv tells both. Asking it all the time whether the sound is closed can miss it: that is very short.
+            let changes = player.view.soundChanges
             NotificationCenter.default.post(name: SoundDevice.changed, object: nil)
-            var wasClosed = false
-            let end = Date().addingTimeInterval(1)
-            while Date() < end {
-                if player.view.mpvProperty("current-ao").isEmpty { wasClosed = true } else if wasClosed { return true }
-                await Task.yield()
-            }
-            return false
+            func isDone() -> Bool { player.view.soundChanges >= changes + 2 && !player.view.mpvProperty("current-ao").isEmpty }
+            await waitUntil { isDone() }
+            return isDone()
         }
         let reopened = await openAgain()
         XCTAssertTrue(reopened, "closed, then opened again")

@@ -459,7 +459,7 @@ final class MPVNSView: NSView {
     private var expectedAudioId: Int?
     /// Counts what mpv has said of the sound as it happened. A state read before that is out of date when it arrives, and
     /// would put the filter of the former track back.
-    private var soundChanges = 0
+    private(set) var soundChanges = 0
 
     func setSound(_ settings: AppSettings, voices: String) {
         sound = settings

@@ -54,7 +54,9 @@ if [ "${2:-}" = "answer" ]; then
     answers="$answers${answers:+$'\n'}- $(echo "$3" | tr '\n' ' ')"
 fi
 
-REPORT="$NAME-$({ changes "${CODE[@]}"; cat "$REQUEST"; echo "$answers"; } | shasum | cut -c1-12).md"
+# What was asked for can be in any file: with a request, each one counts, even those that are not in the changes sent.
+every_file() { [ ! -s "$REQUEST" ] || git diff --raw --no-renames --no-abbrev "$BASE...HEAD"; }
+REPORT="$NAME-$({ changes "${CODE[@]}"; every_file; cat "$REQUEST"; echo "$answers"; } | shasum | cut -c1-12).md"
 
 # The latest first. The name of another branch can begin like this one: only the end made by shasum counts.
 former_reports() { ls -t "$NAME"-*.md 2> /dev/null | grep -E "^$NAME-[0-9a-f]{12}\.md$" || true; }

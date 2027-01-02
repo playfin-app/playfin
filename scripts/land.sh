@@ -44,15 +44,15 @@ give_app() {
         echo "✔ The app to try is already this one: $TO_TRY/Playfin.app"
         return
     fi
-    if is_open; then
-        echo "⚠️  The app to try is open, and was not replaced. Once it is closed: scripts/land.sh app"
-        return
-    fi
+    local open="⚠️  The app to try is open, and was not replaced. Once it is closed: scripts/land.sh app"
+    if is_open; then echo "$open"; return; fi
     local next="$TO_TRY.next" name
     rm -rf "${next:?}"
     mkdir -p "$next" "$TO_TRY"
     for name in Playfin.app Playfin.app.dSYM; do ditto "$BUILT/$name" "$next/$name"; done
     codesign --verify --deep --strict "$next/Playfin.app" || fail "the copy of the app is damaged"
+    # Opened during the copy?
+    if is_open; then echo "$open"; return; fi
     for name in Playfin.app Playfin.app.dSYM; do
         rm -rf "${TO_TRY:?}/$name"
         mv "$next/$name" "$TO_TRY/$name"
@@ -78,12 +78,14 @@ git merge-base --is-ancestor dev HEAD || fail "dev has moved since: merge it int
 [ "$(git rev-parse dev)" != "$(git rev-parse HEAD)" ] || fail "$branch adds nothing to dev"
 request=".reviews/request-$(echo "$branch" | tr / -).md"
 [ -s "$request" ] || fail "say what was asked for in $request"
+checked="$(git rev-parse HEAD)"
 
 scripts/check.sh passed dev || scripts/check.sh dev
 # The same tests can have passed before the request was written, or an answer given. Nothing to do if they had not.
 scripts/review.sh dev || fail "the review did not pass: $branch does not go into dev"
 scripts/check.sh passed dev || fail "the files have changed since they were checked"
 build_app
+[ "$(git rev-parse "$branch")" = "$checked" ] && is_clean || fail "$branch has changed meanwhile: run scripts/land.sh again"
 
 # dev first, which only goes forward, then the branch in use: no file changes, not even this script while it runs.
 git fetch --quiet . "$branch:dev"

@@ -4,7 +4,9 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 DATA="$HOME/Library/Caches/Playfin/DerivedData"
 LOG="$ROOT/build/e2e/live.log"
+# As new: the tests watch, delete and download.
 "$ROOT/scripts/e2e/server.sh" start
+"$ROOT/scripts/e2e/server.sh" reset
 cd "$ROOT/macos"
 xcodegen generate --quiet
 classes=("$@")

@@ -19,6 +19,14 @@ The other tests use fake servers, written from what we believe of Jellyfin. The 
 - The accounts are given through the environment. Read from the project, which is in Documents, they made macOS ask the user for the permission after each build.
 - Wait for the new stream itself (`path` of mpv), not for "a video is shown": the former one still is, and the test passes in half a second without having tested anything.
 
+- `Cable` stands between the app and the server: the test slows it down, cuts it and plugs it in again. Made of plain sockets: a first one, with the Network framework, blocked the MP4 files when slowed down, and made the app look guilty. An independent proxy told them apart.
+- A test must act like a person: the app reads the position 4 times per second, and a player closed 0.1 s after a jump has not seen it yet.
+- Each run starts with `server.sh reset`: the tests watch, delete and download.
+
+## When
+
+The live tests come first, and run before each version. The clicks (below) are slower and find smaller things: for the big versions only, by decision of the user (2027-01-01).
+
 ## "Playfin Test"
 
 - Configuration `E2E`: another identifier, name and link scheme. `AppPaths` builds every folder from them, so that the preferences, the tokens, the Keychain service, the downloads and the pictures follow.
@@ -38,3 +46,5 @@ The other tests use fake servers, written from what we believe of Jellyfin. The 
 
 - **The same subtitles in another stream.** The title of a track is not the same in the file and after a conversion ("SDH", then "SDH - Hearing Impaired - SUBRIP"; nothing, then "English - SUBRIP"), and the separate files arrive one by one, in an order that changes. The app took the first one of the right language: with two French subtitles, the other one was shown after a change of quality, and a delay was lost. It now remembers the title, and a better match replaces the first one until the user chooses. The same for a track chosen on the page of a film.
 - Watching together works with the real server, also when a friend disappears without leaving.
+- Resume, the next episode, a short cut with a jump during it, a server that goes away, a session ended elsewhere, a download cut, paused, deleted on the server or not allowed: all as expected.
+- **Audiobooks: Jellyfin keeps nothing of the first five minutes, and counts a book as finished when less than five are left**, whatever its length. The app shows the place (see 0010) until the server answers, then loses it. Not corrected: it would have to keep these places on this Mac.

@@ -32,7 +32,8 @@ class LiveTestCase: AppTestCase {
     }
 
     /// Signed in with its own session, as from another Mac: the cache of each one holds its own device identifier.
-    func client(_ who: Who) async throws -> JellyfinClient {
+    /// `cable`: what stands between this one and the server.
+    func client(_ who: Who, through cable: Cable? = nil) async throws -> JellyfinClient {
         // Given by the script, not read in the project: macOS asks the user before an app opens their Documents folder, again
         // after each build.
         let given = try XCTUnwrap(ProcessInfo.processInfo.environment["PLAYFIN_LIVE_ACCOUNTS"], "see scripts/e2e/live.sh")
@@ -40,17 +41,48 @@ class LiveTestCase: AppTestCase {
         let account = try JSONDecoder().decode(Account.self, from: JSONSerialization.data(withJSONObject: try XCTUnwrap(all[who.rawValue])))
         let cache = folder.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
-        let client = JellyfinClient(serverUrl: address, cacheDir: cache.path)
+        let client = JellyfinClient(serverUrl: cable?.address ?? address, cacheDir: cache.path)
         try await client.login(username: account.name, password: account.password)
         addTeardownBlock { try? await client.logout() }
         return client
     }
 
-    func model(_ who: Who) async throws -> AppModel {
+    func model(_ who: Who, through cable: Cable? = nil) async throws -> AppModel {
         let model = AppModel()
-        model.client = try await client(who)
+        let client = try await client(who, through: cable)
+        model.client = client
         model.isSessionReady = true
+        model.openDownloads(for: client)
+        addTeardownBlock { @MainActor in
+            model.stopBackgroundProber()
+            for item in model.downloads.items { await model.downloads.manager?.remove(itemId: item.itemId) }
+            model.downloads.close()
+        }
         return model
+    }
+
+    func cable() throws -> Cable {
+        let cable = try Cable(to: address)
+        addTeardownBlock { cable.remove() }
+        return cable
+    }
+
+    /// As if it had never been watched.
+    func fresh(_ name: String, _ client: JellyfinClient) async throws -> Movie {
+        let found = try await item(name, client)
+        try await client.markAsUnplayed(itemId: found.id)
+        return try await client.itemDetails(itemId: found.id)
+    }
+
+    /// What the app has no function for.
+    func ask(_ method: String, _ path: String, as client: JellyfinClient) async throws -> Int {
+        var request = URLRequest(url: try XCTUnwrap(URL(string: address + path)))
+        request.httpMethod = method
+        let token = try XCTUnwrap(client.sessionInfo()).accessToken
+        request.setValue(#"MediaBrowser Client="Playfin tests", Device="Mac", DeviceId="live", Version="1", Token="\#(token)""#, forHTTPHeaderField: "Authorization")
+        // Not the shared one: its cache is a file of the real app, which has the same identifier as the app of the tests.
+        let (_, answer) = try await URLSession(configuration: .ephemeral).data(for: request)
+        return (answer as? HTTPURLResponse)?.statusCode ?? 0
     }
 
     func item(_ name: String, _ client: JellyfinClient) async throws -> Movie {
@@ -59,7 +91,8 @@ class LiveTestCase: AppTestCase {
     }
 }
 
-/// The app with a real player, without its windows: does what `NativePlayerView` does with each new stream.
+/// The app with a real player, without its windows: does what `NativePlayerView` does with each new stream, and tells the server
+/// what is watched.
 @MainActor
 final class LivePlayer {
     let model: AppModel
@@ -76,8 +109,15 @@ final class LivePlayer {
             var file: String?
             while !Task.isCancelled {
                 if let playback = model?.playback, playback.url != player.view.currentURL {
+                    if file != nil { player.view.finishCurrentItem() }
                     if file != nil, file != playback.fileKey { player.controller.resetForNewItem() }
                     file = playback.fileKey
+                    let client = model?.client
+                    player.view.onStart = { model?.reportStart(playback, seconds: $0) }
+                    player.view.onProgress = { model?.reportProgress(playback, seconds: $0, isPaused: $1) }
+                    player.view.onStop = { model?.reportStopped(playback, seconds: $0, to: client) }
+                    player.view.onFinished = { model?.playbackFinished() }
+                    player.view.onUnplayable = { model?.recover(from: $0, of: playback, at: $1) ?? false }
                     player.view.play(playback)
                     player.controller.prepare(for: playback)
                 }
@@ -91,9 +131,24 @@ final class LivePlayer {
     func number(_ property: String) -> Double? { Double(player.view.mpvProperty(property)) }
     func place() async -> Double { await player.view.readPlace()?.seconds ?? -1 }
     var isPaused: Bool { player.view.mpvProperty("pause") == "yes" }
+    var seconds: Double { number("time-pos") ?? 0 }
 
+    /// Jumps there, and leaves the app the time to see it, as a person does (it reads the position 4 times per second).
+    func jump(to seconds: Double) async {
+        for _ in 0..<200 where controller.duration <= 0 { try? await Task.sleep(for: .milliseconds(20)) }
+        controller.seek(absolute: seconds)
+        for _ in 0..<400 where abs(self.seconds - seconds) > 3 || abs(controller.currentTime - seconds) > 3 {
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        try? await Task.sleep(for: .milliseconds(600))
+    }
+
+    /// Closes the player, like the user.
     func close() {
-        following?.cancel()
+        guard let following else { return }
+        following.cancel()
+        self.following = nil
         player.close()
+        model.playback = nil
     }
 }

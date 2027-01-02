@@ -41,12 +41,12 @@ for key in ("viewer", "friend"):
         policy = user["Policy"] | {"EnableContentDownloading": False, "EnableCollectionManagement": False}
         call("POST", f"/Users/{user['Id']}/Policy", policy)
 
-# Nothing is looked for on the internet: only what media.py wrote.
-for name, kind, types in [("Films", "movies", ["Movie"]), ("Series", "tvshows", ["Series", "Season", "Episode"]), ("Music", "music", ["MusicArtist", "MusicAlbum", "Audio"]),
-                          ("Books", "books", ["Book", "AudioBook"]), ("Empty", "movies", ["Movie"])]:
+# Only what media.py wrote is used. (Jellyfin still asks MusicBrainz about the two invented authors: no option of a library stops it.)
+TYPES = ["Movie", "Series", "Season", "Episode", "MusicArtist", "MusicAlbum", "Audio", "Book", "AudioBook", "Person"]
+for name, kind in [("Films", "movies"), ("Series", "tvshows"), ("Music", "music"), ("Books", "books"), ("Empty", "movies")]:
     options = {"Enabled": True, "PathInfos": [{"Path": str(MEDIA / name)}], "EnableRealtimeMonitor": False, "SaveLocalMetadata": False,
                "EnableTrickplayImageExtraction": kind == "movies", "ExtractTrickplayImagesDuringLibraryScan": kind == "movies",
-               "TypeOptions": [{"Type": t, "MetadataFetchers": [], "ImageFetchers": []} for t in types]}
+               "TypeOptions": [{"Type": t, "MetadataFetchers": [], "ImageFetchers": []} for t in TYPES]}
     call("POST", "/Library/VirtualFolders", {"LibraryOptions": options}, name=name, collectionType=kind, refreshLibrary="false")
 call("POST", "/Library/Refresh")
 

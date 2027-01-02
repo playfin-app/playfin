@@ -7,14 +7,27 @@ struct DownloadedSeries: Identifiable, Equatable {
     let name: String
     let episodes: [Movie]
 
+    // In small steps, with their types: Xcode 26 gives up on a single expression.
     static func all(in items: [Movie]) -> [DownloadedSeries] {
         let episodes = items.filter { $0.itemType == "Episode" }
-        return Dictionary(grouping: episodes) { $0.seriesId.flatMap { $0.isEmpty ? nil : $0 } ?? $0.seriesName ?? "" }.map { id, list in
-            DownloadedSeries(id: id, name: list.compactMap(\.seriesName).first ?? tr("Series (one)"), episodes: list.sorted {
-                ($0.parentIndexNumber ?? 0, $0.indexNumber ?? 0, $0.name) < ($1.parentIndexNumber ?? 0, $1.indexNumber ?? 0, $1.name)
-            })
+        let groups: [String: [Movie]] = Dictionary(grouping: episodes, by: identifier)
+        let series: [DownloadedSeries] = groups.map { id, list in
+            let name: String = list.compactMap(\.seriesName).first ?? tr("Series (one)")
+            return DownloadedSeries(id: id, name: name, episodes: list.sorted(by: isBefore))
         }
-        .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        return series.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    private static func identifier(ofSeriesOf episode: Movie) -> String {
+        if let id = episode.seriesId, !id.isEmpty { return id }
+        return episode.seriesName ?? ""
+    }
+
+    private static func isBefore(_ one: Movie, _ other: Movie) -> Bool {
+        let (season, otherSeason) = (one.parentIndexNumber ?? 0, other.parentIndexNumber ?? 0)
+        if season != otherSeason { return season < otherSeason }
+        let (number, otherNumber) = (one.indexNumber ?? 0, other.indexNumber ?? 0)
+        return number == otherNumber ? one.name < other.name : number < otherNumber
     }
 
     /// By season. Without a number: the special episodes, at the end.
